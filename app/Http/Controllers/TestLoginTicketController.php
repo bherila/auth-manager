@@ -39,8 +39,11 @@ final class TestLoginTicketController extends Controller
         $data = $request->validate(['ticket' => ['required', 'string', 'size:43']]);
         $context = $tickets->inspect($data['ticket']);
 
-        return response()->json(['name' => $context['user']->name, 'application' => $context['client']->name])
-            ->header('Cache-Control', 'private, no-store');
+        // Seconds left rather than a timestamp, so a skewed browser clock cannot misstate it.
+        $expiresIn = max(0, (int) now('UTC')->diffInSeconds($context['ticket']->expires_at, false));
+
+        return response()->json(['name' => $context['user']->name, 'application' => $context['client']->name,
+            'expires_in' => $expiresIn])->header('Cache-Control', 'private, no-store');
     }
 
     public function confirm(Request $request, TestLoginTickets $tickets): JsonResponse

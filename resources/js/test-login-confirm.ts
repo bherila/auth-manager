@@ -23,10 +23,25 @@ if (root && status && button && csrf) {
     };
     if (!ticket || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) fail();
     else void post(root.dataset.preview ?? '').then((data) => {
-        if (typeof data.name !== 'string' || typeof data.application !== 'string') throw new Error('Invalid preview');
-        status.textContent = `Sign in as ${data.name} to ${data.application}?`;
+        if (typeof data.name !== 'string' || typeof data.application !== 'string'
+            || typeof data.expires_in !== 'number' || data.expires_in < 1) throw new Error('Invalid preview');
+        const question = `Sign in as ${data.name} to ${data.application}?`;
+        // Counted from the server's answer, not the browser clock; the server still decides.
+        const deadline = performance.now() + data.expires_in * 1000;
+        const tick = (): void => {
+            const left = Math.ceil((deadline - performance.now()) / 1000);
+            if (left <= 0) {
+                window.clearInterval(timer);
+                fail();
+                return;
+            }
+            status.textContent = `${question} This link expires in ${left} second${left === 1 ? '' : 's'}.`;
+        };
+        const timer = window.setInterval(tick, 1000);
+        tick();
         button.disabled = false;
         button.addEventListener('click', () => {
+            window.clearInterval(timer);
             button.disabled = true;
             void post(root.dataset.confirm ?? '').then((result) => {
                 if (typeof result.redirect_uri !== 'string' || !result.redirect_uri.startsWith('/') || result.redirect_uri.startsWith('//')) throw new Error('Invalid destination');

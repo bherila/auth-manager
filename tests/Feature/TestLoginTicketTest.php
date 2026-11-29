@@ -55,6 +55,16 @@ class TestLoginTicketTest extends TestCase
         return $fragment['ticket'];
     }
 
+    public function test_preview_reports_the_seconds_the_ticket_has_left(): void
+    {
+        $this->freezeSecond();
+        $token = $this->ticket();
+        $this->postJson('/test-logins/preview', ['ticket' => $token])->assertJsonPath('expires_in', 60);
+
+        $this->travel(45)->seconds();
+        $this->postJson('/test-logins/preview', ['ticket' => $token])->assertJsonPath('expires_in', 15);
+    }
+
     public function test_explicit_confirmation_consumes_once_and_records_only_password_assurance_without_email_or_enrollment_proof(): void
     {
         $old = User::factory()->create();
@@ -62,7 +72,8 @@ class TestLoginTicketTest extends TestCase
         $token = $this->ticket();
         $this->get('/test-logins/confirm')->assertOk()->assertHeader('Cache-Control', 'no-store, private');
         $this->assertAuthenticatedAs($old);
-        $this->postJson('/test-logins/preview', ['ticket' => $token])->assertExactJson(['name' => 'Synthetic Person', 'application' => 'Synthetic Application']);
+        $this->postJson('/test-logins/preview', ['ticket' => $token])->assertJsonPath('name', 'Synthetic Person')
+            ->assertJsonPath('application', 'Synthetic Application')->assertJsonCount(3);
         $this->assertNull(TestLoginTicket::sole()->used_at);
         $response = $this->postJson('/test-logins/confirm', ['ticket' => $token])->assertOk();
         $this->assertSame('/oauth/authorize?'.http_build_query($this->payload['authorization']), $response->json('redirect_uri'));
