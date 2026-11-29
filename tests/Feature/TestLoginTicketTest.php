@@ -57,7 +57,7 @@ class TestLoginTicketTest extends TestCase
 
     public function test_preview_reports_the_seconds_the_ticket_has_left(): void
     {
-        $this->freezeTime();
+        $this->freezeSecond();
         $token = $this->ticket();
         $this->postJson('/test-logins/preview', ['ticket' => $token])->assertJsonPath('expires_in', 60);
 
