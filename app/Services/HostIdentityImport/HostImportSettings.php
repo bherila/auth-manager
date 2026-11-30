@@ -132,10 +132,12 @@ final class HostImportSettings
     private static function modelInstance(EmbeddedContext $context, mixed $model): ?Model
     {
         if ($model === null || $model === '') {
-            $model = $context->hostConfig('auth.providers.users.model');
-            if ($model === null || $model === '') {
-                return null;
-            }
+            // The host's stock user provider, when it names a usable model; otherwise the
+            // table and connection settings have to stand on their own.
+            $fallback = $context->hostConfig('auth.providers.users.model');
+
+            return is_string($fallback) && is_subclass_of($fallback, Model::class) && ! is_a($fallback, ProviderUser::class, true)
+                ? new $fallback : null;
         }
         if (! is_string($model) || ! class_exists($model) || ! is_subclass_of($model, Model::class)) {
             throw self::refused(self::KEY.'.model must name the host\'s Eloquent account model.');
