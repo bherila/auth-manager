@@ -218,7 +218,11 @@ path from `<meta name="auth-manager-base">`, so a single build serves either mod
 4. Create people as on a standalone instance, for example with `identity:import`. Then
    grant the first administrator with
    `php artisan auth-manager:user-roles admin@example.test --add=admin`. Provider
-   commands run against the provider's tables.
+   commands run against the provider's tables. A host that already signs people in with
+   local accounts moves those instead, with `auth-manager:import-host-identities`, into an
+   empty provider directory once its client is registered (step 5). That keeps their ids
+   as subjects, their password hashes and, optionally, their passkeys. See
+   [moving a host's local accounts](host-identity-import.md).
 5. Register the host as a static client with `php artisan passport:client`, then grant
    people that client, as in [connecting an application](connecting-an-application.md).
    Both write to the provider's tables.
@@ -244,6 +248,9 @@ The following belong to the standalone deployment and are not registered when em
 Embedding uses the host's mailer, proxies and scheduler.
 
 ## Moving to standalone
+
+[Switching between embedded and standalone](switching-modes.md) is the step-by-step
+runbook for both directions; this section summarises what changes.
 
 The issuer changes from `https://app.example.test/auth` to `https://id.example.test`.
 Relying applications keep their `(oauth_provider, oauth_subject)` bindings when the

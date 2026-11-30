@@ -97,6 +97,10 @@ consent, and locally validated JWT access tokens.
 The same code can also run inside another Laravel application, installed with Composer and
 mounted under a path prefix (`/auth` by default). The host keeps its own routes, users and
 session, and still signs people in over OAuth. See [`docs/embedded-mode.md`](docs/embedded-mode.md).
+A host that had its own local accounts moves them into the embedded provider with
+[`auth-manager:import-host-identities`](docs/host-identity-import.md).
+An installation can move between embedded and standalone in either direction without
+re-registering anyone: see [switching between embedded and standalone](docs/switching-modes.md).
 
 ## Connecting an application
 

@@ -7,6 +7,7 @@ use BWH\Auth\Http\Controllers\OAuthMetadataController;
 use BWH\Auth\Http\Middleware\EnsureOAuthServerEnabled;
 use BWH\Auth\OAuth\DelegatedAccess\DelegatedAccessException;
 use BWH\AuthManager\Console\ProviderSchedule;
+use BWH\AuthManager\Embedded\Console\ImportHostIdentitiesCommand;
 use BWH\AuthManager\Embedded\Console\MigrateCommand;
 use BWH\AuthManager\Embedded\EmbeddedConfig;
 use BWH\AuthManager\Embedded\EmbeddedContext;
@@ -215,7 +216,7 @@ final class EmbeddedServiceProvider extends ServiceProvider
             return;
         }
 
-        $this->commands([...$this->providerCommands(), MigrateCommand::class]);
+        $this->commands([...$this->providerCommands(), MigrateCommand::class, ImportHostIdentitiesCommand::class]);
 
         Event::listen(CommandStarting::class, function (CommandStarting $event) use ($context): void {
             $provider = is_string($event->command) && Str::is(self::PROVIDER_COMMANDS, $event->command);

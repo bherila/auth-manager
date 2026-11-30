@@ -32,6 +32,12 @@ final class EmbeddedContext
     /** @var list<Closure(): void> */
     private array $restore = [];
 
+    /** @var array<string, mixed> the host's values of the configuration keys entering replaced */
+    private array $hostConfig = [];
+
+    /** The host's default database connection while the context is active. */
+    private ?string $hostConnection = null;
+
     public function __construct(private readonly Application $app) {}
 
     public function active(): bool
@@ -81,10 +87,12 @@ final class EmbeddedContext
         $session = $this->sessionConfig($hostSession);
         $set('session', $session);
 
-        $this->restore[] = static function () use ($config, &$saved): void {
+        $this->hostConfig = $saved;
+        $this->restore[] = function () use ($config, &$saved): void {
             foreach ($saved as $key => $value) {
                 $config->set($key, $value);
             }
+            $this->hostConfig = [];
         };
 
         $this->switchDatabase();
@@ -92,6 +100,42 @@ final class EmbeddedContext
         $this->switchSession($session, $hostSession);
         $this->switchViews();
         $this->switchVite();
+    }
+
+    /**
+     * A configuration value as the host sees it, also while the context is active.
+     *
+     * Provider commands run inside the context, where overlaid files such as `bherila-auth`
+     * hold the provider's values. A command that also reads the host's own settings (its
+     * relying-party client, its passkey policy) asks here instead of config().
+     */
+    public function hostConfig(string $key, mixed $default = null): mixed
+    {
+        $config = $this->app['config'];
+        if (! $this->active()) {
+            return $config->get($key, $default);
+        }
+
+        $value = $config->get($key, $default);
+        foreach ($this->hostConfig as $replaced => $hostValue) {
+            if ($key === $replaced) {
+                return $hostValue ?? $default;
+            }
+            if (str_starts_with($key, $replaced.'.')) {
+                return data_get($hostValue, substr($key, strlen($replaced) + 1), $default);
+            }
+            if (str_starts_with($replaced, $key.'.') && is_array($value)) {
+                data_set($value, substr($replaced, strlen($key) + 1), $hostValue);
+            }
+        }
+
+        return $value;
+    }
+
+    /** The host's default database connection, also while the context is active. */
+    public function hostConnection(): string
+    {
+        return $this->hostConnection ?? DB::getDefaultConnection();
     }
 
     public function leave(): void
@@ -132,8 +176,12 @@ final class EmbeddedContext
     private function switchDatabase(): void
     {
         $previous = DB::getDefaultConnection();
+        $this->hostConnection = $previous;
         DB::setDefaultConnection(Mount::EMBEDDED_CONNECTION);
-        $this->restore[] = static fn () => DB::setDefaultConnection($previous);
+        $this->restore[] = function () use ($previous): void {
+            DB::setDefaultConnection($previous);
+            $this->hostConnection = null;
+        };
     }
 
     private function switchGuard(): void
