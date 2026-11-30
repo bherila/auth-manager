@@ -30,10 +30,11 @@ class TableSequence
 
     /**
      * The identifier the table will allocate next. Never lower than the highest stored id + 1.
+     * `$column` names the auto-incrementing key when a table does not call it `id`.
      */
-    public function next(string $table): int
+    public function next(string $table, string $column = 'id'): int
     {
-        $highest = (int) $this->connection->table($table)->max('id');
+        $highest = (int) $this->connection->table($table)->max($column);
 
         return max($highest + 1, $this->counter($table));
     }
