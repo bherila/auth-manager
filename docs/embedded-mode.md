@@ -249,6 +249,9 @@ Embedding uses the host's mailer, proxies and scheduler.
 
 ## Moving to standalone
 
+[Switching between embedded and standalone](switching-modes.md) is the step-by-step
+runbook for both directions; this section summarises what changes.
+
 The issuer changes from `https://app.example.test/auth` to `https://id.example.test`.
 Relying applications keep their `(oauth_provider, oauth_subject)` bindings when the
 provider *name* is unchanged. Passkeys survive only if their RP ID is still valid at the
