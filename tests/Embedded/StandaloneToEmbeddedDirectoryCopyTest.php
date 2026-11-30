@@ -9,10 +9,12 @@ use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Facade;
 use Laravel\Passport\Client;
 use Laravel\Passport\ClientRepository;
+use Laravel\Passport\Passport;
 
 /**
  * The reverse of EmbeddedDirectoryCopyTest: a standalone provider's directory moves
@@ -48,6 +50,12 @@ class StandaloneToEmbeddedDirectoryCopyTest extends EmbeddedTestCase
             Container::setInstance($host);
             Facade::setFacadeApplication($host);
             Facade::clearResolvedInstances();
+            // Booting the standalone app replaced Eloquent's static resolver and dispatcher;
+            // without this, models would keep using the standalone app's connections.
+            Model::setConnectionResolver($host['db']);
+            Model::setEventDispatcher($host['events']);
+            // ...and pointed Passport's static key path at its own storage.
+            Passport::loadKeysFrom($this->workDirectory.'/keys');
             if ($oldAppUrl === null) {
                 unset($_ENV['APP_URL'], $_SERVER['APP_URL']);
             } else {
