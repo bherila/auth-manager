@@ -1,7 +1,7 @@
 import { isAbortError } from 'bwh-auth';
 
 const CONNECTION_MESSAGE = "We couldn't reach the server. Check your connection and try again.";
-const DISABLED_MESSAGE = 'Your account is disabled. Please contact an administrator.';
+const INACTIVE_MESSAGE = 'Your account is inactive. Please contact an administrator.';
 const SESSION_MESSAGE = 'Your session expired. Reload the page and try again.';
 
 function messageOf(error: unknown): string {
@@ -30,7 +30,7 @@ export function mapPasskeyError(error: unknown): string {
   const message = messageOf(error).toLowerCase();
   if (message.includes('no pending authentication options')) return 'Your passkey request expired. Try again.';
   if (message.includes('not active') || message.includes('not allowed to log in') || message.includes('disabled')) {
-    return DISABLED_MESSAGE;
+    return INACTIVE_MESSAGE;
   }
   if (message.includes('csrf') || message.includes('419')) return SESSION_MESSAGE;
 
@@ -54,7 +54,7 @@ export function mapCodeError(error: unknown): string {
   if (message.includes('incorrect') || message.includes('invalid or expired') || message.includes('log in again')) {
     return "That code isn't correct or has expired. Check it and try again, or send a new code.";
   }
-  if (message.includes('not active') || message.includes('disabled')) return DISABLED_MESSAGE;
+  if (message.includes('not active') || message.includes('disabled')) return INACTIVE_MESSAGE;
   if (message.includes('csrf') || message.includes('419')) return SESSION_MESSAGE;
   if (message.includes('email')) return 'Enter a valid email address.';
 
