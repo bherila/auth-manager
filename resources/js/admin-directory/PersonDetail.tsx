@@ -251,29 +251,29 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
         </Button>
       </Section>
 
-      <Section id={`${key}-account`} title="Account" description="Deactivating stops sign-in and revokes sessions and tokens. Deletion also removes the person; connected applications reconcile their own records.">
+      <Section id={`${key}-account`} title="Account" description="Deactivating the account stops sign-in and revokes sessions and tokens. Deleting it removes the account; connected applications reconcile their own records.">
         <div className="flex flex-wrap gap-2">
           {user.status === 'active' ? (
             <Button type="button" variant="outline" disabled={busy}
               onClick={() => void run(
                 () => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/disable`), { expected_revision: user.administration_revision }),
-                `${user.name} was deactivated and existing sessions and tokens were revoked.`,
+                `${user.name}'s account was deactivated and existing sessions and tokens were revoked.`,
               )}>
-              Deactivate person
+              Deactivate account
             </Button>
           ) : (
             <Button type="button" variant="outline" disabled={busy}
-              onClick={() => void run(() => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/enable`), {}), `${user.name} was reactivated.`)}>
-              Reactivate person
+              onClick={() => void run(() => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/enable`), {}), `${user.name}'s account was reactivated.`)}>
+              Reactivate account
             </Button>
           )}
           <Button type="button" variant="destructive" disabled={busy}
             onClick={() => confirmThen(
-              `Delete ${user.name}? Sign-in and tokens stop immediately. Connected applications reconcile independently, and the provider record is retained temporarily. This cannot be undone from this screen.`,
+              `Delete ${user.name}'s account? Sign-in and tokens stop immediately. Connected applications reconcile independently, and the provider record is retained temporarily. This cannot be undone from this screen.`,
               () => fetchWrapper.delete(appPath(`/api/admin/users/${user.id}`), { expected_revision: user.administration_revision }),
-              `${user.name} was deleted at the provider and queued for application reconciliation.`,
+              `${user.name}'s account was deleted at the provider and queued for application reconciliation.`,
             )}>
-            Delete person
+            Delete account
           </Button>
         </div>
       </Section>
