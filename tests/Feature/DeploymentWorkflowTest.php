@@ -20,7 +20,7 @@ class DeploymentWorkflowTest extends TestCase
     public function test_both_deployments_pin_the_v2_action_and_use_atomic_releases(): void
     {
         $this->assertSame(2, preg_match_all(
-            '/uses: bherila\/shared-cpanel-deployment@5798879af588e2c786357b69b314d89932b75803 # v2\.6\.0/',
+            '/uses: bherila\/shared-cpanel-deployment@e81bac68533ea7def6e7a37a50ea13f9d4cf764a # v2\.7\.0/',
             $this->workflow,
         ));
         $this->assertSame(2, preg_match_all('/uses: bherila\/shared-cpanel-deployment@[a-f0-9]{40}\b/', $this->workflow));
