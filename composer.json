@@ -13,22 +13,22 @@
     "require": {
         "php": "^8.5",
         "bherila/auth-laravel": "^0.32.2",
-        "laravel/framework": "^13.17",
-        "laravel/passport": "^13.4",
-        "laravel/tinker": "^3.0",
-        "league/flysystem-aws-s3-v3": "^3.0",
-        "symfony/brevo-mailer": "^8.0",
-        "symfony/http-client": "^8.0"
+        "laravel/framework": "^13.44.1",
+        "laravel/passport": "^13.12",
+        "laravel/tinker": "^3.2",
+        "league/flysystem-aws-s3-v3": "^3.35.3",
+        "symfony/brevo-mailer": "^8.2",
+        "symfony/http-client": "^8.2"
     },
     "require-dev": {
-        "fakerphp/faker": "^1.23",
-        "laravel/pail": "^1.2.5",
-        "laravel/pao": "^1.0.6",
-        "laravel/pint": "^1.27",
-        "mockery/mockery": "^1.6",
-        "nunomaduro/collision": "^8.6",
+        "fakerphp/faker": "^1.24.1",
+        "laravel/pail": "^1.3",
+        "laravel/pao": "^1.1.6",
+        "laravel/pint": "^1.32.3",
+        "mockery/mockery": "^1.6.15",
+        "nunomaduro/collision": "^8.9.6",
         "orchestra/testbench": "^11.3",
-        "phpunit/phpunit": "^13.4.5"
+        "phpunit/phpunit": "^13.4.8"
     },
     "autoload": {
         "psr-4": {
