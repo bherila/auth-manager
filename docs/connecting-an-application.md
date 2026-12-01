@@ -105,7 +105,10 @@ A provider administrator opens `/admin/applications` and creates the entry:
 - **Key:** lowercase letters, digits and hyphens, starting with a letter, at most 64
   characters (for example `example-app`). It cannot be changed later. The same key is used
   by delegated access on both sides.
-- **Name** and **launch URL:** the display name and the exact HTTPS URL people are sent to.
+- **Name** and **launch URL:** the display name and the exact HTTPS GET SSO entry point
+  implemented by the application. Verify the route in that application; the provider
+  does not infer it from an origin or callback. For example, a synthetic application
+  might use `https://app.example.test/oauth/redirect`.
 - **Enabled**, and the OAuth client ID(s) from section 2.
 
 Follow the rollout in [the application registry](application-registry.md), including when to

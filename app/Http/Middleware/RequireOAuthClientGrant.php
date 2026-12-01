@@ -34,6 +34,11 @@ class RequireOAuthClientGrant
             return $next($request);
         }
 
+        if ($request->isMethod('GET') && ! $request->expectsJson()) {
+            return redirect()->route('auth-manager.applications', ['access_denied' => 1])
+                ->header('Cache-Control', 'private, no-store');
+        }
+
         return response()->view('oauth.client-access-denied', [
             'clientName' => (string) $client->name,
         ], 403);

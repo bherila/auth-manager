@@ -92,7 +92,7 @@ class ApplicationRegistryTest extends TestCase
         $this->assertSame([], $registry->forSubject((string) $reader->id));
     }
 
-    public function test_legacy_navigation_remains_static_only_without_populating_the_registry(): void
+    public function test_legacy_identity_labels_still_need_explicit_registered_launch_destinations(): void
     {
         config(['application-registry.launch_enabled' => false]);
         $user = User::factory()->create();
@@ -100,10 +100,15 @@ class ApplicationRegistryTest extends TestCase
         $this->grant($user, $static);
         $this->grant($user, $this->client(['dynamically_registered_at' => now()]));
         $this->grant($user, $this->client(['revoked' => true]));
-        $this->assertSame([
-            ['key' => 'example-client', 'name' => 'Example Client', 'url' => 'https://static.example.test'],
-        ], (new RelyingApplications)->forSubject((string) $user->id));
+        $this->assertSame([], (new RelyingApplications)->forSubject((string) $user->id));
         $this->assertDatabaseCount('registered_applications', 0);
+        $application = RegisteredApplication::create(['key' => 'registered-app', 'name' => 'Registered App',
+            'launch_url' => 'https://static.example.test/sso/start', 'enabled' => true]);
+        $application->clients()->attach($static);
+        $this->assertSame([
+            ['key' => 'example-client', 'name' => 'Example Client', 'url' => 'https://static.example.test/sso/start'],
+        ], (new RelyingApplications)->forSubject((string) $user->id));
+        $this->assertDatabaseCount('registered_applications', 1);
         config(['bherila-auth.oauth_server.dynamic_clients.registered_at_column' => 'missing_marker']);
         $this->assertSame([], (new RelyingApplications)->forSubject((string) $user->id));
     }
@@ -159,6 +164,7 @@ class ApplicationRegistryTest extends TestCase
 
     public function test_html_form_validation_failures_return_to_the_page_with_errors_and_input(): void
     {
+        $this->withoutVite();
         $admin = User::factory()->create(['user_role' => 'admin']);
         $payload = [...$this->payload(), 'launch_url' => 'http://insecure.example.test', '_application_form' => 'new'];
         unset($payload['client_ids']);

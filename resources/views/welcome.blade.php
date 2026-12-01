@@ -16,6 +16,11 @@
                 You are signed in as <span class="text-foreground font-medium">{{ auth()->user()->email }}</span>.
             </p>
             @if (auth()->user()->canLogin())
+                @if (request()->boolean('access_denied'))
+                    <p role="status" class="border-border text-muted-foreground mt-6 rounded-xl border px-4 py-3 text-sm">
+                        That application is not available to this account. Choose another application, or try again after your access is updated.
+                    </p>
+                @endif
                 <x-app-launcher :applications="$applications ?? []" />
             @endif
             <div class="mt-8 flex flex-wrap gap-3">

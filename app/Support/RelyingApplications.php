@@ -7,7 +7,7 @@ use BWH\AuthManager\Models\RegisteredApplication;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-/** Trusted registry launch links, with a temporary static-client navigation fallback. */
+/** Trusted registry destinations, retaining legacy client labels during registry rollout. */
 class RelyingApplications
 {
     /**
@@ -31,8 +31,8 @@ class RelyingApplications
      * The provider home's launcher: the registry entries the account may open, with each
      * entry's optional icon. Like the default-application launch, it reads the registry
      * whether or not `launch_enabled` has moved the `apps` claim onto it: the registry is the
-     * administrator's list of launchable applications, and the static-client fallback has no
-     * names or icons of its own to show. The icon stays off {@see self::forSubject()}, the
+     * administrator's list of launchable applications. Legacy identity labels still use
+     * their clients' names; this page uses the registered names and icons. The icon stays off {@see self::forSubject()}, the
      * identity response's `apps` claim, which keeps its documented shape.
      *
      * @return list<array{key: string, name: string, url: string, icon: string|null}>
@@ -55,12 +55,14 @@ class RelyingApplications
             ->get()
             ->filter(fn (PassportClient $client): bool => $staticClients->eligible($client));
 
+        $applications = RegisteredApplication::query()
+            ->where('enabled', true)
+            ->whereHas('clients', fn ($query) => $query->whereIn('oauth_clients.id', $clients->modelKeys()))
+            ->with(['clients' => fn ($query) => $query->whereIn('oauth_clients.id', $clients->modelKeys())])
+            ->orderBy('name')->orderBy('key')->get();
+
         if ($useRegistry) {
-            return RegisteredApplication::query()
-                ->where('enabled', true)
-                ->whereHas('clients', fn ($query) => $query->whereIn('oauth_clients.id', $clients->modelKeys()))
-                ->orderBy('name')->orderBy('key')
-                ->get()
+            return $applications
                 ->map(fn (RegisteredApplication $application): array => [
                     'key' => $application->key,
                     'name' => $application->name,
@@ -72,52 +74,21 @@ class RelyingApplications
         $apps = [];
 
         foreach ($clients as $client) {
-            $url = $this->homeUrl($client->getRawOriginal('redirect_uris'));
+            $application = $applications->first(
+                fn (RegisteredApplication $application): bool => $application->clients->contains($client),
+            );
 
-            if ($url === null) {
+            if ($application === null) {
                 continue;
             }
 
             $apps[] = [
                 'key' => Str::slug((string) $client->name),
                 'name' => (string) $client->name,
-                'url' => $url,
+                'url' => $application->launch_url,
             ];
         }
 
         return $apps;
-    }
-
-    /**
-     * The origin of a client's first registered redirect URI.
-     *
-     * Clients with no usable absolute redirect — a personal-access or client-credentials
-     * client, say — have no page to send anyone to and are simply not applications.
-     */
-    private function homeUrl(?string $redirectUris): ?string
-    {
-        $decoded = json_decode((string) $redirectUris, true);
-
-        if (! is_array($decoded)) {
-            return null;
-        }
-
-        foreach ($decoded as $uri) {
-            if (! is_string($uri)) {
-                continue;
-            }
-
-            $parts = parse_url($uri);
-
-            if (! isset($parts['scheme'], $parts['host'])) {
-                continue;
-            }
-
-            $port = isset($parts['port']) ? ':'.$parts['port'] : '';
-
-            return $parts['scheme'].'://'.$parts['host'].$port;
-        }
-
-        return null;
     }
 }

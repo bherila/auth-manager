@@ -24,9 +24,9 @@
         <x-ui.input :id="'app-name-'.$formId" name="name" :value="$submitted ? old('name') : $application?->name" required maxlength="255" />
     </div>
     <div class="space-y-2">
-        <x-ui.label :for="'launch-'.$formId">HTTPS launch URL</x-ui.label>
-        <x-ui.input :id="'launch-'.$formId" name="launch_url" type="url" :value="$submitted ? old('launch_url') : $application?->launch_url" required maxlength="2048" placeholder="https://app.example.test" />
-        <p class="text-muted-foreground text-xs">Use the application's trusted landing page without credentials, query parameters or a fragment.</p>
+        <x-ui.label :for="'launch-'.$formId">HTTPS application sign-in URL</x-ui.label>
+        <x-ui.input :id="'launch-'.$formId" name="launch_url" type="url" :value="$submitted ? old('launch_url') : $application?->launch_url" required maxlength="2048" placeholder="https://app.example.test/oauth/redirect" />
+        <p class="text-muted-foreground text-xs">Use the application's verified GET SSO entry point so it creates its own OAuth state and PKCE. Keep credentials, query parameters and fragments out of the URL.</p>
     </div>
     <div class="space-y-2">
         <x-ui.label :for="'icon-'.$formId">HTTPS icon URL <span class="text-muted-foreground font-normal">(optional)</span></x-ui.label>

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
+use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -59,6 +60,46 @@ class OAuthClientGrantEndpointTest extends TestCase
         $this->post('/oauth/token', $this->authorizationCodePayload($client, $secret, $authorizationCode))
             ->assertStatus(400)
             ->assertJsonPath('error', 'invalid_grant');
+    }
+
+    public function test_a_provider_session_launches_a_registered_app_through_pkce_without_another_prompt(): void
+    {
+        $this->withoutVite();
+        [$user, $client, $secret] = $this->grantedClient();
+        $application = RegisteredApplication::create(['key' => 'example-app', 'name' => 'Example Application',
+            'launch_url' => 'https://app.example.test/custom/sso/start', 'enabled' => true]);
+        $application->clients()->attach($client);
+        $this->actingAs($user)->get('/applications')->assertOk()
+            ->assertSee('href="https://app.example.test/custom/sso/start"', false);
+
+        // The relying app starts authorization with its own state and S256 challenge.
+        $code = $this->authorizationCode($user, $client);
+        $token = $this->post('/oauth/token', $this->authorizationCodePayload($client, $secret, $code))
+            ->assertOk()->json('access_token');
+        Auth::forgetGuards();
+        $this->withToken($token)->getJson('/api/oauth/user')->assertOk()
+            ->assertJsonPath('sub', $user->providerSubject());
+    }
+
+    public function test_provider_logout_requires_sign_in_before_the_next_application_authorization(): void
+    {
+        $this->withoutVite();
+        config(['auth-manager.sign_in.code_after_password' => false]);
+        [$user, $client] = $this->grantedClient();
+        $this->authorizationCode($user, $client);
+        $this->get('/oauth/end-session?'.http_build_query([
+            'client_id' => (string) $client->getKey(),
+            'post_logout_redirect_uri' => 'https://app.example.test/',
+        ]))->assertRedirect('https://app.example.test/');
+        $this->assertGuest();
+
+        $authorization = $this->authorizationUrl($client);
+        $this->get($authorization)->assertRedirect(route('auth-manager.login'));
+        $this->post('/login', ['email' => $user->email, 'password' => 'password'])
+            ->assertRedirect(url($authorization));
+        $response = $this->get($authorization)->assertRedirect();
+        $this->assertStringStartsWith('https://app.example.test/oauth/callback?', $response->headers->get('Location'));
+        $this->assertAuthenticatedAs($user);
     }
 
     public function test_rotated_credentials_allow_a_fresh_bearer_without_a_browser_session(): void
@@ -174,16 +215,7 @@ class OAuthClientGrantEndpointTest extends TestCase
     private function authorizationCode(User $user, Client $client): string
     {
         $verifier = str_repeat('v', 64);
-        $challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
-        $response = $this->actingAs($user)->get('/oauth/authorize?'.http_build_query([
-            'client_id' => (string) $client->getKey(),
-            'redirect_uri' => 'https://app.example.test/oauth/callback',
-            'response_type' => 'code',
-            'scope' => 'identity:read',
-            'state' => 'state-value',
-            'code_challenge' => $challenge,
-            'code_challenge_method' => 'S256',
-        ]))->assertRedirect();
+        $response = $this->actingAs($user)->get($this->authorizationUrl($client))->assertRedirect();
         parse_str((string) parse_url((string) $response->headers->get('Location'), PHP_URL_QUERY), $query);
         $this->assertSame('state-value', $query['state'] ?? null);
         $this->assertIsString($query['code'] ?? null);
@@ -191,6 +223,25 @@ class OAuthClientGrantEndpointTest extends TestCase
         session(['oauth-test-verifier' => $verifier]);
 
         return $query['code'];
+    }
+
+    private function authorizationUrl(Client $client): string
+    {
+        $verifier = str_repeat('v', 64);
+        $challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
+
+        $parameters = [
+            'client_id' => (string) $client->getKey(),
+            'redirect_uri' => 'https://app.example.test/oauth/callback',
+            'response_type' => 'code',
+            'scope' => 'identity:read',
+            'state' => 'state-value',
+            'code_challenge' => $challenge,
+            'code_challenge_method' => 'S256',
+        ];
+        ksort($parameters);
+
+        return '/oauth/authorize?'.http_build_query($parameters);
     }
 
     /** @return array<string, string> */

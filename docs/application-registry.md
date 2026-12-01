@@ -14,7 +14,13 @@ Saving a mapping does not change client metadata, first-party status, consent ru
 user grants or application permissions. Registration changes are audited.
 
 `RelyingApplications` preserves the `{key, name, url}` identity-payload contract.
-With `AUTH_MANAGER_APP_REGISTRY_LAUNCH_ENABLED=true`, it returns only enabled registry
+Launch destinations always come from enabled registrations. Register the application's
+verified GET SSO entry point: it creates the application's own OAuth state and PKCE,
+then opens its intended or logged-in home after the callback. The provider never derives
+a sign-in route from callback metadata or sends an unsolicited token or code to an app.
+An unmapped or disabled registration supplies no launch link.
+
+With `AUTH_MANAGER_APP_REGISTRY_LAUNCH_ENABLED=true`, it uses registry keys and names for
 entries for which the subject holds an existing grant to an eligible mapped client.
 Revoked, deleted or dynamically registered clients cannot make an entry visible.
 Application keys come from the registry and survive display-name changes.
@@ -42,9 +48,11 @@ control other application-link discovery.
 1. Deploy the additive tables and administration surface. Both deployment profiles
    run framework-only migrations before application rsync; a migration failure stops
    the application update. Table creation is restartable after partial MySQL DDL.
-2. Leave `AUTH_MANAGER_APP_REGISTRY_LAUNCH_ENABLED=false` initially. Legacy navigation
-   still derives launch origins from static clients with existing grants, but excludes
-   dynamic registrations. It never creates registry entries or trusted API endpoints.
+2. Populate and verify registrations before relying on launch navigation. With
+   `AUTH_MANAGER_APP_REGISTRY_LAUNCH_ENABLED=false`, identity responses retain legacy
+   static-client keys and names but use the registered sign-in destinations. Unregistered
+   clients are omitted rather than linked to an inferred public home. Reads never create
+   registry entries or trusted API endpoints.
 3. An administrator registers each intended application, verifies the exact launch
    destination and maps its static OAuth client IDs. No real deployment entries are
    seeded or committed. Verify grant-bearing and ungranted synthetic subjects.
@@ -56,6 +64,25 @@ control other application-link discovery.
    the additive tables. Disabling a registry entry withdraws navigation only: revoke
    OAuth grants or application permissions through their respective owners when access
    itself must end.
+
+## Returning after an application denies entry
+
+`GET /applications` is the authenticated provider launcher. Unlike `/`, it never
+automatically opens a default application, so a denied application cannot create a
+redirect loop. Embedded instances keep their configured mount prefix. A guest signs in
+normally and then returns to this launcher.
+
+Applications may send an opted-in browser admission denial to this page with
+`access_denied=1`, which shows a generic notice without accepting a return URL or changing
+access. JSON/API denials keep their status, as do record-level permission failures.
+The provider's own browser authorization denial for a known client uses this page too;
+its JSON denial remains 403. Grant checks and the launcher query current registration
+and grant data, so a newly recorded grant is visible on the next request.
+
+Existing runtime registrations are not rewritten by this code. Verify each application's
+actual GET entry route and update `launch_url` through the audited administration form
+or `auth-manager:application --launch-url=...` command after review. Deployment inventory
+and real URLs remain private instance configuration.
 
 The instance registry does not publish application data, provision user projections,
 or authorize delegated application writes. A future delegated API integration must

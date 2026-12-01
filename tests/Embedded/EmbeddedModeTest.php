@@ -4,6 +4,7 @@ namespace Tests\Embedded;
 
 use BWH\AuthManager\Embedded\EmbeddedContext;
 use BWH\AuthManager\Embedded\EmbeddedVite;
+use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Support\Mount;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -12,6 +13,27 @@ use Illuminate\Support\Str;
 
 class EmbeddedModeTest extends EmbeddedTestCase
 {
+    public function test_the_embedded_launcher_keeps_the_provider_session_without_reopening_a_default_app(): void
+    {
+        [, $client] = $this->grantedClient('correct horse battery staple');
+        app(EmbeddedContext::class)->run(function () use ($client): void {
+            $application = RegisteredApplication::create(['key' => 'example-app', 'name' => 'Example Application',
+                'launch_url' => self::HOST.'/oauth/redirect', 'enabled' => true]);
+            $application->clients()->attach($client);
+        });
+        config(['auth-manager-embedded.overlay.application-registry.default_application' => 'example-app']);
+        $authorization = $this->authorizeThroughBrowser($client, 'correct horse battery staple');
+
+        $this->freshRequest()->withCookie('auth_manager_session', $authorization['session'])
+            ->get('/auth/applications?access_denied=1')->assertOk()->assertViewIs('welcome')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertSee('That application is not available to this account.')
+            ->assertSee('href="'.self::HOST.'/oauth/redirect"', false);
+
+        $this->assertFalse(auth('web')->check(), 'The provider launcher does not authenticate the host guard.');
+        $this->freshRequest()->get('/auth/applications')->assertRedirect(self::HOST.'/auth/login');
+    }
+
     public function test_a_relying_party_completes_authorization_code_with_pkce_under_the_prefix(): void
     {
         [$user, $client, $secret] = $this->grantedClient('correct horse battery staple');

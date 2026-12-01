@@ -15,7 +15,8 @@ final class HomeController
         $user = $request->user();
         $key = config('application-registry.default_application');
 
-        if ($user instanceof User && $user->canLogin() && ! $user->hasRole('admin')
+        if ($request->routeIs('auth-manager.home')
+            && $user instanceof User && $user->canLogin() && ! $user->hasRole('admin')
             && is_string($key) && $key !== '') {
             // Reuse launch discovery so the default never supplies a grant or bypasses
             // disabled applications, revoked clients or static-client eligibility.

@@ -57,12 +57,47 @@ final class DefaultApplicationHomeTest extends TestCase
         $this->get('/')->assertOk()->assertViewIs('welcome')->assertSee('Sign in');
     }
 
+    public function test_access_denial_returns_to_the_launcher_without_relaunching_the_default_application(): void
+    {
+        $this->actingAs($this->user)
+            ->get('/applications?access_denied=1&return=https://attacker.example.test')
+            ->assertOk()->assertViewIs('welcome')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertSee('That application is not available to this account.')
+            ->assertSee('href="https://app.example.test/auth/redirect"', false)
+            ->assertDontSee('https://attacker.example.test');
+
+        $this->assertAuthenticatedAs($this->user);
+    }
+
+    public function test_signed_out_launcher_visitors_sign_in_then_return_to_the_launcher(): void
+    {
+        config(['auth-manager.sign_in.code_after_password' => false]);
+        $this->get('/applications')->assertRedirect('/login');
+        $this->post('/login', ['email' => $this->user->email, 'password' => 'synthetic-password'])
+            ->assertRedirect(url('/applications'));
+        $this->get('/applications')->assertOk()->assertViewIs('welcome');
+        $this->assertAuthenticatedAs($this->user);
+    }
+
+    public function test_the_launcher_rechecks_a_new_application_grant_on_the_next_visit(): void
+    {
+        $grants = app(OAuthClientGrantService::class);
+        $grants->revoke((string) $this->user->id, (string) $this->client->id);
+        $this->actingAs($this->user)->get('/applications')
+            ->assertOk()->assertDontSee('data-launcher-app="example-app"', false);
+
+        $grants->grant((string) $this->user->id, (string) $this->client->id);
+        $this->get('/applications')->assertOk()
+            ->assertSee('data-launcher-app="example-app"', false);
+    }
+
     public function test_default_launch_is_independent_of_legacy_navigation_mode(): void
     {
         config(['application-registry.launch_enabled' => false]);
         $applications = app(RelyingApplications::class);
         $before = $applications->forSubject((string) $this->user->id);
-        $this->assertSame('https://app.example.test', $before[0]['url']);
+        $this->assertSame('https://app.example.test/auth/redirect', $before[0]['url']);
         $this->actingAs($this->user)->get('/')->assertRedirect($this->application->launch_url);
         $this->assertSame($before, $applications->forSubject((string) $this->user->id));
         $this->assertFalse(config('application-registry.launch_enabled'));
@@ -147,7 +182,7 @@ final class DefaultApplicationHomeTest extends TestCase
         config(['application-registry.launch_enabled' => false, 'application-registry.default_application' => null]);
         $this->application->update(['name' => 'Registered Name', 'icon_url' => 'https://app.example.test/icon-192.png']);
 
-        $this->assertSame('https://app.example.test', app(RelyingApplications::class)->forSubject((string) $this->user->id)[0]['url']);
+        $this->assertSame('https://app.example.test/auth/redirect', app(RelyingApplications::class)->forSubject((string) $this->user->id)[0]['url']);
         $this->actingAs($this->user)->get('/')->assertOk()
             ->assertSee('href="https://app.example.test/auth/redirect" data-launcher-app="example-app"', false)
             ->assertSee('Registered Name')
