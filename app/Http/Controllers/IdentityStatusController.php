@@ -71,6 +71,11 @@ final class IdentityStatusController extends Controller
             'subject' => $user->providerSubject(),
             'credential_version' => (int) $user->credential_version,
             'recovery_epoch' => $epoch,
+            // The consumer must explicitly choose whether to trust this fact for its
+            // own features. Other clients receive the unchanged liveness-only contract.
+            ...(in_array((string) $client->getKey(), (array) config('auth-manager.reconciliation.provider_authority_clients', []), true)
+                ? ['provider_administrator' => $user->hasRole('admin')]
+                : []),
         ]);
     }
 }
