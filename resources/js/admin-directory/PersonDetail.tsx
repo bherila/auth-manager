@@ -97,7 +97,11 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
             ← Back to people
           </Button>
           <h2 id={`${key}-name`} ref={heading} tabIndex={-1} className="truncate text-xl font-semibold outline-none">{user.name}</h2>
-          <p className="text-muted-foreground truncate text-sm">{user.email}</p>
+          <p className="text-muted-foreground truncate text-sm">
+            {user.email}
+            {' · '}
+            <span data-test="admin-user-email-verified">{user.email_verified ? 'Confirmed' : 'Not confirmed'}</span>
+          </p>
           <p className="text-muted-foreground mt-1 text-xs">
             Subject <span className="font-mono">{user.subject}</span>
             {' · '}
@@ -122,6 +126,19 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
           </div>
           <Button className="self-end" type="submit" variant="outline" disabled={busy || email === user.email}>Save email</Button>
         </form>
+        {user.email_verified ? (
+          <p className="text-muted-foreground text-xs">{user.name} confirmed they receive mail at this address. Changing it clears the confirmation.</p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-muted-foreground flex-1 text-xs">
+              Not confirmed yet. Applications that need a confirmed address turn {user.name} away until they open the link mailed to it.
+            </p>
+            <Button type="button" variant="outline" disabled={busy || user.status !== 'active'} data-test="admin-user-send-email-proof"
+              onClick={() => void run(() => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/email-proof`), {}), `A confirmation link was emailed to ${user.email}.`)}>
+              Email a confirmation link
+            </Button>
+          </div>
+        )}
       </Section>
 
       <Section

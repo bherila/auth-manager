@@ -96,8 +96,25 @@ they manage their own passkeys from account settings.
   temporary password instead.
 
 Both actions are audited with the acting administrator. `GET /api/admin/users`
-reports each person's `subject` and `passkey_count`, and
+reports each person's `subject`, `passkey_count` and `email_verified`, and
 `password_reset_available` for the instance.
+
+### Confirming an address an administrator typed
+
+Creating an account (`POST /api/admin/users`) mails an active account a link
+that proves its address, and the response reports `email_proof_sent`. The
+account is created even if that mail fails. While the address is unproven, the
+person's page offers **Email a confirmation link**
+(`POST /api/admin/users/{user}/email-proof`). It is refused for a disabled
+person or an address that is already proven, and allowed once a minute per
+person. Each mail sent is audited with the acting administrator.
+
+The link opens a page with a button, so a mail scanner that fetches the link
+proves nothing. Pressing it proves the address without signing anyone in. The
+link is signed over the account and a keyed hash of the exact address it was
+mailed to, and it expires after seven days. After an address change it no
+longer opens, so it can't prove the new address. There is no administrator
+action that marks an address proven: proof comes only from the mailbox.
 
 A relying application can link an administrator straight to one person with
 `/admin/users?subject=<subject>`: the provider subject it already stores, never
@@ -280,15 +297,17 @@ It also carries `email_verified: true` while the person has proven they receive
 mail at the account's current address, and omits the claim otherwise; it never
 sends `false`. Proof is recorded when a secret mailed to that address is
 presented and the secret is bound to the address it went to: a completed
-password reset (its token is keyed by the address), or an accepted invitation
-opened from its emailed link. Changing an account's address clears proof and
-withdraws every code and reset link still outstanding for the former address,
-and proof is written only while the account still has the address the secret
-was mailed to. A verified sign-in code does not yet count: its attempt does not
-record where the code was mailed, so a challenge created while an administrator
-changes the address could have reached the former one. A password or a passkey
-alone proves nothing about the mailbox. Accounts created by an
-administrator, or imported, start unproven unless their source recorded proof;
+password reset (its token is keyed by the address), an accepted invitation
+opened from its emailed link, a confirmation link mailed when an administrator
+creates the account or sends one again (signed over the address), or a verified
+sign-in code whose attempt recorded the address it was mailed to. Changing an
+account's address clears proof and withdraws every code and reset link still
+outstanding for the former address, a confirmation link for the former address
+stops opening, and proof is written only while the account still has the
+address the secret was mailed to. A password or a passkey alone proves nothing
+about the mailbox. Accounts created by an administrator stay unproven until the
+person follows the link mailed to them. Imported accounts start unproven unless
+their source recorded proof;
 an imported `email_verified_at` is only as trustworthy as the system it came
 from. A consumer that keys provisioning, invitations or notifications on the
 address should require an explicit `true` (auth-laravel's

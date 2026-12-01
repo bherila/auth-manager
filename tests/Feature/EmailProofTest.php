@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use BWH\Auth\Models\TwoFactorAttempt;
+use BWH\AuthManager\Mail\EmailProofMail;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\EmailProof;
 use BWH\AuthManager\Services\OAuthClientGrantService;
@@ -204,6 +205,94 @@ final class EmailProofTest extends TestCase
         $this->assertNull($user->fresh()->email_verified_at);
     }
 
+    public function test_an_account_an_administrator_creates_is_proven_by_the_link_mailed_to_it(): void
+    {
+        $admin = $this->administrator();
+        $id = $this->actingAs($admin)->postJson('/api/admin/users', $this->newPerson())
+            ->assertCreated()->assertJsonPath('email_proof_sent', true)->json('user.id');
+        $person = User::query()->findOrFail($id);
+        // Created unproven, so a relying application that needs proof refuses the person.
+        $this->identityFor($person)->assertOk()->assertJsonMissingPath('email_verified');
+        $link = $this->mailedProofLink('new-person@example.test');
+
+        // Opening the link, as a mail scanner would, proves nothing yet.
+        $this->signedOut()->get($link)->assertOk()->assertSee('Confirm my email address');
+        $this->assertNull($person->fresh()->email_verified_at);
+
+        $this->post($link)->assertRedirect($link);
+        $this->get($link)->assertOk()->assertSee('Your email address is confirmed');
+
+        $this->assertNotNull($person->fresh()->email_verified_at);
+        $this->actingAs($admin)->getJson("/api/admin/users/{$id}")->assertJsonPath('user.email_verified', true);
+        $this->identityFor($person->fresh())->assertOk()->assertJsonPath('email_verified', true);
+    }
+
+    public function test_a_confirmation_link_mailed_before_an_address_change_does_not_prove_the_new_address(): void
+    {
+        $admin = $this->administrator();
+        $id = $this->actingAs($admin)->postJson('/api/admin/users', $this->newPerson())->assertCreated()->json('user.id');
+        $formerLink = $this->mailedProofLink('new-person@example.test');
+        $this->actingAs($admin)->patchJson("/api/admin/users/{$id}/email", ['email' => 'corrected@example.test'])->assertOk();
+
+        $this->signedOut()->get($formerLink)->assertForbidden()->assertDontSee('Confirm my email address');
+        $this->post($formerLink)->assertForbidden();
+
+        $person = User::query()->findOrFail($id);
+        $this->assertNull($person->email_verified_at);
+
+        // Only a link mailed to the corrected address proves it.
+        Mail::fake();
+        $this->travel(61)->seconds();
+        $this->actingAs($admin)->postJson("/api/admin/users/{$id}/email-proof")->assertOk();
+        $link = $this->mailedProofLink('corrected@example.test');
+        $this->identityFor($person)->assertJsonMissingPath('email_verified');
+
+        $this->signedOut()->post($link)->assertRedirect();
+
+        $this->assertSame('corrected@example.test', $person->fresh()->email);
+        $this->assertNotNull($person->fresh()->email_verified_at);
+    }
+
+    public function test_an_altered_borrowed_or_expired_confirmation_link_proves_nothing(): void
+    {
+        $person = $this->person(verified: false);
+        $other = $this->person(verified: false, email: 'other@example.test');
+        $link = app(EmailProof::class)->link($person);
+        $this->assertStringNotContainsString('person@example.test', $link);
+        $this->assertStringNotContainsString(rawurlencode('person@example.test'), $link);
+
+        $altered = preg_replace('/address=[0-9a-f]+/', 'address='.str_repeat('0', 64), $link);
+        $borrowed = str_replace("/email/confirm/{$person->id}", "/email/confirm/{$other->id}", $link);
+        $unsigned = (string) preg_replace('/&?signature=[0-9a-f]+/', '', $link);
+        foreach ([$altered, $borrowed, $unsigned] as $attempt) {
+            $this->assertNotSame($link, $attempt);
+            $this->post($attempt)->assertForbidden();
+        }
+
+        $this->travel(EmailProof::LINK_DAYS + 1)->days();
+        $this->post($link)->assertForbidden();
+
+        $this->assertNull($person->fresh()->email_verified_at);
+        $this->assertNull($other->fresh()->email_verified_at);
+    }
+
+    public function test_a_confirmation_link_cannot_prove_an_address_that_changes_while_it_is_followed(): void
+    {
+        $person = $this->person(verified: false);
+        $link = app(EmailProof::class)->link($person);
+        // The address changes between the link's check and the write that records proof.
+        User::retrieved(static function (User $user) use ($person): void {
+            if ($user->is($person)) {
+                DB::table('users')->where('id', $person->id)->update(['email' => 'replacement@example.test']);
+            }
+        });
+
+        $this->post($link);
+
+        $this->assertSame('replacement@example.test', DB::table('users')->where('id', $person->id)->value('email'));
+        $this->assertNull(DB::table('users')->where('id', $person->id)->value('email_verified_at'));
+    }
+
     private function person(bool $verified, string $email = 'person@example.test'): User
     {
         return User::factory()->create([
@@ -224,8 +313,11 @@ final class EmailProofTest extends TestCase
     {
         // A fresh browser: nothing carried over from an earlier request in the test (an admin's
         // session, its recorded sign-in context) may decide this person's authorization.
+        // Nor the bearer token and API guard an earlier identity read left as the defaults.
         Auth::forgetGuards();
         $this->flushSession();
+        $this->withoutToken();
+        Auth::shouldUse('web');
 
         $client = app(ClientRepository::class)->createAuthorizationCodeGrantClient('Example Application '.Str::random(6), [self::CALLBACK]);
         app(OAuthClientGrantService::class)->grant((string) $user->getKey(), (string) $client->getKey());
@@ -260,5 +352,37 @@ final class EmailProofTest extends TestCase
     private function resetFields(User $user, string $token): array
     {
         return ['token' => $token, 'email' => $user->email, 'password' => self::NEW_PASSWORD, 'password_confirmation' => self::NEW_PASSWORD];
+    }
+
+    /** @return array<string, mixed> */
+    private function newPerson(): array
+    {
+        return ['name' => 'New Person', 'email' => 'new-person@example.test', 'password' => self::PASSWORD,
+            'password_confirmation' => self::PASSWORD, 'enabled' => true, 'client_ids' => []];
+    }
+
+    /** The confirmation link in the one mail sent to `$email`. */
+    private function mailedProofLink(string $email): string
+    {
+        $links = [];
+        Mail::assertSent(EmailProofMail::class, static function (EmailProofMail $mail) use ($email, &$links): bool {
+            if ($mail->hasTo($email)) {
+                $links[] = $mail->link;
+            }
+
+            return true;
+        });
+        $this->assertCount(1, $links);
+
+        return $links[0];
+    }
+
+    /** A fresh browser that nobody is signed in to: the link works for its recipient regardless. */
+    private function signedOut(): static
+    {
+        Auth::forgetGuards();
+        $this->flushSession();
+
+        return $this;
     }
 }

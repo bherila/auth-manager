@@ -10,6 +10,8 @@ export interface DirectoryUser {
   subject: string;
   name: string;
   email: string;
+  /** The person proved they receive mail at this address; applications that need proof require it. */
+  email_verified: boolean;
   status: 'active' | 'disabled';
   roles: string[];
   administration_revision: string;

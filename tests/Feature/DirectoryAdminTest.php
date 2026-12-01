@@ -5,15 +5,20 @@ namespace Tests\Feature;
 use BWH\Auth\Models\AuthAuditLog;
 use BWH\AuthManager\Http\Controllers\OAuthUserController;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
+use BWH\AuthManager\Mail\EmailProofMail;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\DirectoryAdminService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Laravel\Passport\AccessToken;
 use Laravel\Passport\ClientRepository;
+use RuntimeException;
 use Tests\TestCase;
 
 class DirectoryAdminTest extends TestCase
@@ -80,6 +85,7 @@ class DirectoryAdminTest extends TestCase
 
     public function test_admin_can_create_a_person_with_explicit_initial_grants(): void
     {
+        Mail::fake();
         $admin = User::factory()->create(['user_role' => 'admin']);
         $clientId = $this->client();
 
@@ -90,9 +96,22 @@ class DirectoryAdminTest extends TestCase
             'password_confirmation' => 'long-temporary-password',
             'enabled' => true,
             'client_ids' => [$clientId],
-        ])->assertCreated();
+        ])->assertCreated()
+            ->assertJsonPath('user.email_verified', false)
+            ->assertJsonPath('email_proof_sent', true);
 
         $subject = $response->json('user.id');
+        // An administrator typed the address: the person is asked to prove it from the mailbox.
+        Mail::assertSent(EmailProofMail::class, fn (EmailProofMail $mail): bool => $mail->hasTo('new-person@example.test')
+            && str_contains($mail->render(), 'Confirm my email address') && ! str_contains($mail->render(), 'New Person'));
+        Mail::assertSentCount(1);
+        $this->assertNull(User::query()->findOrFail($subject)->email_verified_at);
+        $this->assertDatabaseHas('auth_audit_log', [
+            'user_id' => $subject,
+            'acting_user_id' => $admin->id,
+            'event' => DirectoryAdminService::EVENT_EMAIL_PROOF_SENT,
+            'email' => 'new-person@example.test',
+        ]);
         $this->assertDatabaseHas('users', [
             'id' => $subject,
             'email' => 'new-person@example.test',
@@ -109,6 +128,33 @@ class DirectoryAdminTest extends TestCase
             'event' => DirectoryAdminService::EVENT_USER_CREATED,
             'succeeded' => true,
         ]);
+    }
+
+    public function test_a_disabled_new_account_is_created_without_a_confirmation_link(): void
+    {
+        Mail::fake();
+        $admin = User::factory()->create(['user_role' => 'admin']);
+
+        $this->actingAs($admin)->postJson('/api/admin/users', $this->newPerson(enabled: false))
+            ->assertCreated()
+            ->assertJsonPath('user.status', 'disabled')
+            ->assertJsonPath('email_proof_sent', false);
+
+        Mail::assertNothingSent();
+        $this->assertSame(0, AuthAuditLog::query()->where('event', DirectoryAdminService::EVENT_EMAIL_PROOF_SENT)->count());
+    }
+
+    public function test_an_account_is_still_created_when_the_confirmation_mail_fails(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        Event::listen(MessageSending::class, static fn (): never => throw new RuntimeException('Synthetic transport failure.'));
+
+        $this->actingAs($admin)->postJson('/api/admin/users', $this->newPerson())
+            ->assertCreated()
+            ->assertJsonPath('email_proof_sent', false);
+
+        $this->assertDatabaseHas('users', ['email' => 'new-person@example.test', 'email_verified_at' => null]);
+        $this->assertSame(0, AuthAuditLog::query()->where('event', DirectoryAdminService::EVENT_EMAIL_PROOF_SENT)->count());
     }
 
     public function test_provider_name_edit_is_audited_and_visible_to_consumers_without_changing_authorization(): void
@@ -421,5 +467,18 @@ class DirectoryAdminTest extends TestCase
         ]);
 
         return $id;
+    }
+
+    /** @return array<string, mixed> */
+    private function newPerson(bool $enabled = true): array
+    {
+        return [
+            'name' => 'New Person',
+            'email' => 'new-person@example.test',
+            'password' => 'long-temporary-password',
+            'password_confirmation' => 'long-temporary-password',
+            'enabled' => $enabled,
+            'client_ids' => [],
+        ];
     }
 }

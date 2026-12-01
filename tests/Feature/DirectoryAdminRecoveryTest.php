@@ -6,6 +6,7 @@ use BWH\Auth\Mail\PasswordResetConfirmationMail;
 use BWH\Auth\Models\AuthAuditLog;
 use BWH\Auth\Models\PasskeyCredential;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
+use BWH\AuthManager\Mail\EmailProofMail;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\DirectoryAdminService;
 use BWH\AuthManager\Services\ProviderAdministrators;
@@ -160,6 +161,56 @@ final class DirectoryAdminRecoveryTest extends TestCase
 
         $this->assertSame(1, $this->passkeyCount($person));
         Mail::assertNothingSent();
+    }
+
+    public function test_an_unconfirmed_address_can_be_sent_a_confirmation_link_once_a_minute(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $person = User::factory()->create(['email' => 'person@example.test', 'email_verified_at' => null]);
+
+        $this->actingAs($admin)->getJson("/api/admin/users/{$person->id}")->assertJsonPath('user.email_verified', false);
+        $this->postJson($this->emailProofUrl($person))->assertOk()->assertJsonPath('user.email_verified', false);
+
+        Mail::assertSent(EmailProofMail::class, fn (EmailProofMail $mail): bool => $mail->hasTo('person@example.test'));
+        $audit = AuthAuditLog::query()->where('event', DirectoryAdminService::EVENT_EMAIL_PROOF_SENT)->sole();
+        $this->assertSame($person->id, (int) $audit->user_id);
+        $this->assertSame($admin->id, (int) $audit->acting_user_id);
+
+        $this->postJson($this->emailProofUrl($person))->assertUnprocessable();
+        Mail::assertSentCount(1);
+
+        $this->travel(61)->seconds();
+        $this->postJson($this->emailProofUrl($person))->assertOk();
+        Mail::assertSentCount(2);
+    }
+
+    public function test_no_confirmation_link_goes_to_a_confirmed_address_or_a_disabled_person(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $confirmed = User::factory()->create(['email_verified_at' => now()]);
+        $disabled = User::factory()->create(['email_verified_at' => null, 'disabled_at' => now()]);
+
+        $this->actingAs($admin)->getJson("/api/admin/users/{$confirmed->id}")->assertJsonPath('user.email_verified', true);
+        $this->postJson($this->emailProofUrl($confirmed))->assertUnprocessable();
+        $this->postJson($this->emailProofUrl($disabled))->assertUnprocessable();
+
+        Mail::assertNothingSent();
+        $this->assertSame(0, AuthAuditLog::query()->where('event', DirectoryAdminService::EVENT_EMAIL_PROOF_SENT)->count());
+    }
+
+    public function test_only_a_provider_administrator_can_send_a_confirmation_link(): void
+    {
+        $user = User::factory()->create();
+        $person = User::factory()->create(['email_verified_at' => null]);
+
+        $this->actingAs($user)->postJson($this->emailProofUrl($person))->assertForbidden();
+
+        Mail::assertNothingSent();
+    }
+
+    private function emailProofUrl(User $user): string
+    {
+        return "/api/admin/users/{$user->id}/email-proof";
     }
 
     private function passkeys(User $user, int $count): void
