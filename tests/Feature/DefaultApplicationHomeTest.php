@@ -107,6 +107,64 @@ final class DefaultApplicationHomeTest extends TestCase
         ]);
     }
 
+    public function test_the_home_launcher_shows_granted_applications_with_icons_or_a_generic_glyph(): void
+    {
+        config(['application-registry.default_application' => null]);
+        $this->application->update(['icon_url' => 'https://app.example.test/icon-192.png']);
+        $plain = $this->registeredApplication('plain-app', 'Plain Application', 'https://plain.example.test');
+        $hidden = $this->registeredApplication('hidden-app', 'Hidden Application', 'https://hidden.example.test', grant: false);
+
+        $response = $this->actingAs($this->user)->get('/')->assertOk()->assertViewIs('welcome')
+            ->assertSee('Your applications');
+        $html = $response->getContent();
+
+        $this->assertStringContainsString('href="https://app.example.test/auth/redirect" data-launcher-app="example-app"', $html);
+        $this->assertStringContainsString('src="https://app.example.test/icon-192.png"', $html);
+        $this->assertStringContainsString('referrerpolicy="no-referrer"', $html);
+        $this->assertStringContainsString('href="https://plain.example.test" data-launcher-app="plain-app"', $html);
+        // Every tile carries the generic glyph; only the one with an icon layers an image over it.
+        $this->assertSame(2, substr_count($html, 'data-launcher-app='));
+        $this->assertSame(1, substr_count($html, 'data-launcher-icon'));
+        $this->assertStringNotContainsString($hidden->launch_url, $html);
+        $this->assertSame(['Example Application', 'Plain Application'],
+            array_column($response->viewData('applications'), 'name'));
+        $this->assertNull($response->viewData('applications')[1]['icon']);
+        $this->assertSame($plain->launch_url, $response->viewData('applications')[1]['url']);
+    }
+
+    public function test_the_home_launcher_says_when_nothing_is_shared_yet(): void
+    {
+        config(['application-registry.default_application' => null]);
+        DB::table('oauth_client_grants')->where('subject', (string) $this->user->id)->delete();
+
+        $this->actingAs($this->user)->get('/')->assertOk()
+            ->assertSee('No applications have been shared with you yet.')
+            ->assertDontSee('data-launcher-app=', false);
+    }
+
+    public function test_the_launcher_reads_the_registry_even_while_the_apps_claim_uses_static_clients(): void
+    {
+        config(['application-registry.launch_enabled' => false, 'application-registry.default_application' => null]);
+        $this->application->update(['name' => 'Registered Name', 'icon_url' => 'https://app.example.test/icon-192.png']);
+
+        $this->assertSame('https://app.example.test', app(RelyingApplications::class)->forSubject((string) $this->user->id)[0]['url']);
+        $this->actingAs($this->user)->get('/')->assertOk()
+            ->assertSee('href="https://app.example.test/auth/redirect" data-launcher-app="example-app"', false)
+            ->assertSee('Registered Name')
+            ->assertSee('src="https://app.example.test/icon-192.png"', false);
+    }
+
+    public function test_icons_stay_off_the_identity_responses_application_list(): void
+    {
+        $this->application->update(['icon_url' => 'https://app.example.test/icon-192.png']);
+        $applications = app(RelyingApplications::class);
+
+        $this->assertSame([['key' => 'example-app', 'name' => 'Example Application', 'url' => $this->application->launch_url]],
+            $applications->forSubject((string) $this->user->id));
+        $this->assertSame('https://app.example.test/icon-192.png',
+            $applications->launcherForSubject((string) $this->user->id)[0]['icon']);
+    }
+
     public function test_password_login_uses_the_home_policy_after_authentication(): void
     {
         config(['auth-manager.sign_in.code_after_password' => false]);
@@ -140,5 +198,19 @@ final class DefaultApplicationHomeTest extends TestCase
         $this->withSession(['url.intended' => url('/settings')]);
         $this->assertSame(url('/settings'), $this->user->getLoginRedirectUrl());
         $this->assertSame(route('auth-manager.home', absolute: false), $this->user->getLoginRedirectUrl());
+    }
+
+    private function registeredApplication(string $key, string $name, string $url, bool $grant = true): RegisteredApplication
+    {
+        $client = PassportClient::create(['id' => (string) Str::uuid(), 'name' => $name,
+            'secret' => 'synthetic-secret', 'redirect_uris' => [$url.'/oauth/callback'],
+            'grant_types' => ['authorization_code'], 'revoked' => false]);
+        $application = RegisteredApplication::create(['key' => $key, 'name' => $name, 'launch_url' => $url, 'enabled' => true]);
+        $application->clients()->attach($client);
+        if ($grant) {
+            app(OAuthClientGrantService::class)->grant((string) $this->user->id, (string) $client->id);
+        }
+
+        return $application;
     }
 }

@@ -12,7 +12,7 @@ class RegisteredApplication extends Model
 
     public const KEY_MAX_LENGTH = 64;
 
-    protected $fillable = ['key', 'name', 'launch_url', 'enabled'];
+    protected $fillable = ['key', 'name', 'launch_url', 'icon_url', 'enabled'];
 
     public function getConnectionName(): ?string
     {

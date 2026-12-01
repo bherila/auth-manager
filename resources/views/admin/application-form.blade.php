@@ -28,6 +28,11 @@
         <x-ui.input :id="'launch-'.$formId" name="launch_url" type="url" :value="$submitted ? old('launch_url') : $application?->launch_url" required maxlength="2048" placeholder="https://app.example.test" />
         <p class="text-muted-foreground text-xs">Use the application's trusted landing page without credentials, query parameters or a fragment.</p>
     </div>
+    <div class="space-y-2">
+        <x-ui.label :for="'icon-'.$formId">HTTPS icon URL <span class="text-muted-foreground font-normal">(optional)</span></x-ui.label>
+        <x-ui.input :id="'icon-'.$formId" name="icon_url" type="url" :value="$submitted ? old('icon_url') : $application?->icon_url" maxlength="2048" placeholder="https://app.example.test/icon-192.png" />
+        <p class="text-muted-foreground text-xs">A square image, such as the application's own app icon, shown on the provider's home page. Leave empty for a generic icon.</p>
+    </div>
     <input type="hidden" name="enabled" value="0" />
     <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="enabled" value="1" @checked($submitted ? old('enabled') : $application?->enabled) /> Enabled for launch navigation</label>
     <fieldset class="space-y-2">

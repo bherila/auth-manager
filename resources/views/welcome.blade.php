@@ -3,7 +3,7 @@
 @section('title', config('app.name'))
 
 @section('content')
-    <main class="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
+    <main class="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-10">
         <h1 class="text-2xl font-semibold tracking-tight">{{ config('app.name') }}</h1>
         @guest
             <p class="text-muted-foreground mt-2 text-sm">
@@ -15,7 +15,10 @@
             <p class="text-muted-foreground mt-2 text-sm">
                 You are signed in as <span class="text-foreground font-medium">{{ auth()->user()->email }}</span>.
             </p>
-            <div class="mt-6 flex flex-wrap gap-3">
+            @if (auth()->user()->canLogin())
+                <x-app-launcher :applications="$applications ?? []" />
+            @endif
+            <div class="mt-8 flex flex-wrap gap-3">
                 @if (auth()->user()->canLogin())
                     <x-ui.button :href="route('auth-manager.settings.account')">Account and security</x-ui.button>
                     @if(config('delegated-access.enabled') && config('application-registry.launch_enabled'))

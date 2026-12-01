@@ -27,8 +27,23 @@ class RelyingApplications
         return $this->applications($subject, true);
     }
 
-    /** @return list<array{key: string, name: string, url: string}> */
-    private function applications(string $subject, bool $useRegistry): array
+    /**
+     * The provider home's launcher: the registry entries the account may open, with each
+     * entry's optional icon. Like the default-application launch, it reads the registry
+     * whether or not `launch_enabled` has moved the `apps` claim onto it: the registry is the
+     * administrator's list of launchable applications, and the static-client fallback has no
+     * names or icons of its own to show. The icon stays off {@see self::forSubject()}, the
+     * identity response's `apps` claim, which keeps its documented shape.
+     *
+     * @return list<array{key: string, name: string, url: string, icon: string|null}>
+     */
+    public function launcherForSubject(string $subject): array
+    {
+        return $this->applications($subject, true, withIcons: true);
+    }
+
+    /** @return list<array{key: string, name: string, url: string, icon?: string|null}> Icons only from the registry. */
+    private function applications(string $subject, bool $useRegistry, bool $withIcons = false): array
     {
         $staticClients = new StaticApplicationClients;
         $grantedClientIds = DB::table('oauth_client_grants')->where('subject', $subject)->pluck('oauth_client_id');
@@ -50,6 +65,7 @@ class RelyingApplications
                     'key' => $application->key,
                     'name' => $application->name,
                     'url' => $application->launch_url,
+                    ...($withIcons ? ['icon' => $application->icon_url] : []),
                 ])->all();
         }
 

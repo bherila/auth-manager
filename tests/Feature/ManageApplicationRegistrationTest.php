@@ -38,6 +38,25 @@ class ManageApplicationRegistrationTest extends TestCase
         $this->artisan('auth-manager:application', ['key' => 'example-app'])->expectsOutputToContain('Other Client')->assertExitCode(0);
     }
 
+    public function test_sets_keeps_and_clears_the_launcher_icon(): void
+    {
+        $this->client('Example Client');
+        $this->artisan('auth-manager:application', ['key' => 'example-app', '--name' => 'Example Application',
+            '--launch-url' => 'https://app.example.test', '--icon-url' => 'https://app.example.test/icon-192.png',
+            '--client' => ['Example Client']])->assertExitCode(0);
+        $application = RegisteredApplication::query()->where('key', 'example-app')->firstOrFail();
+        $this->assertSame('https://app.example.test/icon-192.png', $application->icon_url);
+        $this->assertSame('https://app.example.test/icon-192.png', AuthAuditLog::query()->where('event', 'application_registered')->sole()->metadata['icon_url']);
+
+        $this->artisan('auth-manager:application', ['key' => 'example-app', '--name' => 'Renamed'])->assertExitCode(0);
+        $this->assertSame('https://app.example.test/icon-192.png', $application->refresh()->icon_url);
+
+        $this->artisan('auth-manager:application', ['key' => 'example-app', '--icon-url' => 'http://app.example.test/icon.png'])
+            ->expectsOutputToContain('icon URL must be an absolute HTTPS URL')->assertExitCode(1);
+        $this->artisan('auth-manager:application', ['key' => 'example-app', '--icon-url' => ''])->assertExitCode(0);
+        $this->assertNull($application->refresh()->icon_url);
+    }
+
     public function test_refuses_what_the_registry_page_refuses(): void
     {
         $this->client('Revoked Client', ['revoked' => true]);

@@ -43,6 +43,7 @@ class ApplicationRegistryController extends Controller
             'key' => $application->key,
             'name' => $application->name,
             'launch_url' => $application->launch_url,
+            'icon_url' => $application->icon_url,
             'enabled' => $application->enabled,
             'client_ids' => $application->clients->modelKeys(),
         ]], $status)->header('Cache-Control', 'private, no-store');

@@ -26,6 +26,10 @@ final class HomeController
             }
         }
 
-        return view('welcome');
+        return view('welcome', [
+            'applications' => $user instanceof User && $user->canLogin()
+                ? $applications->launcherForSubject((string) $user->getKey())
+                : [],
+        ]);
     }
 }

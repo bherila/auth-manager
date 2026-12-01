@@ -64,6 +64,16 @@ class SaveRegisteredApplicationRequest extends FormRequest
                     $fail('The launch URL must be an absolute HTTPS URL without credentials, query, or fragment.');
                 }
             }],
+            'icon_url' => ['nullable', 'string', 'max:2048', function (string $attribute, mixed $value, Closure $fail): void {
+                try {
+                    AuthManagerProfile::validatedAbsoluteUrl($value, 'Icon URL');
+                    if (strtolower((string) parse_url($value, PHP_URL_SCHEME)) !== 'https') {
+                        throw new InvalidArgumentException;
+                    }
+                } catch (InvalidArgumentException) {
+                    $fail('The icon URL must be an absolute HTTPS URL without credentials, query, or fragment.');
+                }
+            }],
             'enabled' => ['required', 'boolean'],
             'client_ids' => ['present', 'array', 'max:100'],
             'client_ids.*' => ['required', 'string', 'uuid', 'distinct'],
