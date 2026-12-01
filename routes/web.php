@@ -10,6 +10,7 @@ use BWH\AuthManager\Http\Controllers\ApplicationSignInReturnController;
 use BWH\AuthManager\Http\Controllers\ConfirmApplicationAccessController;
 use BWH\AuthManager\Http\Controllers\ConfirmProviderAdministrationController;
 use BWH\AuthManager\Http\Controllers\DirectoryAdminController;
+use BWH\AuthManager\Http\Controllers\EmailProofController;
 use BWH\AuthManager\Http\Controllers\HomeController;
 use BWH\AuthManager\Http\Controllers\IdentityLifecycleController;
 use BWH\AuthManager\Http\Controllers\InvitationAcceptanceController;
@@ -36,6 +37,11 @@ Route::get('/forgot-password', [PasswordResetController::class, 'request'])->nam
 Route::post('/forgot-password', [PasswordResetController::class, 'email'])->middleware('throttle:auth-manager.password-reset-request')->name('password.email');
 Route::get('/reset-password/{token}', [PasswordResetController::class, 'edit'])->name('password.reset');
 Route::post('/reset-password', [PasswordResetController::class, 'update'])->middleware('throttle:auth-manager.password-reset')->name('password.update');
+// The confirmation link mailed to an account's address, for its recipient: signed in or not.
+Route::middleware('throttle:30,1')->prefix('/email/confirm/{user}')->whereNumber('user')->group(function (): void {
+    Route::get('/', [EmailProofController::class, 'show'])->name('email-proof');
+    Route::post('/', [EmailProofController::class, 'confirm'])->name('email-proof.confirm');
+});
 Route::post('/login/dev', [LoginController::class, 'devLogin'])->name('login.dev');
 Route::post('/login/dev-by-id', [LoginController::class, 'devLoginById'])->name('login.dev.by-id');
 
@@ -80,6 +86,7 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
         Route::put('/users/{user}/password', [DirectoryAdminController::class, 'resetPassword']);
         Route::delete('/users/{user}/passkeys', [DirectoryAdminController::class, 'removePasskeys']);
         Route::post('/users/{user}/recovery', [DirectoryAdminController::class, 'sendRecovery'])->middleware('throttle:10,1');
+        Route::post('/users/{user}/email-proof', [DirectoryAdminController::class, 'sendEmailProof'])->middleware('throttle:10,1');
         Route::delete('/users/{user}', [DirectoryAdminController::class, 'destroy']);
         Route::put('/users/{user}/clients/{client}', [DirectoryAdminController::class, 'grantClient']);
         Route::delete('/users/{user}/clients/{client}', [DirectoryAdminController::class, 'revokeClient']);

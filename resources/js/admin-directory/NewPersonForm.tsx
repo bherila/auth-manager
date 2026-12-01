@@ -30,13 +30,16 @@ export function NewPersonForm({ clients, onCreated, onError }: NewPersonFormProp
     try {
       const response = await fetchWrapper.post(appPath('/api/admin/users'), {
         name, email, password, password_confirmation: passwordConfirmation, enabled, client_ids: clientIds,
-      }) as { user: DirectoryUser };
+      }) as { user: DirectoryUser; email_proof_sent: boolean };
       setName('');
       setEmail('');
       setPassword('');
       setPasswordConfirmation('');
       setClientIds([]);
-      await onCreated(response.user, 'The provider account was created. Connected applications still decide whether to create a local account.');
+      const proof = response.email_proof_sent
+        ? `A link to confirm their address was emailed to ${response.user.email}.`
+        : 'No confirmation link was sent; send one from their page once the account is active.';
+      await onCreated(response.user, `The provider account was created. ${proof} Connected applications still decide whether to create a local account.`);
     } catch (caught) {
       onError(errorText(caught));
     } finally {
@@ -48,6 +51,7 @@ export function NewPersonForm({ clients, onCreated, onError }: NewPersonFormProp
     <form className="max-w-2xl space-y-4" onSubmit={(event) => void create(event)}>
       <p className="text-muted-foreground text-sm">
         This creates only the provider account. A selected grant permits OAuth, but never creates a record inside a connected application.
+        An active account is emailed a link to confirm its address, which applications that need a confirmed address require.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
