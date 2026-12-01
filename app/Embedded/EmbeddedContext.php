@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Embedded;
 
+use BWH\Auth\OAuth\Session\ProviderIdentityEnforcement;
 use BWH\AuthManager\Support\Mount;
 use Closure;
 use Illuminate\Contracts\Foundation\Application;
@@ -96,6 +97,7 @@ final class EmbeddedContext
         };
 
         $this->switchDatabase();
+        $this->switchProviderIdentityEnforcement();
         $this->switchGuard();
         $this->switchSession($session, $hostSession);
         $this->switchViews();
@@ -181,6 +183,25 @@ final class EmbeddedContext
         $this->restore[] = function () use ($previous): void {
             DB::setDefaultConnection($previous);
             $this->hostConnection = null;
+        };
+    }
+
+    /**
+     * The enforcement singleton caches the host's recorded cutover for the process. Inside the
+     * context a fresh instance answers from the provider's configuration, where enforcement is
+     * off (EmbeddedConfig); the host's instance, and its cached answer, come back on leaving.
+     */
+    private function switchProviderIdentityEnforcement(): void
+    {
+        $previous = $this->app->resolved(ProviderIdentityEnforcement::class)
+            ? $this->app->make(ProviderIdentityEnforcement::class)
+            : null;
+        $this->app->forgetInstance(ProviderIdentityEnforcement::class);
+        $this->restore[] = function () use ($previous): void {
+            $this->app->forgetInstance(ProviderIdentityEnforcement::class);
+            if ($previous !== null) {
+                $this->app->instance(ProviderIdentityEnforcement::class, $previous);
+            }
         };
     }
 
