@@ -2,8 +2,10 @@
 
 namespace BWH\AuthManager\Console\Commands;
 
+use BWH\AuthManager\Embedded\EmbeddedConfig;
 use BWH\AuthManager\Support\DelegatedAccessApplications;
 use BWH\AuthManager\Support\DelegatedAccessKeys;
+use BWH\AuthManager\Support\Mount;
 use Dotenv\Dotenv;
 use Illuminate\Console\Command;
 use InvalidArgumentException;
@@ -70,7 +72,8 @@ class CheckDelegatedAccessApplications extends Command
      * The delegated access configuration as the next `config:cache` will build it.
      *
      * The configuration file is loaded afresh rather than read from the configuration
-     * repository, which holds the cached values while a cache exists. Values from the
+     * repository, which holds the cached values while a cache exists. Embedded, the host's
+     * overrides are read from the repository: they belong to the host's own configuration. Values from the
      * environment file are applied only while it loads, and only where the process
      * environment does not already define them, matching Laravel's immutable loading.
      *
@@ -89,7 +92,11 @@ class CheckDelegatedAccessApplications extends Command
         }
 
         try {
-            $configuration = require $this->laravel->configPath('delegated-access.php');
+            // Embedded, the file is the package's own, with the host's overrides, exactly as the
+            // provider's overlay is built; the host's config directory has no such file.
+            $configuration = Mount::embedded()
+                ? EmbeddedConfig::overlaid('delegated-access', (array) config('auth-manager-embedded.config.delegated-access', []))
+                : require $this->laravel->configPath('delegated-access.php');
         } finally {
             foreach ($previous as $name) {
                 unset($_SERVER[$name], $_ENV[$name]);
