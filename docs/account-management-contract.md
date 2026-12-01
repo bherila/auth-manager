@@ -395,3 +395,21 @@ checkout. Capture exact deployed revisions and read back login, lifecycle and
 authorization behavior before removing duplicate controls. Keep feature switches
 off when prerequisites fail. Rollback restores the previous UI while preserving
 subject bindings and continuing to reject unauthorized credential mutations.
+
+## Explicit provider-authority observation
+
+An operator may allow specific confidential static clients to observe the current
+provider-administrator role by setting `AUTH_MANAGER_PROVIDER_AUTHORITY_CLIENTS`
+to their exact client IDs, comma-separated. For an active subject currently granted
+to that client, `/api/reconciliation/identity-status` adds the native boolean
+`provider_administrator`. Other clients receive the unchanged response. Inactive,
+ungranted, deleted and unknown subjects receive no authority claim. Dynamic and
+public clients cannot call this endpoint.
+
+This is an opt-in observation of provider authority, not an application role
+assignment. A consumer may explicitly map it to selected administrative features
+under its own policy. Such a consumer must check the configured provider and exact
+subject, revalidate authority for each request, fail closed on missing or invalid
+claims or provider failures, and separately enforce record relationships, OAuth
+scopes, privacy and audit requirements. The provider does not choose those feature
+permissions. Removing the provider role, client opt-in or grant ends the observation.

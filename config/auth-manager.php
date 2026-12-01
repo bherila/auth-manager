@@ -135,6 +135,9 @@ return [
     // authenticated client then has its own budget per operation, so one busy or broken
     // consumer cannot starve another's status checks.
     'reconciliation' => [
+        // Operator-approved static clients may learn current provider authority.
+        // This conveys a provider fact, never an application permission.
+        'provider_authority_clients' => array_values(array_filter(array_map('trim', explode(',', (string) env('AUTH_MANAGER_PROVIDER_AUTHORITY_CLIENTS', ''))))),
         'per_ip_per_minute' => max(1, (int) env('AUTH_MANAGER_RECONCILIATION_PER_IP_PER_MINUTE', 600)),
         'status_per_client_per_minute' => max(1, (int) env('AUTH_MANAGER_RECONCILIATION_STATUS_PER_CLIENT_PER_MINUTE', 300)),
         'tombstones_per_client_per_minute' => max(1, (int) env('AUTH_MANAGER_RECONCILIATION_TOMBSTONES_PER_CLIENT_PER_MINUTE', 120)),

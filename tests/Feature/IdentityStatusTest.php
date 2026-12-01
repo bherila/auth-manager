@@ -20,6 +20,29 @@ class IdentityStatusTest extends TestCase
 
     private const ENDPOINT = '/api/reconciliation/identity-status';
 
+    public function test_provider_authority_requires_explicit_client_opt_in_and_tracks_current_role_and_grant(): void
+    {
+        [$client, $secret] = $this->client();
+        [$other, $otherSecret] = $this->client();
+        $user = User::factory()->create(['user_role' => 'user,admin']);
+        foreach ([$client, $other] as $granted) {
+            app(OAuthClientGrantService::class)->grant((string) $user->id, (string) $granted->id);
+        }
+        $body = ['subject' => $user->providerSubject()];
+        $this->withBasicAuth((string) $client->id, $secret)->postJson(self::ENDPOINT, $body)->assertOk()->assertJsonMissingPath('provider_administrator');
+        config(['auth-manager.reconciliation.provider_authority_clients' => [(string) $client->id]]);
+        $this->postJson(self::ENDPOINT, $body)->assertOk()->assertJsonPath('provider_administrator', true)->assertJsonMissingPath('email')->assertJsonMissingPath('name');
+        $this->withBasicAuth((string) $other->id, $otherSecret)->postJson(self::ENDPOINT, $body)->assertOk()->assertJsonMissingPath('provider_administrator');
+        $user->forceFill(['user_role' => 'user'])->save();
+        $this->withBasicAuth((string) $client->id, $secret)->postJson(self::ENDPOINT, $body)->assertOk()->assertJsonPath('provider_administrator', false);
+        $user->forceFill(['user_role' => 'user,admin'])->save();
+        app(OAuthClientGrantService::class)->revoke((string) $user->id, (string) $client->id);
+        $this->postJson(self::ENDPOINT, $body)->assertOk()->assertJsonPath('active', false)->assertJsonMissingPath('provider_administrator');
+        app(OAuthClientGrantService::class)->grant((string) $user->id, (string) $client->id);
+        $user->forceFill(['disabled_at' => now()])->save();
+        $this->postJson(self::ENDPOINT, $body)->assertOk()->assertJsonPath('active', false)->assertJsonMissingPath('provider_administrator');
+    }
+
     private function client(): array
     {
         $client = app(ClientRepository::class)->createAuthorizationCodeGrantClient('Example Application', ['https://app.example.test/oauth/callback']);
