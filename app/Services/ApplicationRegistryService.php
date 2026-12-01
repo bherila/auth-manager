@@ -34,7 +34,7 @@ class ApplicationRegistryService
                 if ($application === null) {
                     $record->key = $attributes['key'];
                 }
-                $record->fill(collect($attributes)->only(['name', 'launch_url', 'enabled'])->all());
+                $record->fill(collect($attributes)->only(['name', 'launch_url', 'icon_url', 'enabled'])->all());
                 $record->save();
                 $record->clients()->sync($clientIds);
 
@@ -44,7 +44,7 @@ class ApplicationRegistryService
                     'event' => $application === null ? 'application_registered' : 'application_registration_updated',
                     'auth_method' => $authMethod,
                     'succeeded' => true,
-                    'metadata' => ['application_key' => $record->key, 'enabled' => $record->enabled, 'oauth_client_ids' => $clientIds],
+                    'metadata' => ['application_key' => $record->key, 'enabled' => $record->enabled, 'icon_url' => $record->icon_url, 'oauth_client_ids' => $clientIds],
                 ]);
 
                 return $record->load('clients');

@@ -15,7 +15,7 @@ use Illuminate\Validation\ValidationException;
  *
  * The same rules, client eligibility checks and audit as the admin registry page, for an
  * instance whose registry is empty or whose operator works from the host. Clients are named
- * by id or exact name. Without --name, --launch-url, --client, --enable or --disable it only
+ * by id or exact name. Without --name, --launch-url, --icon-url, --client, --enable or --disable it only
  * shows the entry.
  */
 class ManageApplicationRegistration extends Command
@@ -24,6 +24,7 @@ class ManageApplicationRegistration extends Command
         {key : The registry key, for example example-app}
         {--name= : Display name (required when registering)}
         {--launch-url= : Absolute HTTPS launch URL (required when registering)}
+        {--icon-url= : Absolute HTTPS image for the provider home launcher; an empty value removes it}
         {--client=* : An OAuth client id or exact name to attach; repeatable, replaces the attached set}
         {--enable : Enable the entry}
         {--disable : Disable the entry}';
@@ -34,7 +35,7 @@ class ManageApplicationRegistration extends Command
     {
         $key = (string) $this->argument('key');
         $existing = RegisteredApplication::query()->with('clients')->where('key', $key)->first();
-        $changing = $this->option('name') !== null || $this->option('launch-url') !== null
+        $changing = $this->option('name') !== null || $this->option('launch-url') !== null || $this->option('icon-url') !== null
             || $this->option('client') !== [] || $this->option('enable') || $this->option('disable');
 
         if (! $changing) {
@@ -70,6 +71,11 @@ class ManageApplicationRegistration extends Command
         $attributes = [
             'name' => $this->option('name') ?? $existing?->name,
             'launch_url' => $this->option('launch-url') ?? $existing?->launch_url,
+            'icon_url' => match ($this->option('icon-url')) {
+                null => $existing?->icon_url,
+                '' => null,
+                default => $this->option('icon-url'),
+            },
             'enabled' => $this->option('disable') ? false : ($this->option('enable') ? true : ($existing?->enabled ?? true)),
             'client_ids' => array_values(array_unique($clientIds)),
         ];
@@ -98,10 +104,11 @@ class ManageApplicationRegistration extends Command
 
     private function show(RegisteredApplication $application): void
     {
-        $this->table(['Key', 'Name', 'Launch URL', 'Enabled', 'OAuth clients'], [[
+        $this->table(['Key', 'Name', 'Launch URL', 'Icon URL', 'Enabled', 'OAuth clients'], [[
             $application->key,
             $application->name,
             $application->launch_url,
+            $application->icon_url ?? 'none',
             $application->enabled ? 'yes' : 'no',
             $application->clients->map(fn (PassportClient $client): string => "{$client->name} ({$client->getKey()})")->implode(', ') ?: 'none',
         ]]);

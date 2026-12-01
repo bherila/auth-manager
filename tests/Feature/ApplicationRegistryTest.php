@@ -135,6 +135,11 @@ class ApplicationRegistryTest extends TestCase
             $payload['launch_url'] = $url;
             $this->postJson('/api/admin/applications', $payload)->assertUnprocessable()->assertJsonValidationErrors('launch_url');
         }
+        foreach (['http://app.example.test/icon.png', 'https://user:secret@app.example.test/icon.png', 'https://app.example.test/icon.png?v=1', 'data:image/svg+xml,<svg/>', 'javascript:alert(1)'] as $url) {
+            $payload = $this->payload();
+            $payload['icon_url'] = $url;
+            $this->postJson('/api/admin/applications', $payload)->assertUnprocessable()->assertJsonValidationErrors('icon_url');
+        }
         $payload = $this->payload();
         $payload['key'] = 'Not Stable!';
         $this->postJson('/api/admin/applications', $payload)->assertUnprocessable()->assertJsonValidationErrors('key');

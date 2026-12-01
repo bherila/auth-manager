@@ -27,8 +27,20 @@ class RelyingApplications
         return $this->applications($subject, true);
     }
 
-    /** @return list<array{key: string, name: string, url: string}> */
-    private function applications(string $subject, bool $useRegistry): array
+    /**
+     * The provider home's launcher: the same applications, in the same order, with each
+     * registry entry's optional icon. The icon stays off {@see self::forSubject()}, which is
+     * the identity response's `apps` claim and keeps its documented shape.
+     *
+     * @return list<array{key: string, name: string, url: string, icon: string|null}>
+     */
+    public function launcherForSubject(string $subject): array
+    {
+        return $this->applications($subject, (bool) config('application-registry.launch_enabled', false), withIcons: true);
+    }
+
+    /** @return list<array{key: string, name: string, url: string, icon?: string|null}> */
+    private function applications(string $subject, bool $useRegistry, bool $withIcons = false): array
     {
         $staticClients = new StaticApplicationClients;
         $grantedClientIds = DB::table('oauth_client_grants')->where('subject', $subject)->pluck('oauth_client_id');
@@ -50,6 +62,7 @@ class RelyingApplications
                     'key' => $application->key,
                     'name' => $application->name,
                     'url' => $application->launch_url,
+                    ...($withIcons ? ['icon' => $application->icon_url] : []),
                 ])->all();
         }
 
@@ -66,6 +79,7 @@ class RelyingApplications
                 'key' => Str::slug((string) $client->name),
                 'name' => (string) $client->name,
                 'url' => $url,
+                ...($withIcons ? ['icon' => null] : []),
             ];
         }
 

@@ -25,7 +25,7 @@ final class DirectoryTransfer
         'access_group_members' => ['id', 'access_group_id', 'subject', 'created_at', 'updated_at'],
         'access_group_clients' => ['id', 'access_group_id', 'oauth_client_id', 'created_at', 'updated_at'],
         'access_group_opt_outs' => ['id', 'access_group_id', 'subject', 'created_at', 'updated_at'],
-        'registered_applications' => ['id', 'key', 'name', 'launch_url', 'enabled', 'created_at', 'updated_at'],
+        'registered_applications' => ['id', 'key', 'name', 'launch_url', 'icon_url', 'enabled', 'created_at', 'updated_at'],
         'registered_application_clients' => ['id', 'registered_application_id', 'oauth_client_id'],
         'access_invitations' => ['id', 'application', 'email', 'email_normalized', 'token_hash', 'pending_key', 'inviter_id', 'inviter_credential_version', 'access', 'expires_at', 'last_sent_at', 'link_handed_over', 'send_count', 'revoked_at', 'revoked_by', 'accepted_at', 'accepted_user_id', 'roles_status', 'roles_outcome', 'roles_request_id', 'roles_operation_id', 'roles_checked_at', 'requesting_client_id', 'created_at', 'updated_at'],
         'identity_tombstones' => ['id', 'public_id', 'subject', 'provider_subject', 'tombstoned_at', 'purge_after', 'provider_purged_at', 'purge_reason', 'unacknowledged_clients', 'created_at', 'updated_at'],
