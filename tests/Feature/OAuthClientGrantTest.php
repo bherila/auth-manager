@@ -33,9 +33,23 @@ class OAuthClientGrantTest extends TestCase
         $clientId = $this->client('Example Application');
 
         $this->actingAs($user)
-            ->get('/oauth/authorize?client_id='.$clientId)
+            ->getJson('/oauth/authorize?client_id='.$clientId)
             ->assertForbidden()
             ->assertSee('Access to Example Application is unavailable');
+    }
+
+    public function test_browser_application_access_denial_returns_to_the_provider_launcher(): void
+    {
+        $this->withoutVite();
+        $user = User::factory()->create(['user_role' => 'user']);
+        $clientId = $this->client('Example Application');
+
+        $this->actingAs($user)->get('/oauth/authorize?'.http_build_query([
+            'client_id' => $clientId, 'return' => 'https://attacker.example.test',
+        ]))->assertRedirect(url('/applications').'?access_denied=1');
+
+        $this->assertAuthenticatedAs($user);
+        $this->assertDatabaseMissing('oauth_client_grants', ['subject' => (string) $user->id, 'oauth_client_id' => $clientId]);
     }
 
     public function test_authorization_middleware_allows_a_granted_subject_to_continue(): void

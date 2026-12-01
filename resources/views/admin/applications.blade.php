@@ -12,7 +12,7 @@
         <div>
             <h1 class="text-2xl font-semibold">Application registry</h1>
             <p class="text-muted-foreground mt-2 text-sm">Register trusted applications for this identity provider. Registration does not create OAuth clients, grant sign-in, or change application permissions.</p>
-            <p class="text-muted-foreground mt-2 text-sm">Launch links currently use {{ $launchEnabled ? 'the enabled registrations below' : 'legacy static-client navigation until the registry rollout is enabled' }}.</p>
+            <p class="text-muted-foreground mt-2 text-sm">Launch destinations always use the enabled registrations below. The identity response uses {{ $launchEnabled ? 'registry application keys and names' : 'legacy static-client keys and names' }}.</p>
         </div>
         @if (session('status'))
             <p role="status" class="border-border rounded border p-3">{{ session('status') }}</p>
