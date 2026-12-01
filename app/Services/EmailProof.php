@@ -3,7 +3,9 @@
 namespace BWH\AuthManager\Services;
 
 use BWH\AuthManager\Models\User;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\URL;
 
 /**
  * Records that a person proved they receive mail at their account's current address, and
@@ -15,11 +17,21 @@ use Illuminate\Support\Facades\DB;
  * {@see self::proveCurrentAddress()} writes only while the account still has the address the
  * caller loaded.
  *
+ * A confirmation link ({@see self::link()}) carries no stored secret. It is signed over the
+ * account and a hash of the exact address it was mailed to, so it opens only while the account
+ * still has that address: after a change it proves neither the new address nor any other
+ * account's. It proves nothing but the address, and expires after {@see self::LINK_DAYS} days.
+ *
  * The identity response reports `email_verified: true` while `email_verified_at` is set, and
  * omits the claim otherwise.
  */
 final class EmailProof
 {
+    /** How long a mailed confirmation link opens. */
+    public const LINK_DAYS = 7;
+
+    public const LINK_ROUTE = 'auth-manager.email-proof';
+
     /**
      * A secret mailed to `$user->email` was presented. Mark that address proven, unless the
      * account's address has changed since `$user` was loaded or it is already proven.
@@ -46,5 +58,45 @@ final class EmailProof
     {
         DB::table(config('bherila-auth.two_factor.table', 'auth_two_factor_attempts'))->where('user_id', $user->getKey())->delete();
         DB::table('password_reset_tokens')->where('email', $formerEmail)->delete();
+    }
+
+    /**
+     * A link that proves the account's current address when opened from the mail sent there.
+     * Signed over the path alone, so a proxy that reports another scheme or host cannot break it.
+     */
+    public function link(User $user): string
+    {
+        return url(URL::temporarySignedRoute(self::LINK_ROUTE, now()->addDays(self::LINK_DAYS), [
+            'user' => $user->getKey(),
+            'address' => self::addressHash((string) $user->email),
+        ], absolute: false));
+    }
+
+    /**
+     * The account a confirmation link names, loaded with the address the link was mailed to, or
+     * null when the link is forged, expired, or names an account that no longer has that address.
+     * Pass the result to {@see self::proveCurrentAddress()}, whose conditional write then binds
+     * proof to the mailed address even if it changes in between.
+     */
+    public function accountForLink(Request $request, string $userId): ?User
+    {
+        $address = $request->query('address');
+        if (! is_string($address) || ! $request->hasValidRelativeSignature()) {
+            return null;
+        }
+
+        $user = User::query()->find($userId);
+        if (! $user instanceof User || (string) $user->email === ''
+            || ! hash_equals(self::addressHash((string) $user->email), $address)) {
+            return null;
+        }
+
+        return $user;
+    }
+
+    /** Keyed, so the link and any log that records it never carry a guessable hash of the address. */
+    private static function addressHash(string $email): string
+    {
+        return hash_hmac('sha256', 'email-proof|'.$email, (string) config('app.key'));
     }
 }

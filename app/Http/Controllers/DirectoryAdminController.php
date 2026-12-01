@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 
 class DirectoryAdminController extends Controller
 {
@@ -86,7 +87,8 @@ class DirectoryAdminController extends Controller
             'client_ids.*' => ['string', 'uuid', 'distinct'],
         ]);
 
-        $user = $this->directory->create($request, $this->actor($request), [
+        $actor = $this->actor($request);
+        $user = $this->directory->create($request, $actor, [
             'name' => $validated['name'],
             'email' => $validated['email'],
             'password' => $validated['password'],
@@ -94,7 +96,19 @@ class DirectoryAdminController extends Controller
             'client_ids' => $validated['client_ids'],
         ]);
 
-        return response()->json(['user' => $this->userPayload($user)], 201);
+        // An administrator typed the address, so nothing proves it yet. Ask the mailbox, after the
+        // account has committed. The account stands even when the mail fails or the account is
+        // disabled; the administrator can send the link again from the person's page.
+        $proofSent = $user->canLogin();
+        if ($proofSent) {
+            try {
+                $user = $this->directory->sendEmailProof($request, $actor, $user);
+            } catch (ValidationException) {
+                $proofSent = false;
+            }
+        }
+
+        return response()->json(['user' => $this->userPayload($user), 'email_proof_sent' => $proofSent], 201);
     }
 
     public function updateName(Request $request, User $user): JsonResponse
@@ -193,6 +207,13 @@ class DirectoryAdminController extends Controller
     public function sendRecovery(Request $request, User $user): JsonResponse
     {
         $updated = $this->directory->sendRecovery($request, $this->actor($request), $user);
+
+        return response()->json(['user' => $this->userPayload($updated)]);
+    }
+
+    public function sendEmailProof(Request $request, User $user): JsonResponse
+    {
+        $updated = $this->directory->sendEmailProof($request, $this->actor($request), $user);
 
         return response()->json(['user' => $this->userPayload($updated)]);
     }
@@ -316,6 +337,7 @@ class DirectoryAdminController extends Controller
      *     subject:string,
      *     name:string,
      *     email:string,
+     *     email_verified:bool,
      *     status:'active'|'disabled',
      *     roles:list<string>,
      *     administration_revision:string,
@@ -342,6 +364,7 @@ class DirectoryAdminController extends Controller
      *     subject:string,
      *     name:string,
      *     email:string,
+     *     email_verified:bool,
      *     status:'active'|'disabled',
      *     roles:list<string>,
      *     administration_revision:string,
@@ -394,6 +417,9 @@ class DirectoryAdminController extends Controller
                 'subject' => $user->providerSubject(),
                 'name' => $user->name,
                 'email' => $user->email,
+                // Whether the person proved they receive mail at this address (EmailProof), the
+                // same fact the identity response reports to applications as `email_verified`.
+                'email_verified' => $user->email_verified_at !== null,
                 'status' => $user->canLogin() ? 'active' : 'disabled',
                 'roles' => $user->roleNames(),
                 'administration_revision' => $administrators->revision($user),

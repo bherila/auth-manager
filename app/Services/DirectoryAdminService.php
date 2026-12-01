@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Services;
 use BWH\Auth\Contracts\LocalCredentialPolicy;
 use BWH\Auth\Mail\PasswordResetConfirmationMail;
 use BWH\Auth\Models\PasskeyCredential;
+use BWH\AuthManager\Mail\EmailProofMail;
 use BWH\AuthManager\Models\IdentityTombstone;
 use BWH\AuthManager\Models\IdentityTombstoneClient;
 use BWH\AuthManager\Models\PassportClient;
@@ -14,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -42,6 +44,8 @@ class DirectoryAdminService
     public const EVENT_PASSKEYS_REMOVED = 'directory_passkeys_removed';
 
     public const EVENT_RECOVERY_SENT = 'directory_recovery_sent';
+
+    public const EVENT_EMAIL_PROOF_SENT = 'directory_email_proof_sent';
 
     public function __construct(
         private readonly OAuthClientGrantService $grants,
@@ -284,6 +288,41 @@ class DirectoryAdminService
         }
 
         $this->audit->record($request, $actor, $locked, self::EVENT_RECOVERY_SENT);
+
+        return $locked;
+    }
+
+    /**
+     * Mail a link that proves the person receives mail at their current address
+     * ({@see EmailProof::link()}). Sent when an administrator creates an account, and again on
+     * request while the address is unproven. Only to an active account, and at most once a
+     * minute per person. Proof itself comes only from the mailbox: there is no way to mark an
+     * address proven here.
+     */
+    public function sendEmailProof(Request $request, User $actor, User $target): User
+    {
+        $locked = DB::transaction(fn (): User => $this->lock($request, $actor, $target), 3);
+
+        if (! $locked->canLogin()) {
+            throw ValidationException::withMessages(['user' => 'Re-enable this person before sending a confirmation link.']);
+        }
+        if ($locked->email_verified_at !== null) {
+            throw ValidationException::withMessages(['user' => 'This email address is already confirmed.']);
+        }
+        if (! RateLimiter::attempt('directory-email-proof:'.$locked->getKey(), 1, static fn (): bool => true, 60)) {
+            throw ValidationException::withMessages(['user' => 'A confirmation link was sent to this person moments ago. Wait a minute before sending another.']);
+        }
+
+        try {
+            Mail::to($locked->email)->send(new EmailProofMail($this->emailProof->link($locked), EmailProof::LINK_DAYS));
+        } catch (Throwable $exception) {
+            report($exception);
+            RateLimiter::clear('directory-email-proof:'.$locked->getKey());
+
+            throw ValidationException::withMessages(['user' => 'The confirmation email could not be sent. Try again later.']);
+        }
+
+        $this->audit->record($request, $actor, $locked, self::EVENT_EMAIL_PROOF_SENT);
 
         return $locked;
     }
