@@ -9,7 +9,8 @@
         "type-check": "tsc --noEmit",
         "scan-sensitive": "node scripts/scan-sensitive.mjs",
         "scan-sensitive:test": "node scripts/test-sensitive-scan.mjs",
-        "test:frontend": "node --experimental-strip-types --test tests/frontend/*.test.mjs"
+        "test:frontend": "node --experimental-strip-types --test tests/frontend/*.test.mjs",
+        "postinstall": "node scripts/spotlight-noindex.mjs"
     },
     "devDependencies": {
         "@tailwindcss/vite": "^4.3.5",
