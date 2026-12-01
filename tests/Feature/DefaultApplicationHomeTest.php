@@ -142,6 +142,18 @@ final class DefaultApplicationHomeTest extends TestCase
             ->assertDontSee('data-launcher-app=', false);
     }
 
+    public function test_the_launcher_reads_the_registry_even_while_the_apps_claim_uses_static_clients(): void
+    {
+        config(['application-registry.launch_enabled' => false, 'application-registry.default_application' => null]);
+        $this->application->update(['name' => 'Registered Name', 'icon_url' => 'https://app.example.test/icon-192.png']);
+
+        $this->assertSame('https://app.example.test', app(RelyingApplications::class)->forSubject((string) $this->user->id)[0]['url']);
+        $this->actingAs($this->user)->get('/')->assertOk()
+            ->assertSee('href="https://app.example.test/auth/redirect" data-launcher-app="example-app"', false)
+            ->assertSee('Registered Name')
+            ->assertSee('src="https://app.example.test/icon-192.png"', false);
+    }
+
     public function test_icons_stay_off_the_identity_responses_application_list(): void
     {
         $this->application->update(['icon_url' => 'https://app.example.test/icon-192.png']);

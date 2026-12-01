@@ -215,7 +215,9 @@ php artisan auth-manager:application example-app   # show it
 provider home's launcher, and `--icon-url=` removes it. The image is the same HTTPS, no-query rule
 as the launch URL, is set only by a provider administrator or the host, and loads with no referrer.
 A signed-in person who is not sent straight to a default application sees a grid of the
-applications they may open on the provider home. An entry without an icon, or whose icon fails to
+registry entries they may open on the provider home (enabled, mapped to an active static client
+they hold a grant for). Like the default-application launch, the launcher reads the registry even
+while `launch_enabled` is off. An entry without an icon, or whose icon fails to
 load, shows a generic glyph on a tint chosen from its key. The identity response's `apps` claim
 keeps its shape (`key`, `name`, `url`): icons are for the provider's own page.
 
