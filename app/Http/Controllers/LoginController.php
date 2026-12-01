@@ -15,6 +15,7 @@ use BWH\AuthManager\Models\TrustedDevice;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\TrustedDevices;
+use BWH\AuthManager\Support\SignInApplicationContext;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -34,8 +35,9 @@ class LoginController extends Controller
 
     private const PASSWORD_CHALLENGE_MAIL_WINDOW_SECONDS = 300;
 
-    public function show(Request $request): View
+    public function show(Request $request, SignInApplicationContext $application): View
     {
+        $application->remember($request);
         $attempt = $this->livePasswordChallenge($request);
 
         $reauthentication = $request->session()->get(EnforceAuthenticationRequest::SESSION_KEY);
@@ -124,7 +126,7 @@ class LoginController extends Controller
         AuthenticationContext::record($request, $user, ['pwd'], AuthenticationRequirement::ACR_SINGLE);
         $this->auditLoginSucceeded($request, $user, 'password');
 
-        return redirect()->intended(route('auth-manager.home'));
+        return redirect()->intended(app(SignInApplicationContext::class)->landingUrl($request));
     }
 
     /**
@@ -204,7 +206,7 @@ class LoginController extends Controller
         $device->forceFill(['last_used_at' => now()])->save();
         $this->auditLoginSucceeded($request, $user, 'trusted_device');
 
-        return redirect()->intended(route('auth-manager.home'));
+        return redirect()->intended(app(SignInApplicationContext::class)->landingUrl($request));
     }
 
     private function livePasswordChallenge(Request $request): ?TwoFactorAttempt

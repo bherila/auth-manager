@@ -4,6 +4,7 @@ namespace BWH\AuthManager\Models;
 
 use BWH\AuthManager\Database\Factories\UserFactory;
 use BWH\AuthManager\Support\ProviderSubjects;
+use BWH\AuthManager\Support\SignInApplicationContext;
 use BWH\AuthManager\Support\TestLoginAddresses;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -136,13 +137,14 @@ class User extends Authenticatable implements OAuthenticatable
 
     /**
      * Where auth-laravel's passkey and two-factor sign-ins return the person: the page they
-     * asked for, or this provider's home, which is below the prefix when embedded.
+     * asked for; else the application this sign-in was started for, through sign-in-return
+     * (SignInApplicationContext); else this provider's home, below the prefix when embedded.
      */
     public function getLoginRedirectUrl(): string
     {
         $intended = session()->pull('url.intended');
 
-        return is_string($intended) && $intended !== '' ? $intended : route('auth-manager.home', absolute: false);
+        return is_string($intended) && $intended !== '' ? $intended : app(SignInApplicationContext::class)->landingUrl(request());
     }
 
     /**
