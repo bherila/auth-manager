@@ -47,7 +47,7 @@ final class EmbeddedConfig
 
         $overlay = [];
         foreach (self::OVERLAID as $name) {
-            $overlay[$name] = self::merge(self::load("config/{$name}.php"), (array) ($overrides[$name] ?? []));
+            $overlay[$name] = self::overlaid($name, (array) ($overrides[$name] ?? []));
         }
         // As auth-laravel merges a published file: package defaults, then this provider's file.
         $overlay['bherila-auth'] = self::merge(
@@ -57,6 +57,14 @@ final class EmbeddedConfig
         // The host may also expose auth-laravel's confirmation/report routes.
         // Use the same reserved names at registration and inside provider requests.
         $overlay['bherila-auth']['two_factor']['route_name_prefix'] = Mount::ROUTE_NAME_PREFIX.'two-factor.';
+        // Provider identity enforcement is the host's, as a relying party; the provider is never
+        // a relying party of itself. Its configuration is evaluated from the host's environment,
+        // so without this a host that enforces (BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED) makes the
+        // provider's authorization server demand a relying-party binding from its own people,
+        // and every authorization fails. A host's recorded cutover lives in the host's database,
+        // which the provider's connection does not reach; that is stated here, not incidental.
+        $overlay['bherila-auth']['provider_identity']['enabled'] = false;
+        $overlay['bherila-auth']['provider_identity']['cutover_connection'] = Mount::EMBEDDED_CONNECTION;
         $config->set('auth-manager-embedded.overlay', $overlay);
 
         self::defineConnection($config);
@@ -75,6 +83,22 @@ final class EmbeddedConfig
         // for it), so its models, migrations and commands use the provider's connection.
         $config->set('passport.connection', Mount::EMBEDDED_CONNECTION);
         $config->set('auth-manager-embedded.keys_path', $config->get('auth-manager-embedded.keys_path') ?: storage_path('app/private/auth-manager/oauth'));
+    }
+
+    /**
+     * One overlaid configuration file as {@see apply()} builds it: the package's file, evaluated
+     * now, with the host's overrides (`auth-manager-embedded.config.<name>`) merged over it.
+     *
+     * @param  array<mixed>  $overrides
+     * @return array<mixed>
+     */
+    public static function overlaid(string $name, array $overrides = []): array
+    {
+        if (! in_array($name, self::OVERLAID, true)) {
+            throw new InvalidArgumentException("{$name} is not an overlaid configuration file.");
+        }
+
+        return self::merge(self::load("config/{$name}.php"), $overrides);
     }
 
     public static function authLaravelPath(string $path): string
