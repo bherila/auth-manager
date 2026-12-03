@@ -2,6 +2,7 @@
 
 use BWH\Auth\Http\Middleware\RequireActiveUser;
 use BWH\AuthManager\Http\Controllers\AccessGroupAdminController;
+use BWH\AuthManager\Http\Controllers\AccessListAdminController;
 use BWH\AuthManager\Http\Controllers\AccessInvitationController;
 use BWH\AuthManager\Http\Controllers\AccountSettingsController;
 use BWH\AuthManager\Http\Controllers\ApplicationAccessController;
@@ -100,6 +101,12 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
         Route::put('/groups/{group}/auto-join', [AccessGroupAdminController::class, 'setAutoJoin'])->whereNumber('group');
         Route::put('/groups/{group}/clients/{client}', [AccessGroupAdminController::class, 'addClient'])->whereNumber('group');
         Route::delete('/groups/{group}/clients/{client}', [AccessGroupAdminController::class, 'removeClient'])->whereNumber('group');
+        Route::prefix('/applications/{application:key}/access')->group(function (): void {
+            Route::get('/', [AccessListAdminController::class, 'index']);
+            Route::put('/entries', [AccessListAdminController::class, 'update']);
+            Route::delete('/entries/{entry}', [AccessListAdminController::class, 'destroy'])->whereNumber('entry');
+            Route::get('/effective/{user}', [AccessListAdminController::class, 'effective'])->whereNumber('user');
+        });
     });
 });
 

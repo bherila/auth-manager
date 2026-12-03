@@ -4,6 +4,10 @@ An access group grants its applications to every member. It is the same coarse p
 direct OAuth client grant: it decides who may sign in to an application, never what they can do
 there. Roles, workspaces and other application permissions stay with each application.
 
+> An application with an active [access list](application-access-lists.md) is reached through a
+> group entry on that list instead: linking it to a group here writes the entry, and membership
+> changes recompute it.
+
 Provider administrators manage groups in **Directory administration** (`/admin/users`), or through
 the JSON API below. Groups are available on every profile; an instance with no groups behaves
 exactly as before.

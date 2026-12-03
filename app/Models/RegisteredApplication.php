@@ -4,6 +4,7 @@ namespace BWH\AuthManager\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class RegisteredApplication extends Model
 {
@@ -21,11 +22,23 @@ class RegisteredApplication extends Model
 
     protected function casts(): array
     {
-        return ['enabled' => 'boolean'];
+        return ['enabled' => 'boolean', 'access_list_enabled_at' => 'immutable_datetime'];
+    }
+
+    /** Whether the application's access list decides who may sign in (docs/application-access-lists.md). */
+    public function hasActiveAccessList(): bool
+    {
+        return $this->access_list_enabled_at !== null;
     }
 
     public function clients(): BelongsToMany
     {
         return $this->belongsToMany(PassportClient::class, 'registered_application_clients', 'registered_application_id', 'oauth_client_id');
+    }
+
+    /** @return HasMany<ApplicationAccessEntry, $this> */
+    public function accessEntries(): HasMany
+    {
+        return $this->hasMany(ApplicationAccessEntry::class, 'registered_application_id');
     }
 }

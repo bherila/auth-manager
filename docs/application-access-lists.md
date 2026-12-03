@@ -1,0 +1,139 @@
+# Application access lists
+
+**Status: design, implemented in phases.** Phase 1 (access lists, activation per application) is
+implemented; later phases are marked below.
+
+Each registered application has an access list, like a file's ACL: entries that allow or deny
+**All users**, a group or one person. The list decides one thing, whether a person may sign in to
+the application. What they can do there (workspaces, roles, followers, practice access) stays in
+the application.
+
+## Why
+
+Access used to be a property of each person: a per-person, per-client grant, written directly or
+expanded from a group, plus default groups that new accounts join. Answering "why can this person
+sign in here, and who else can?" meant reading grants, groups, memberships, opt-outs and history.
+An access list puts the answer on the application:
+
+| Question | Where the answer is |
+| --- | --- |
+| Is this application open to every account, or invitation only? | Its **All users** entry |
+| Who else may sign in? | Its group and person entries |
+| How do I keep one person out, whatever groups they are in? | A **Deny** entry for them |
+| Why can this person sign in? | The entry that decides it, with who added it and how |
+
+## Entries
+
+| Field | Values |
+| --- | --- |
+| Application | A registered application (`registered_applications`), not an OAuth client. Every static sign-in client mapped to it follows the list. |
+| Principal | `all_users`, a group, or a person |
+| Verb | `access` (sign in and receive tokens). `invite` is planned (phase 3). |
+| Effect | `allow` or `deny` |
+| Source | How the entry was made: `administrator`, `invitation`, `registration`, `import`, `migration`, `test_login`, and later `code` |
+| Created by | The acting provider account, when there is one |
+
+One entry per application, principal and verb. **All users** means every active account that is
+not a test login; it can be allowed or left unset, never denied, because a deny on All users would
+override every other entry and lock everyone out.
+
+## Evaluation
+
+For a person and an application with an access list:
+
+1. A deleted account has no access.
+2. Any matching **deny** (the person, or a group they belong to) refuses access.
+3. Otherwise any matching **allow** (All users, the person, or one of their groups) grants it.
+4. Otherwise there is no access.
+
+There is no ordering and no inheritance. A test login is matched only by an entry for that person.
+
+## Enforcement is unchanged
+
+Sign-in, token issue, refresh and the application launcher keep reading `oauth_client_grants`.
+That table becomes a cache of the access lists: one row per person and eligible client the list
+allows. Every change that can alter the answer (an entry, a membership, a group's deletion, a new
+account) recomputes the affected rows in the same transaction, under the directory lock. A row
+that disappears revokes the person's tokens for that client, exactly as a direct revocation does.
+
+Applications without an access list behave exactly as before: direct grants plus groups.
+
+## Activation, one application at a time
+
+```bash
+php artisan auth-manager:access-lists                      # status of every application
+php artisan auth-manager:access-lists import <key>         # preview: entries to create, grants that would change
+php artisan auth-manager:access-lists import <key> --apply # create them and switch the application to its list
+php artisan auth-manager:access-lists diff <key>           # rows the list and the cache disagree on (should be none)
+php artisan auth-manager:access-lists diff <key> --apply   # bring the rows in line with the list
+php artisan auth-manager:access-lists deactivate <key>     # back to direct grants and group links
+```
+
+Add `--json` for machine-readable output. `diff` exits non-zero when the list and the cache
+disagree, so it can run as a check after an import or a bulk identity import (those write grants
+directly and do not consult lists).
+
+`deactivate` is the way back: person entries stay as direct grants and group entries become group
+links on every client of the application, so nobody's access changes. It refuses while the list
+has an All users entry or any deny, which grants and group links cannot express.
+
+`import` builds the list from what already grants access to the application's clients:
+
+| Today | Entry |
+| --- | --- |
+| A direct grant to any of the application's clients | Allow, that person (source `migration`) |
+| A group that has any of the application's clients | Allow, that group (source `migration`); the group's client links for this application are removed |
+
+Because an entry covers every client of the application, a person granted only one of several
+clients gains the others. The preview lists those grants, and the grants the import would remove
+(none, unless the cache is out of line), before anything is written.
+
+Default groups keep working: they are ordinary groups, and joining one recomputes access. To open an
+application to everyone, allow **All users** instead of backfilling a default group.
+
+## Administration
+
+Provider administrators manage lists in **Directory administration** and through
+`/api/admin/applications/{key}/access`, where `{key}` is the registry key:
+
+- `GET` returns the list and whether it is active.
+- `PUT /entries` sets one entry: `{principal, group_id?, subject?, effect}`. The response lists
+  the grants it added and removed.
+- `DELETE /entries/{entry}` removes one.
+- `GET /effective/{subject}` explains one person's access: the answer and the entries that decide it.
+
+Every change is audited with the acting administrator and the people whose access changed.
+
+While an application's list is active, direct grants and group links for its clients are made
+through the list: a direct grant becomes a person entry, a group link becomes a group entry, and
+removing either removes the entry. A grant made by an invitation, an application registration, an
+identity import or a test login records that as the entry's source, and never replaces a deny:
+only an administrator's grant does.
+
+## Admissions (phase 2)
+
+The first time a person gains access to an application, the provider records an admission: when,
+through which entry source (an invitation, a code, an administrator, All users) and, for an
+invitation or code, who invited them. It is written once and never changed, so later entries cannot
+rewrite it. Applications read their admissions through a client-credentials endpoint and build
+features such as an invite tree from them, without matching email addresses.
+
+## Inviting (phase 3)
+
+An `invite` verb on the same list says who may invite people to the application, replacing the
+application's own "may this person invite?" check. Optional allowances (a number, an expiry, who
+issued them) limit how many invitations a person may send, as vora's invite balances do today.
+
+## Invite codes (phase 4)
+
+A provider-owned code for one application, with a maximum number of uses, an expiry and
+revocation. Redeeming it still proves the email address with an emailed code before an account is
+created, then adds a person entry (source `code`) and an admission. A code carries an
+application-defined payload, opaque to the provider, that the application reads back (a season, a
+practice) so it needs no side table.
+
+## What stays in applications
+
+Fine-grained authorization and domain data: workspaces, practice access, followers, roles,
+approval and age rules, bans inside the application. An application may still refuse a person the
+provider admits.

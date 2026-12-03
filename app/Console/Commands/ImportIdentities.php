@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Console\Commands;
 
 use BWH\Auth\Models\AuthAuditLog;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\IdentityCopy\IdentityCopyDocument;
 use BWH\AuthManager\Services\IdentityCopy\TableSequence;
@@ -115,7 +116,7 @@ class ImportIdentities extends Command
                         ]);
                     }
                     foreach ($grants as [$clientId, $subject]) {
-                        $this->grants->grant((string) $subject, $clientId);
+                        $this->grants->grant((string) $subject, $clientId, ApplicationAccessEntry::SOURCE_IMPORT);
                     }
                 });
             }

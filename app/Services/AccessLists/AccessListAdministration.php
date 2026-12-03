@@ -1,0 +1,286 @@
+<?php
+
+namespace BWH\AuthManager\Services\AccessLists;
+
+use BWH\Auth\Models\AuthAuditLog;
+use BWH\Auth\Support\ClientIp;
+use BWH\AuthManager\Models\AccessGroup;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
+use BWH\AuthManager\Models\RegisteredApplication;
+use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\ProviderAdministrators;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Changes to application access lists: an administrator's entries, and turning an
+ * application's list on (from what already grants access) or off (back to grants and group
+ * links). Every change holds the directory lock, like every other access change, and is
+ * audited. See docs/application-access-lists.md.
+ */
+class AccessListAdministration
+{
+    public const EVENT_ENTRY_SET = 'access_list_entry_set';
+
+    public const EVENT_ENTRY_REMOVED = 'access_list_entry_removed';
+
+    public const EVENT_ACTIVATED = 'access_list_activated';
+
+    public const EVENT_DEACTIVATED = 'access_list_deactivated';
+
+    public function __construct(
+        private readonly ApplicationAccessLists $lists,
+        private readonly ProviderAdministrators $administrators,
+    ) {}
+
+    /**
+     * Set one entry and recompute the people it can affect.
+     *
+     * @return array{entry: ApplicationAccessEntry, granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>}
+     */
+    public function setEntry(Request $request, User $actor, RegisteredApplication $application, string $principal, string $effect, ?int $groupId = null, ?int $subject = null): array
+    {
+        return DB::transaction(function () use ($request, $actor, $application, $principal, $effect, $groupId, $subject): array {
+            $users = $this->administrators->lockDirectory();
+            $this->administrators->actor($users, $actor, $request);
+            $this->assertActive($application);
+            if ($groupId !== null) {
+                abort_unless(AccessGroup::query()->whereKey($groupId)->lockForUpdate()->exists(), 404);
+            }
+            if ($subject !== null) {
+                $person = $users->first(static fn (User $user): bool => (int) $user->getKey() === $subject);
+                abort_unless($person instanceof User && ! $person->trashed(), 404);
+            }
+
+            $put = $this->lists->put($application, $principal, $effect, ApplicationAccessEntry::SOURCE_ADMINISTRATOR,
+                groupId: $groupId, subject: $subject, createdBy: (int) $actor->getKey());
+            $changes = $put['changed'] ? $this->recompute($application, $put['entry']) : ['granted' => [], 'revoked' => []];
+            if ($put['changed']) {
+                $this->record($request, $actor, self::EVENT_ENTRY_SET, $application, [
+                    'entry' => $this->describe($put['entry']),
+                    'previous_effect' => $put['previous'],
+                    ...$changes,
+                ]);
+            }
+
+            return ['entry' => $put['entry'], ...$changes];
+        }, 3);
+    }
+
+    /**
+     * Remove one entry and recompute the people it covered.
+     *
+     * @return array{granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>}
+     */
+    public function removeEntry(Request $request, User $actor, RegisteredApplication $application, ApplicationAccessEntry $entry): array
+    {
+        return DB::transaction(function () use ($request, $actor, $application, $entry): array {
+            $users = $this->administrators->lockDirectory();
+            $this->administrators->actor($users, $actor, $request);
+            $this->assertActive($application);
+            abort_unless((int) $entry->registered_application_id === (int) $application->getKey(), 404);
+            $removed = $this->lists->remove($application, $entry->principal_key, $entry->verb);
+            abort_unless($removed instanceof ApplicationAccessEntry, 404);
+            $changes = $this->recompute($application, $removed);
+            $this->record($request, $actor, self::EVENT_ENTRY_REMOVED, $application, [
+                'entry' => $this->describe($removed),
+                ...$changes,
+            ]);
+
+            return $changes;
+        }, 3);
+    }
+
+    /**
+     * Build the application's list from what grants its clients today, and turn it on.
+     * Without $apply nothing is written: the result is what would be created and every
+     * grant that would change.
+     *
+     * @return array{entries: list<array<string, mixed>>, group_links: int, granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>, direct_changed: int, applied: bool}
+     */
+    public function activate(RegisteredApplication $application, bool $apply, ?Request $request = null, ?User $actor = null): array
+    {
+        try {
+            return DB::transaction(function () use ($application, $apply, $request, $actor): array {
+                $users = $this->administrators->lockDirectory();
+                if ($actor !== null && $request !== null) {
+                    $this->administrators->actor($users, $actor, $request);
+                }
+                $locked = RegisteredApplication::query()->whereKey($application->getKey())->lockForUpdate()->firstOrFail();
+                if ($locked->hasActiveAccessList()) {
+                    throw ValidationException::withMessages(['application' => 'The application\'s access list is already active.']);
+                }
+                $clientIds = $this->lists->clientIds($locked);
+                $active = $users->reject(static fn (User $user): bool => $user->trashed())
+                    ->mapWithKeys(static fn (User $user): array => [(int) $user->getKey() => true])
+                    ->all();
+
+                $entries = [];
+                $direct = DB::table('oauth_client_grants')
+                    ->whereIn('oauth_client_id', $clientIds)
+                    ->where('direct', true)
+                    ->distinct()
+                    ->orderBy('subject')
+                    ->pluck('subject');
+                foreach ($direct as $subject) {
+                    if (! isset($active[(int) $subject])) {
+                        continue;
+                    }
+                    $put = $this->lists->put($locked, ApplicationAccessEntry::PRINCIPAL_PERSON, ApplicationAccessEntry::EFFECT_ALLOW,
+                        ApplicationAccessEntry::SOURCE_MIGRATION, subject: (int) $subject, createdBy: $actor?->getKey() === null ? null : (int) $actor->getKey(), overrideDeny: false);
+                    if ($put['changed']) {
+                        $entries[] = $this->describe($put['entry']);
+                    }
+                }
+                $groups = DB::table('access_group_clients')
+                    ->whereIn('oauth_client_id', $clientIds)
+                    ->distinct()
+                    ->orderBy('access_group_id')
+                    ->pluck('access_group_id');
+                foreach ($groups as $groupId) {
+                    $put = $this->lists->put($locked, ApplicationAccessEntry::PRINCIPAL_GROUP, ApplicationAccessEntry::EFFECT_ALLOW,
+                        ApplicationAccessEntry::SOURCE_MIGRATION, groupId: (int) $groupId, createdBy: $actor?->getKey() === null ? null : (int) $actor->getKey(), overrideDeny: false);
+                    if ($put['changed']) {
+                        $entries[] = $this->describe($put['entry']);
+                    }
+                }
+                // Linked through the group's entry from now on; left in place, a later group
+                // change would reconcile these clients the old way.
+                $groupLinks = DB::table('access_group_clients')->whereIn('oauth_client_id', $clientIds)->delete();
+
+                $diff = $this->lists->reconcileApplication($locked, $apply);
+                $result = [
+                    'entries' => $entries,
+                    'group_links' => $groupLinks,
+                    'granted' => $diff['granted'],
+                    'revoked' => $diff['revoked'],
+                    'direct_changed' => $diff['direct_changed'],
+                    'applied' => $apply,
+                ];
+                if (! $apply) {
+                    throw new AccessListPreview($result);
+                }
+                // Last, and on the registry's connection: the list governs only once it is complete.
+                $locked->forceFill(['access_list_enabled_at' => now()])->save();
+                $this->record($request, $actor, self::EVENT_ACTIVATED, $locked, [
+                    'entries' => count($entries),
+                    'group_links' => $groupLinks,
+                    'granted' => $diff['granted'],
+                    'revoked' => $diff['revoked'],
+                ]);
+
+                return $result;
+            }, 3);
+        } catch (AccessListPreview $preview) {
+            return $preview->result;
+        }
+    }
+
+    /**
+     * Turn the list off, back to direct grants and group links. Only a list that grants and
+     * group links can express: no All users entry and no deny. Nobody's access changes.
+     *
+     * @return array{direct: int, group_links: int}
+     */
+    public function deactivate(RegisteredApplication $application, ?Request $request = null, ?User $actor = null): array
+    {
+        return DB::transaction(function () use ($application, $request, $actor): array {
+            $users = $this->administrators->lockDirectory();
+            if ($actor !== null && $request !== null) {
+                $this->administrators->actor($users, $actor, $request);
+            }
+            $locked = RegisteredApplication::query()->whereKey($application->getKey())->lockForUpdate()->firstOrFail();
+            $this->assertActive($locked);
+            $entries = $this->lists->entries($locked);
+            if ($entries->contains(static fn (ApplicationAccessEntry $entry): bool => $entry->principal === ApplicationAccessEntry::PRINCIPAL_ALL_USERS
+                || $entry->effect === ApplicationAccessEntry::EFFECT_DENY)) {
+                throw ValidationException::withMessages(['application' => 'Remove the All users entry and every deny first: grants and group links cannot express them.']);
+            }
+            $clientIds = $this->lists->clientIds($locked);
+            $links = 0;
+            foreach ($entries->where('principal', ApplicationAccessEntry::PRINCIPAL_GROUP) as $entry) {
+                foreach ($clientIds as $clientId) {
+                    $links += DB::table('access_group_clients')->insertOrIgnore([
+                        'access_group_id' => $entry->access_group_id, 'oauth_client_id' => $clientId,
+                        'created_at' => now(), 'updated_at' => now(),
+                    ]);
+                }
+            }
+            // Every cached row is already right: person entries are exactly the direct rows.
+            $direct = $entries->where('principal', ApplicationAccessEntry::PRINCIPAL_PERSON)->count();
+            ApplicationAccessEntry::query()->where('registered_application_id', $locked->getKey())->delete();
+            $locked->forceFill(['access_list_enabled_at' => null])->save();
+            $this->record($request, $actor, self::EVENT_DEACTIVATED, $locked, ['direct' => $direct, 'group_links' => $links]);
+
+            return ['direct' => $direct, 'group_links' => $links];
+        }, 3);
+    }
+
+    /** @return array<string, mixed> */
+    public function describe(ApplicationAccessEntry $entry): array
+    {
+        return [
+            'id' => $entry->id,
+            'verb' => $entry->verb,
+            'principal' => $entry->principal,
+            'access_group_id' => $entry->access_group_id,
+            'subject' => $entry->subject === null ? null : (string) $entry->subject,
+            'effect' => $entry->effect,
+            'source' => $entry->source,
+        ];
+    }
+
+    private function assertActive(RegisteredApplication $application): void
+    {
+        if (! $application->hasActiveAccessList()) {
+            throw ValidationException::withMessages(['application' => 'The application has no active access list. Import one first.']);
+        }
+    }
+
+    /** @return array{granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>} */
+    private function recompute(RegisteredApplication $application, ApplicationAccessEntry $entry): array
+    {
+        if ($entry->principal === ApplicationAccessEntry::PRINCIPAL_ALL_USERS) {
+            $diff = $this->lists->reconcileApplication($application);
+
+            return ['granted' => $diff['granted'], 'revoked' => $diff['revoked']];
+        }
+        $subjects = $entry->principal === ApplicationAccessEntry::PRINCIPAL_PERSON
+            ? [(string) $entry->subject]
+            : DB::table('access_group_members')->where('access_group_id', $entry->access_group_id)->orderBy('subject')
+                ->pluck('subject')->map(static fn (mixed $subject): string => (string) $subject)->all();
+        $changes = ['granted' => [], 'revoked' => []];
+        foreach ($subjects as $subject) {
+            $result = $this->lists->reconcilePerson($subject, $application);
+            foreach (['granted', 'revoked'] as $kind) {
+                foreach ($result[$kind] as $clientId) {
+                    $changes[$kind][] = ['subject' => $subject, 'oauth_client_id' => $clientId];
+                }
+            }
+        }
+
+        return $changes;
+    }
+
+    /** @param array<string, mixed> $metadata */
+    private function record(?Request $request, ?User $actor, string $event, RegisteredApplication $application, array $metadata): void
+    {
+        AuthAuditLog::create([
+            'user_id' => null,
+            'acting_user_id' => $actor?->getKey(),
+            'email' => null,
+            'event' => $event,
+            'auth_method' => $request === null ? 'console' : 'admin',
+            'succeeded' => true,
+            'ip_address' => $request === null ? null : ClientIp::resolve($request),
+            'user_agent' => $request?->userAgent(),
+            'session_id' => $request?->hasSession() ? $request->session()->getId() : null,
+            'metadata' => [
+                'registered_application_id' => $application->getKey(),
+                'registered_application_key' => $application->key,
+                ...$metadata,
+            ],
+        ]);
+    }
+}

@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Services;
 use BWH\Auth\Models\AuthAuditLog;
 use BWH\AuthManager\Models\ApplicationIdentityRegistration;
 use BWH\AuthManager\Models\PassportClient;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Support\ApplicationRegistration;
 use BWH\AuthManager\Support\StaticApplicationClients;
@@ -38,7 +39,7 @@ final class ApplicationIdentityRegistrationService
                     'credential_version' => 0, 'disabled_at' => null]);
                 $user->save();
                 foreach ($grantClients as $grantClient) {
-                    app(OAuthClientGrantService::class)->grant((string) $user->getKey(), $grantClient);
+                    app(OAuthClientGrantService::class)->grant((string) $user->getKey(), $grantClient, ApplicationAccessEntry::SOURCE_REGISTRATION);
                 }
                 app(AccessGroupService::class)->joinDefaultGroups($user, AccessGroupService::JOINED_BY_APPLICATION_REGISTRATION);
                 ApplicationIdentityRegistration::create(['client_id' => $client->getKey(), 'external_id' => $data['external_id'],

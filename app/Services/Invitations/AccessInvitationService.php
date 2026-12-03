@@ -6,6 +6,7 @@ use BWH\AuthManager\Mail\AccessInvitationMail;
 use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessGroupService;
 use BWH\AuthManager\Services\OAuthClientGrantService;
@@ -372,7 +373,7 @@ final class AccessInvitationService
             $locked->forceFill(['accepted_at' => now(), 'accepted_user_id' => $person->getKey(), 'pending_key' => null])->save();
             $granted = [];
             foreach ($clientIds as $clientId) {
-                if ($this->grants->grant((string) $person->getKey(), $clientId)) {
+                if ($this->grants->grant((string) $person->getKey(), $clientId, ApplicationAccessEntry::SOURCE_INVITATION, $locked->inviter_id === null ? null : (int) $locked->inviter_id)) {
                     $granted[] = $clientId;
                 }
             }
