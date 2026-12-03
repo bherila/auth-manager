@@ -10,6 +10,7 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\OAuthTokenRevocationService;
 use BWH\AuthManager\Support\Mount;
 use BWH\AuthManager\Support\StaticApplicationClients;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -417,9 +418,9 @@ class ApplicationAccessLists
                 ->first(['id', 'inviter_id', 'accepted_at']);
             $admission = $invitation === null
                 ? $this->record($person, $application, ApplicationAccessEntry::SOURCE_MIGRATION, null, null,
-                    at: $row->first_granted_at === null ? null : \Carbon\CarbonImmutable::parse($row->first_granted_at))
+                    at: $row->first_granted_at === null ? null : CarbonImmutable::parse($row->first_granted_at))
                 : $this->record($person, $application, ApplicationAccessEntry::SOURCE_INVITATION, (string) $invitation->id,
-                    $invitation->inviter_id === null ? null : (int) $invitation->inviter_id, at: \Carbon\CarbonImmutable::parse($invitation->accepted_at));
+                    $invitation->inviter_id === null ? null : (int) $invitation->inviter_id, at: CarbonImmutable::parse($invitation->accepted_at));
             $written += $admission === null ? 0 : 1;
         }
 

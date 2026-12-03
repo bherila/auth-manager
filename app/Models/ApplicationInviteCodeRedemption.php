@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Models;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -11,7 +12,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property int $id
  * @property int $application_invite_code_id
  * @property int $user_id
- * @property \Carbon\CarbonImmutable $redeemed_at
+ * @property CarbonImmutable $redeemed_at
  */
 class ApplicationInviteCodeRedemption extends Model
 {

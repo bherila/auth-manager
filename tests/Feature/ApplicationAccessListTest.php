@@ -6,12 +6,14 @@ use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
+use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryArchive;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /** Application access lists decide sign-in and are materialized into ordinary grants. */
@@ -233,7 +235,7 @@ class ApplicationAccessListTest extends TestCase
         [$application, $clientId] = $this->activeApplication();
         $this->entry($application, ['principal' => 'all_users', 'effect' => 'allow']);
         $tester = User::factory()->create(['user_role' => 'user', 'is_test_login' => true]);
-        app(\BWH\AuthManager\Services\AccessLists\ApplicationAccessLists::class)->reconcilePerson((string) $tester->id, $application);
+        app(ApplicationAccessLists::class)->reconcilePerson((string) $tester->id, $application);
 
         $this->assertDatabaseMissing('oauth_client_grants', ['subject' => $tester->id]);
 
@@ -344,7 +346,7 @@ class ApplicationAccessListTest extends TestCase
             ->assertJsonPath('entries.0.label', 'Everyone');
 
         $this->assertTrue($this->allows($person, $clientId));
-        $this->assertTrue(app(\BWH\AuthManager\Services\AccessLists\ApplicationAccessLists::class)->allowsSignUp($application->fresh()));
+        $this->assertTrue(app(ApplicationAccessLists::class)->allowsSignUp($application->fresh()));
     }
 
     public function test_importing_an_application_with_sign_up_needs_an_explicit_choice(): void
@@ -370,7 +372,7 @@ class ApplicationAccessListTest extends TestCase
         $this->artisan('auth-manager:access-lists', ['action' => 'import', 'application' => $application->key, '--apply' => true, '--close-sign-up' => true])->assertSuccessful()->run();
 
         $this->assertTrue($application->fresh()->hasActiveAccessList());
-        $this->assertFalse(app(\BWH\AuthManager\Services\AccessLists\ApplicationAccessLists::class)->allowsSignUp($application->fresh()));
+        $this->assertFalse(app(ApplicationAccessLists::class)->allowsSignUp($application->fresh()));
         $this->assertFalse($this->allows($person, $clientId));
     }
 
@@ -483,7 +485,7 @@ class ApplicationAccessListTest extends TestCase
     }
 
     /** @param array<string, mixed> $entry */
-    private function entry(RegisteredApplication $application, array $entry): \Illuminate\Testing\TestResponse
+    private function entry(RegisteredApplication $application, array $entry): TestResponse
     {
         return $this->asAdmin()->putJson("/api/admin/applications/{$application->key}/access/entries", $entry)->assertOk();
     }

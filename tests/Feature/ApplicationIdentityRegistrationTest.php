@@ -7,6 +7,8 @@ use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessGroupService;
+use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
+use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -44,12 +46,12 @@ class ApplicationIdentityRegistrationTest extends TestCase
     public function test_an_active_access_list_opens_sign_up_only_while_it_allows_everyone(): void
     {
         $application = RegisteredApplication::query()->where('key', 'synthetic-app')->sole();
-        app(\BWH\AuthManager\Services\AccessLists\AccessListAdministration::class)->activate($application, apply: true, everyone: false);
+        app(AccessListAdministration::class)->activate($application, apply: true, everyone: false);
 
         $this->postJson(self::ENDPOINT, $this->payload)->assertForbidden();
         $this->assertSame(0, User::query()->where('email', $this->payload['email'])->count());
 
-        app(\BWH\AuthManager\Services\AccessLists\ApplicationAccessLists::class)->put($application->fresh(), 'everyone', 'allow', 'administrator');
+        app(ApplicationAccessLists::class)->put($application->fresh(), 'everyone', 'allow', 'administrator');
         $this->postJson(self::ENDPOINT, $this->payload)->assertCreated();
         $person = User::query()->where('email', $this->payload['email'])->sole();
         $this->assertTrue(app(OAuthClientGrantService::class)->allows((string) $person->id, (string) $this->client->id));

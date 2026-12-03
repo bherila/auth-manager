@@ -8,6 +8,8 @@ use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
+use BWH\AuthManager\Services\DirectoryCopy\DirectoryArchive;
+use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -143,14 +145,14 @@ class ApplicationAdmissionsTest extends TestCase
         $person = User::factory()->create(['user_role' => 'user']);
         app(OAuthClientGrantService::class)->grant((string) $person->id, (string) $this->client->id, ApplicationAccessEntry::SOURCE_INVITATION, (int) $this->admin->id);
         config(['app.url' => 'https://id.example.test', 'bherila-auth.passkeys.rp_id' => 'example.test']);
-        $snapshot = app(\BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer::class)->snapshot();
+        $snapshot = app(DirectoryTransfer::class)->snapshot();
 
-        $rows = array_map(\BWH\AuthManager\Services\DirectoryCopy\DirectoryArchive::unpackRow(...), $snapshot['tables']['application_admissions']);
+        $rows = array_map(DirectoryArchive::unpackRow(...), $snapshot['tables']['application_admissions']);
         $this->assertSame([(string) $person->id], array_column($rows, 'subject'));
         $this->assertSame([(string) $this->admin->id], array_column($rows, 'invited_by'));
         // Validation, admissions included, passes; only the target's freshness stops it.
         $this->expectExceptionMessage('The target directory is not fresh');
-        app(\BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer::class)->import('synthetic', $snapshot, false);
+        app(DirectoryTransfer::class)->import('synthetic', $snapshot, false);
     }
 
     public function test_admission_lookups_are_pure_reads_for_people_the_list_does_not_allow(): void

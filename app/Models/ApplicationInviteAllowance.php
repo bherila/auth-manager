@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Models;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -13,7 +14,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property int $registered_application_id
  * @property int $subject
  * @property int $remaining
- * @property \Carbon\CarbonImmutable|null $expires_at
+ * @property CarbonImmutable|null $expires_at
  * @property int|null $issued_by
  */
 class ApplicationInviteAllowance extends Model

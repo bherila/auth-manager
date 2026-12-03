@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Models;
 
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -20,7 +21,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $source
  * @property string|null $source_id
  * @property int|null $invited_by
- * @property \Carbon\CarbonImmutable $admitted_at
+ * @property CarbonImmutable $admitted_at
  */
 class ApplicationAdmission extends Model
 {

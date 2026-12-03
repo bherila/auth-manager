@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Models;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -19,8 +20,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property int|null $owner
  * @property int $max_uses
  * @property int $uses
- * @property \Carbon\CarbonImmutable|null $expires_at
- * @property \Carbon\CarbonImmutable|null $revoked_at
+ * @property CarbonImmutable|null $expires_at
+ * @property CarbonImmutable|null $revoked_at
  * @property int|null $revoked_by
  * @property int|null $created_by
  * @property array<string, mixed>|null $payload

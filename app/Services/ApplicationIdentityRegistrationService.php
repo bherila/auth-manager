@@ -3,9 +3,9 @@
 namespace BWH\AuthManager\Services;
 
 use BWH\Auth\Models\AuthAuditLog;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\ApplicationIdentityRegistration;
 use BWH\AuthManager\Models\PassportClient;
-use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Support\ApplicationRegistration;
 use BWH\AuthManager\Support\StaticApplicationClients;
