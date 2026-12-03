@@ -1,6 +1,6 @@
 # Application access lists
 
-**Status: design, implemented in phases.** Phase 1 (access lists, activation per application) is
+**Status: implemented in phases.** Access lists, activation per application and admissions are
 implemented; later phases are marked below.
 
 Each registered application has an access list, like a file's ACL: entries that allow or deny
@@ -136,13 +136,44 @@ removing either removes the entry. A grant made by an invitation, an application
 identity import or a test login records that as the entry's source, and never replaces a deny:
 only an administrator's grant does.
 
-## Admissions (phase 2)
+## Admissions
 
-The first time a person gains access to an application, the provider records an admission: when,
-through which entry source (an invitation, a code, an administrator, All users) and, for an
-invitation or code, who invited them. It is written once and never changed, so later entries cannot
-rewrite it. Applications read their admissions through a client-credentials endpoint and build
-features such as an invite tree from them, without matching email addresses.
+The first time a person gains access to an application whose list is active, the provider records
+an admission: when, and what admitted them. A person entry's source says how (`invitation`,
+`registration`, `administrator`, `import`, `test_login`, `migration`), and for an invitation who
+invited them. Otherwise the admission names the principal: `group`, `administrators`, `all_users`
+or `everyone`. An admission is written once and never changed, so later entries can't rewrite how
+someone came in. Turning a list on records everyone who already holds the application: from an
+accepted invitation to it if there is one (with its inviter and acceptance time), otherwise as
+`migration` from their earliest grant.
+
+An application reads its own admissions with its confidential client's credentials, the same way
+it reads [identity status](identity-status.md):
+
+```
+GET /api/reconciliation/admissions?after=<id>&limit=<1-500>&subject=<provider subject>
+Authorization: Basic <client id>:<client secret>
+```
+
+```json
+{
+  "contract_version": 1,
+  "application": "example-app",
+  "admissions": [
+    {"id": 12, "subject": "01J…", "source": "invitation", "invited_by": "01J…", "admitted_at": "2026-12-03T10:00:00+00:00"}
+  ],
+  "next_after": 12
+}
+```
+
+Page by passing `next_after` back as `after` until it is null. `subject` narrows the answer to one
+person. Subjects are provider subjects, so an application builds features such as an invite tree
+without matching email addresses. Deleted accounts are left out, but an `invited_by` can still name
+a deleted inviter. An application without an active list gets `404 application_has_no_access_list`.
+Each client has its own budget (`AUTH_MANAGER_RECONCILIATION_ADMISSIONS_PER_CLIENT_PER_MINUTE`,
+default 60) after the shared per-IP budget. Responses carry `Cache-Control: private, no-store`.
+
+Directory administration shows a person's admission in the effective-access check.
 
 ## Inviting (phase 3)
 

@@ -3,12 +3,14 @@
 namespace BWH\AuthManager\Services\AccessLists;
 
 use BWH\AuthManager\Models\ApplicationAccessEntry;
+use BWH\AuthManager\Models\ApplicationAdmission;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\OAuthTokenRevocationService;
 use BWH\AuthManager\Support\Mount;
 use BWH\AuthManager\Support\StaticApplicationClients;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -264,6 +266,10 @@ class ApplicationAccessLists
                 }
             }
 
+            if ($granted !== [] && $person instanceof User) {
+                $this->admit($person, $application);
+            }
+
             return ['granted' => $granted, 'revoked' => $revoked];
         });
     }
@@ -320,8 +326,117 @@ class ApplicationAccessLists
                 }
             }
 
+            if ($apply) {
+                $subjects = array_values(array_unique(array_column($granted, 'subject')));
+                foreach (User::query()->whereKey($subjects)->orderBy('id')->get() as $person) {
+                    $this->admit($person, $application);
+                }
+            }
+
             return ['granted' => $granted, 'revoked' => $revoked, 'direct_changed' => $directChanged];
         });
+    }
+
+    /**
+     * Record how the person first gained access to the application, once. The deciding allow
+     * entry says how, preferring the most specific: their own entry (with its source and, for
+     * an invitation, who invited them), then a group, then a built-in principal. Nothing is
+     * written for a person the list does not allow, or who already has an admission.
+     */
+    public function admit(User $person, RegisteredApplication $application, ?CarbonInterface $at = null): ?ApplicationAdmission
+    {
+        $exists = ApplicationAdmission::query()
+            ->where('registered_application_id', $application->getKey())
+            ->where('subject', $person->getKey())
+            ->exists();
+        if ($exists) {
+            return null;
+        }
+        $explanation = $this->explain($person, $application);
+        if (! $explanation['allowed']) {
+            return null;
+        }
+        $rank = [
+            ApplicationAccessEntry::PRINCIPAL_PERSON => 0,
+            ApplicationAccessEntry::PRINCIPAL_GROUP => 1,
+            ApplicationAccessEntry::PRINCIPAL_ADMINISTRATORS => 2,
+            ApplicationAccessEntry::PRINCIPAL_ALL_USERS => 3,
+            ApplicationAccessEntry::PRINCIPAL_EVERYONE => 4,
+        ];
+        /** @var ApplicationAccessEntry $entry */
+        $entry = $explanation['deciding']->sortBy(static fn (ApplicationAccessEntry $entry): string => $rank[$entry->principal].'|'.$entry->principal_key)->first();
+
+        return $this->record($person, $application, ...match ($entry->principal) {
+            ApplicationAccessEntry::PRINCIPAL_PERSON => [
+                $entry->source,
+                $entry->source_id,
+                $entry->source === ApplicationAccessEntry::SOURCE_INVITATION ? $entry->created_by : null,
+            ],
+            ApplicationAccessEntry::PRINCIPAL_GROUP => [ApplicationAdmission::SOURCE_GROUP, (string) $entry->access_group_id, null],
+            default => [$entry->principal, null, null],
+        }, at: $at);
+    }
+
+    /**
+     * Admissions for people who already hold the application when its list is turned on: an
+     * accepted invitation to it says who invited them; anyone else is recorded as `migration`,
+     * from their earliest grant.
+     *
+     * @return int admissions written
+     */
+    public function backfillAdmissions(RegisteredApplication $application): int
+    {
+        $clientIds = $this->clientIds($application);
+        if ($clientIds === []) {
+            return 0;
+        }
+        $held = DB::table('oauth_client_grants')
+            ->whereIn('oauth_client_id', $clientIds)
+            ->groupBy('subject')
+            ->orderBy('subject')
+            ->selectRaw('subject, min(created_at) as first_granted_at')
+            ->get();
+        $written = 0;
+        foreach ($held as $row) {
+            $person = User::withTrashed()->find($row->subject);
+            if (! $person instanceof User || $person->trashed()) {
+                continue;
+            }
+            $invitation = DB::table('access_invitations')
+                ->where('application', $application->key)
+                ->where('accepted_user_id', $row->subject)
+                ->whereNotNull('accepted_at')
+                ->orderBy('accepted_at')
+                ->orderBy('id')
+                ->first(['id', 'inviter_id', 'accepted_at']);
+            $admission = $invitation === null
+                ? $this->record($person, $application, ApplicationAccessEntry::SOURCE_MIGRATION, null, null,
+                    at: $row->first_granted_at === null ? null : \Carbon\CarbonImmutable::parse($row->first_granted_at))
+                : $this->record($person, $application, ApplicationAccessEntry::SOURCE_INVITATION, (string) $invitation->id,
+                    $invitation->inviter_id === null ? null : (int) $invitation->inviter_id, at: \Carbon\CarbonImmutable::parse($invitation->accepted_at));
+            $written += $admission === null ? 0 : 1;
+        }
+
+        return $written;
+    }
+
+    private function record(User $person, RegisteredApplication $application, string $source, ?string $sourceId, ?int $invitedBy, ?CarbonInterface $at = null): ?ApplicationAdmission
+    {
+        $inserted = DB::table('application_admissions')->insertOrIgnore([
+            'registered_application_id' => $application->getKey(),
+            'subject' => $person->getKey(),
+            'source' => $source,
+            'source_id' => $sourceId,
+            'invited_by' => $invitedBy !== null && User::withTrashed()->whereKey($invitedBy)->exists() ? $invitedBy : null,
+            'admitted_at' => $at ?? now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]) === 1;
+
+        return $inserted ? ApplicationAdmission::query()
+            ->where('registered_application_id', $application->getKey())
+            ->where('subject', $person->getKey())
+            ->first() : null;
     }
 
     /**

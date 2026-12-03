@@ -12,8 +12,8 @@ final class DirectoryArchive
     /**
      * 2: access groups and the direct-grant flag. 3: `users.subject` and
      * `identity_tombstones.provider_subject`. 4: default access, `access_groups.auto_join` and
-     * `access_group_opt_outs`. 5: application access lists, `application_access_entries` and
-     * `registered_applications.access_list_enabled_at`.
+     * `access_group_opt_outs`. 5: application access lists, `application_access_entries`,
+     * `application_admissions` and `registered_applications.access_list_enabled_at`.
      */
     public const VERSION = 5;
 
@@ -158,8 +158,8 @@ final class DirectoryArchive
 
     /**
      * Version 4 predates access lists: no application had one. Add a null
-     * `access_list_enabled_at` after each application's `enabled`, and an empty entries table
-     * with its identifier floor, each in its version 5 position. Anything malformed is left for
+     * `access_list_enabled_at` after each application's `enabled`, and empty entries and
+     * admissions tables with their identifier floors, each in its version 5 position. Anything malformed is left for
      * the import's validation to refuse.
      *
      * @param  array<mixed>  $payload
@@ -180,8 +180,10 @@ final class DirectoryArchive
             }, $payload['tables']['registered_applications']);
         }
         $payload['tables'] = self::insertAfter($payload['tables'], 'registered_application_clients', 'application_access_entries', []);
+        $payload['tables'] = self::insertAfter($payload['tables'], 'application_access_entries', 'application_admissions', []);
         if (isset($payload['sequence_floors']) && is_array($payload['sequence_floors'])) {
             $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'registered_application_clients', 'application_access_entries', 1);
+            $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'application_access_entries', 'application_admissions', 1);
         }
 
         return $payload;

@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Http\Controllers\ApplicationAdmissionsController;
 use BWH\AuthManager\Http\Controllers\IdentityReconciliationController;
 use BWH\AuthManager\Http\Controllers\IdentityStatusController;
 use BWH\AuthManager\Http\Middleware\AuthenticateReconciliationClient;
@@ -23,4 +24,7 @@ Route::prefix('/api/reconciliation')
             ->middleware(AuthenticateReconciliationClient::class.':tombstones')
             ->whereUuid('tombstone')
             ->name('reconciliation.identity-tombstones.acknowledge');
+        Route::get('/admissions', ApplicationAdmissionsController::class)
+            ->middleware(AuthenticateReconciliationClient::class.':admissions')
+            ->name('reconciliation.admissions');
     });

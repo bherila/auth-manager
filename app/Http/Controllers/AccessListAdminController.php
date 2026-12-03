@@ -4,6 +4,7 @@ namespace BWH\AuthManager\Http\Controllers;
 
 use BWH\AuthManager\Models\AccessGroup;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
+use BWH\AuthManager\Models\ApplicationAdmission;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
@@ -82,7 +83,23 @@ class AccessListAdminController extends Controller
             'deciding' => $explanation['deciding']->map(fn (ApplicationAccessEntry $entry): array => $this->entry($entry))->values(),
             'matching' => $explanation['matching']->map(fn (ApplicationAccessEntry $entry): array => $this->entry($entry))->values(),
             'test_login' => $user->isTestLogin(),
+            'admission' => $this->admission($application, $user),
         ]);
+    }
+
+    /** @return array{source: string, invited_by: ?string, admitted_at: string}|null */
+    private function admission(RegisteredApplication $application, User $user): ?array
+    {
+        $admission = ApplicationAdmission::query()
+            ->where('registered_application_id', $application->getKey())
+            ->where('subject', $user->getKey())
+            ->first();
+
+        return $admission === null ? null : [
+            'source' => $admission->source,
+            'invited_by' => $admission->invited_by === null ? null : User::withTrashed()->whereKey($admission->invited_by)->value('name'),
+            'admitted_at' => $admission->admitted_at->toIso8601String(),
+        ];
     }
 
     /** @return array<string, mixed> */

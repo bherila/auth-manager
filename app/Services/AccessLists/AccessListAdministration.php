@@ -102,7 +102,7 @@ class AccessListAdministration
      * adds the entry, false closes sign-up. Applying without a choice is refused, so sign-up
      * never closes, nor access widens, by accident.
      *
-     * @return array{entries: list<array<string, mixed>>, group_links: int, granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>, direct_changed: int, sign_up_enabled: bool, applied: bool}
+     * @return array{entries: list<array<string, mixed>>, group_links: int, granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>, direct_changed: int, admissions: int, sign_up_enabled: bool, applied: bool}
      */
     public function activate(RegisteredApplication $application, bool $apply, ?Request $request = null, ?User $actor = null, ?bool $everyone = null): array
     {
@@ -164,6 +164,9 @@ class AccessListAdministration
                 }
                 $groupLinks = DB::table('access_group_clients')->whereIn('oauth_client_id', $clientIds)->delete();
 
+                // Before the grants change: people who hold the application today are recorded
+                // from what admitted them then, not from the entries this import creates.
+                $admissions = $this->lists->backfillAdmissions($locked);
                 $diff = $this->lists->reconcileApplication($locked, $apply);
                 $result = [
                     'entries' => $entries,
@@ -171,6 +174,7 @@ class AccessListAdministration
                     'granted' => $diff['granted'],
                     'revoked' => $diff['revoked'],
                     'direct_changed' => $diff['direct_changed'],
+                    'admissions' => $admissions,
                     'sign_up_enabled' => $signUp,
                     'applied' => $apply,
                 ];

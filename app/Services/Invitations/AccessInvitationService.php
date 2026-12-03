@@ -373,7 +373,7 @@ final class AccessInvitationService
             $locked->forceFill(['accepted_at' => now(), 'accepted_user_id' => $person->getKey(), 'pending_key' => null])->save();
             $granted = [];
             foreach ($clientIds as $clientId) {
-                if ($this->grants->grant((string) $person->getKey(), $clientId, ApplicationAccessEntry::SOURCE_INVITATION, $locked->inviter_id === null ? null : (int) $locked->inviter_id)) {
+                if ($this->grants->grant((string) $person->getKey(), $clientId, ApplicationAccessEntry::SOURCE_INVITATION, $locked->inviter_id === null ? null : (int) $locked->inviter_id, (string) $locked->getKey())) {
                     $granted[] = $clientId;
                 }
             }

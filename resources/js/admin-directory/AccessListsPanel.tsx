@@ -57,6 +57,14 @@ const BUILT_IN: { principal: BuiltInPrincipal; label: string; description: strin
   },
 ];
 
+/** Admissions made by a principal rather than a person entry. */
+const PRINCIPAL_SOURCES: Record<string, string> = {
+  group: 'a group',
+  administrators: 'Administrators',
+  all_users: 'All users',
+  everyone: 'Everyone',
+};
+
 function EffectPill({ effect }: { effect: AccessEntry['effect'] }) {
   return (
     <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${effect === 'deny' ? 'border-destructive text-destructive' : 'border-success text-success'}`}>
@@ -291,6 +299,13 @@ function ApplicationList({ summary, groups, onChanged, onError }: Outcome & { su
             <p className="font-medium">
               {checked.person.name} {checked.access.allowed ? 'can' : 'cannot'} sign in to {summary.name}.
             </p>
+            {checked.access.admission !== null ? (
+              <p className="text-muted-foreground text-xs" data-test="admin-access-admission">
+                Admitted {new Date(checked.access.admission.admitted_at).toLocaleDateString()} through{' '}
+                {SOURCE_LABELS[checked.access.admission.source] ?? PRINCIPAL_SOURCES[checked.access.admission.source] ?? checked.access.admission.source}
+                {checked.access.admission.invited_by !== null ? `, invited by ${checked.access.admission.invited_by}` : ''}.
+              </p>
+            ) : null}
             {checked.access.deciding.length === 0 ? (
               <p className="text-muted-foreground text-xs">No entry matches them.{checked.access.test_login ? ' Test logins are matched only by an entry for that person.' : ''}</p>
             ) : (

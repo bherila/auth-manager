@@ -141,6 +141,7 @@ return [
         'per_ip_per_minute' => max(1, (int) env('AUTH_MANAGER_RECONCILIATION_PER_IP_PER_MINUTE', 600)),
         'status_per_client_per_minute' => max(1, (int) env('AUTH_MANAGER_RECONCILIATION_STATUS_PER_CLIENT_PER_MINUTE', 300)),
         'tombstones_per_client_per_minute' => max(1, (int) env('AUTH_MANAGER_RECONCILIATION_TOMBSTONES_PER_CLIENT_PER_MINUTE', 120)),
+        'admissions_per_client_per_minute' => max(1, (int) env('AUTH_MANAGER_RECONCILIATION_ADMISSIONS_PER_CLIENT_PER_MINUTE', 60)),
     ],
     'profile' => $profile->value,
     'application_registration' => [

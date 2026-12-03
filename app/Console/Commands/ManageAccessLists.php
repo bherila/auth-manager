@@ -123,7 +123,7 @@ class ManageAccessLists extends Command
         return $lists->reconcileApplication($application, $apply);
     }
 
-    /** @param array{entries: list<array<string, mixed>>, group_links: int, granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>, direct_changed: int, sign_up_enabled: bool, applied: bool} $result */
+    /** @param array{entries: list<array<string, mixed>>, group_links: int, granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>, direct_changed: int, admissions: int, sign_up_enabled: bool, applied: bool} $result */
     private function reportImport(RegisteredApplication $application, array $result, bool $apply): int
     {
         $people = collect($result['entries'])->where('principal', ApplicationAccessEntry::PRINCIPAL_PERSON)->count();
@@ -131,6 +131,7 @@ class ManageAccessLists extends Command
         $this->components->info(sprintf('%s: %s %d person %s and %d group %s.', $application->key, $apply ? 'created' : 'would create',
             $people, $people === 1 ? 'entry' : 'entries', $groups, $groups === 1 ? 'entry' : 'entries'));
         $this->components->twoColumnDetail('Group links moved onto the list', (string) $result['group_links']);
+        $this->components->twoColumnDetail($apply ? 'Admissions recorded for current holders' : 'Admissions to record for current holders', (string) $result['admissions']);
         if ($result['sign_up_enabled']) {
             $open = collect($result['entries'])->contains('principal', ApplicationAccessEntry::PRINCIPAL_EVERYONE);
             $this->components->twoColumnDetail('Sign-up through the application', $open ? 'stays open (Everyone allowed)' : ($apply ? 'closed' : 'choose --everyone or --close-sign-up'));

@@ -90,6 +90,8 @@ export interface EffectiveAccess {
   deciding: AccessEntry[];
   matching: AccessEntry[];
   test_login: boolean;
+  /** How the person first gained access, written once and never changed. */
+  admission: { source: string; invited_by: string | null; admitted_at: string } | null;
 }
 
 /** Every directory request reports its outcome through these two callbacks. */

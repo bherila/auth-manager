@@ -58,7 +58,7 @@ class OAuthClientGrantService
      *
      * @param  ApplicationAccessEntry::SOURCE_*  $source
      */
-    public function grant(string $subject, string $clientId, string $source = ApplicationAccessEntry::SOURCE_ADMINISTRATOR, ?int $actor = null): bool
+    public function grant(string $subject, string $clientId, string $source = ApplicationAccessEntry::SOURCE_ADMINISTRATOR, ?int $actor = null, ?string $sourceId = null): bool
     {
         if (User::query()->find($subject)?->isTestLogin()) {
             $client = PassportClient::query()->find($clientId);
@@ -69,7 +69,7 @@ class OAuthClientGrantService
 
         $application = $this->lists->governing($clientId);
         if ($application !== null) {
-            return DB::transaction(function () use ($application, $subject, $source, $actor): bool {
+            return DB::transaction(function () use ($application, $subject, $source, $actor, $sourceId): bool {
                 $put = $this->lists->put(
                     $application,
                     ApplicationAccessEntry::PRINCIPAL_PERSON,
@@ -77,6 +77,7 @@ class OAuthClientGrantService
                     $source,
                     subject: (int) $subject,
                     createdBy: $actor,
+                    sourceId: $sourceId,
                     overrideDeny: $source === ApplicationAccessEntry::SOURCE_ADMINISTRATOR,
                 );
                 $this->lists->reconcilePerson($subject, $application);
