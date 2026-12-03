@@ -3,7 +3,9 @@
 namespace BWH\AuthManager\Http\Controllers;
 
 use BWH\AuthManager\Http\Middleware\AuthenticateReconciliationClient;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\ApplicationAdmission;
+use BWH\AuthManager\Models\ApplicationInviteCode;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
@@ -57,6 +59,10 @@ final class ApplicationAdmissionsController extends Controller
         $ids = $admissions->pluck('subject')->merge($admissions->pluck('invited_by'))->filter()->unique()->values()->all();
         $subjects = User::withTrashed()->whereKey($ids)->get()
             ->mapWithKeys(static fn (User $user): array => [(int) $user->getKey() => $user->providerSubject()]);
+        // Only this application's own codes: a source_id is never looked up across applications.
+        $codeIds = $admissions->where('source', ApplicationAccessEntry::SOURCE_CODE)->pluck('source_id')->filter(static fn (mixed $id): bool => ctype_digit((string) $id))->all();
+        $payloads = ApplicationInviteCode::query()->where('registered_application_id', $application->getKey())->whereKey($codeIds)->get()
+            ->mapWithKeys(static fn (ApplicationInviteCode $code): array => [(string) $code->getKey() => $code->payload]);
 
         return response()->json([
             'contract_version' => self::CONTRACT_VERSION,
@@ -67,6 +73,8 @@ final class ApplicationAdmissionsController extends Controller
                 'source' => $admission->source,
                 'invited_by' => $admission->invited_by === null ? null : ($subjects[$admission->invited_by] ?? null),
                 'admitted_at' => $admission->admitted_at->toIso8601String(),
+                // What the application stored on the invite code that admitted this person; null otherwise.
+                'payload' => $admission->source === ApplicationAccessEntry::SOURCE_CODE ? ($payloads[(string) $admission->source_id] ?? null) : null,
             ])->values(),
             'next_after' => $more ? $admissions->last()?->id : null,
         ]);

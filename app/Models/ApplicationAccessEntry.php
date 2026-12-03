@@ -78,6 +78,9 @@ class ApplicationAccessEntry extends Model
 
     public const SOURCE_TEST_LOGIN = 'test_login';
 
+    /** Joined with an invite code; `source_id` is the code's id. */
+    public const SOURCE_CODE = 'code';
+
     public const SOURCES = [
         self::SOURCE_ADMINISTRATOR,
         self::SOURCE_INVITATION,
@@ -85,6 +88,7 @@ class ApplicationAccessEntry extends Model
         self::SOURCE_IMPORT,
         self::SOURCE_MIGRATION,
         self::SOURCE_TEST_LOGIN,
+        self::SOURCE_CODE,
     ];
 
     protected $fillable = [

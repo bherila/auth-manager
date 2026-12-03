@@ -376,7 +376,7 @@ class ApplicationAccessLists
             ApplicationAccessEntry::PRINCIPAL_PERSON => [
                 $entry->source,
                 $entry->source_id,
-                $entry->source === ApplicationAccessEntry::SOURCE_INVITATION ? $entry->created_by : null,
+                in_array($entry->source, [ApplicationAccessEntry::SOURCE_INVITATION, ApplicationAccessEntry::SOURCE_CODE], true) ? $entry->created_by : null,
             ],
             ApplicationAccessEntry::PRINCIPAL_GROUP => [ApplicationAdmission::SOURCE_GROUP, (string) $entry->access_group_id, null],
             default => [$entry->principal, null, null],

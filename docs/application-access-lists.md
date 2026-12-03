@@ -1,7 +1,7 @@
 # Application access lists
 
-**Status: implemented in phases.** Access lists, activation per application and admissions are
-implemented; later phases are marked below.
+**Status: implemented.** Access lists, activation per application, admissions, the `invite` verb
+with allowances, and invite codes.
 
 Each registered application has an access list, like a file's ACL: entries that allow or deny
 a built-in principal (**Everyone**, **All users**, **Administrators**), a group or one person. The list decides one thing, whether a person may sign in to
@@ -30,7 +30,7 @@ An access list puts the answer on the application:
 | --- | --- |
 | Application | A registered application (`registered_applications`), not an OAuth client. Every static sign-in client mapped to it follows the list. |
 | Principal | `everyone`, `all_users`, `administrators`, a group, or a person |
-| Verb | `access` (sign in and receive tokens). `invite` is planned (phase 3). |
+| Verb | `access` (sign in and receive tokens) or `invite` (invite people; see [Inviting](#inviting)). |
 | Effect | `allow` or `deny` |
 | Source | How the entry was made: `administrator`, `invitation`, `registration`, `import`, `migration`, `test_login`, and later `code` |
 | Created by | The acting provider account, when there is one |
@@ -139,9 +139,9 @@ only an administrator's grant does.
 ## Admissions
 
 The first time a person gains access to an application whose list is active, the provider records
-an admission: when, and what admitted them. A person entry's source says how (`invitation`,
-`registration`, `administrator`, `import`, `test_login`, `migration`), and for an invitation who
-invited them. Otherwise the admission names the principal: `group`, `administrators`, `all_users`
+an admission: when, and what admitted them. A person entry's source says how (`invitation`, `code`,
+`registration`, `administrator`, `import`, `test_login`, `migration`), and for an invitation or an
+invite code who invited them (a code's owner). Otherwise the admission names the principal: `group`, `administrators`, `all_users`
 or `everyone`. An admission is written once and never changed, so later entries can't rewrite how
 someone came in. Turning a list on records everyone who already holds the application: from an
 accepted invitation to it if there is one (with its inviter and acceptance time), otherwise as
@@ -160,13 +160,15 @@ Authorization: Basic <client id>:<client secret>
   "contract_version": 1,
   "application": "example-app",
   "admissions": [
-    {"id": 12, "subject": "01J…", "source": "invitation", "invited_by": "01J…", "admitted_at": "2026-12-03T10:00:00+00:00"}
+    {"id": 12, "subject": "01J…", "source": "invitation", "invited_by": "01J…", "admitted_at": "2026-12-03T10:00:00+00:00", "payload": null},
+    {"id": 13, "subject": "01J…", "source": "code", "invited_by": null, "admitted_at": "2026-12-04T09:00:00+00:00", "payload": {"season": "spring"}}
   ],
   "next_after": 12
 }
 ```
 
-Page by passing `next_after` back as `after` until it is null. `subject` narrows the answer to one
+`payload` is what the application stored on the invite code that admitted the person (see below),
+and null for any other source. Page by passing `next_after` back as `after` until it is null. `subject` narrows the answer to one
 person. Subjects are provider subjects, so an application builds features such as an invite tree
 without matching email addresses. Deleted accounts are left out, but an `invited_by` can still name
 a deleted inviter. An application without an active list gets `404 application_has_no_access_list`.
@@ -214,13 +216,40 @@ the provider's pages or the application's own invitations
   (`invite_default_allowance_set`, `invite_allowance_set`, `invite_allowance_removed`). A list with
   `invite` entries cannot be deactivated until they are removed.
 
-## Invite codes (phase 4)
+## Invite codes
 
-A provider-owned code for one application, with a maximum number of uses, an expiry and
-revocation. Redeeming it still proves the email address with an emailed code before an account is
-created, then adds a person entry (source `code`) and an admission. A code carries an
-application-defined payload, opaque to the provider, that the application reads back (a season, a
-practice) so it needs no side table.
+An administrator creates a code for an application whose list is active, in **Access lists** or
+with `POST .../codes` (`max_uses`, and optionally `label`, `expires_at`, `code`, `owner`,
+`payload`). The response carries the code once, in `created_code`; the provider keeps only a hash
+and its first four characters. A generated code is twelve characters from an alphabet without
+easily confused ones (about 59 bits). A chosen code is 6 to 32 letters and digits, ignoring case,
+dashes and spaces, and is easier to guess. `DELETE .../codes/{id}` revokes one. Creating and
+revoking are audited (`invite_code_created`, `invite_code_revoked`).
+
+People enter a code at `/codes` (a link may prefill it with `?code=`):
+
+- **Signed in**, the code admits them at once: one use is spent, and they get a person entry with
+  source `code` and an admission. Someone the list already allows spends nothing; someone it denies
+  is refused, as is a test login.
+- **Not signed in**, they give an email address and the provider emails an invitation there, using
+  the [invitation](application-invitations.md) acceptance pages. Opening that link proves the
+  address, so the account it creates is verified. The use is spent when the invitation is
+  accepted, after checking the code again, so a code used up, expired or revoked meanwhile admits
+  nobody more. Asking again for the same address replaces the pending invitation.
+
+A code that does not exist, is revoked, expired or used up, belongs to an application whose list
+is off, or whose owner may no longer invite, gets one answer: "That code is not valid", recorded
+as `invite_code_rejected`. Attempts are limited per client IP to five a minute and
+`AUTH_MANAGER_INVITE_CODES_PER_IP_PER_HOUR` (default 20) an hour, and invitations to one address to
+the provider's daily per-recipient limit.
+
+- **Owner.** A code may name an owner: the admission records them as the inviter, and the code
+  works only while the owner can sign in and, when [invite rules](#inviting) are in force, may
+  invite. A code spends its own uses, never the owner's allowance.
+- **Payload.** Up to 2 KB of JSON the application chooses (a season, a practice), opaque to the
+  provider and returned with each admission the code made, so the application needs no side table.
+
+The directory archive (version 5) carries codes and each invitation's `invite_code_id`.
 
 ## What stays in applications
 

@@ -6,11 +6,13 @@ use BWH\AuthManager\Models\AccessGroup;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\ApplicationAdmission;
 use BWH\AuthManager\Models\ApplicationInviteAllowance;
+use BWH\AuthManager\Models\ApplicationInviteCode;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\AccessLists\InviteAuthority;
+use BWH\AuthManager\Services\AccessLists\InviteCodes;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,7 +25,38 @@ class AccessListAdminController extends Controller
         private readonly ApplicationAccessLists $lists,
         private readonly AccessListAdministration $administration,
         private readonly InviteAuthority $invites,
+        private readonly InviteCodes $codes,
     ) {}
+
+    /** Create an invite code; the code itself is in this response only. */
+    public function storeCode(Request $request, RegisteredApplication $application): JsonResponse
+    {
+        $input = $request->validate([
+            'code' => ['nullable', 'string', 'max:64'],
+            'label' => ['nullable', 'string', 'max:120'],
+            'max_uses' => ['required', 'integer', 'min:1', 'max:'.InviteCodes::MAX_USES],
+            'expires_at' => ['nullable', 'date', 'after:now', 'before:+5 years'],
+            'owner' => ['nullable', 'integer', 'min:1'],
+            'payload' => ['nullable', 'array', 'max:32'],
+        ]);
+        $created = $this->codes->create($request, $this->actor($request), $application,
+            isset($input['code']) && $input['code'] !== '' ? $input['code'] : null,
+            $input['label'] ?? null,
+            (int) $input['max_uses'],
+            isset($input['expires_at']) ? CarbonImmutable::parse($input['expires_at']) : null,
+            isset($input['owner']) ? (int) $input['owner'] : null,
+            $input['payload'] ?? null,
+        );
+
+        return response()->json([...$this->payload($application), 'created_code' => $created['plaintext']], 201);
+    }
+
+    public function revokeCode(Request $request, RegisteredApplication $application, ApplicationInviteCode $code): JsonResponse
+    {
+        $this->codes->revoke($request, $this->actor($request), $application, $code);
+
+        return response()->json($this->payload($application));
+    }
 
     /** Every registered application, and whether its list decides access. */
     public function applications(): JsonResponse
@@ -174,7 +207,35 @@ class AccessListAdminController extends Controller
                 'entries' => $this->lists->entries($fresh, ApplicationAccessEntry::VERB_INVITE)->map(fn (ApplicationAccessEntry $entry): array => $this->entry($entry))->values(),
                 'allowances' => $this->allowances($fresh),
             ],
+            'codes' => $this->inviteCodes($fresh),
         ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function inviteCodes(RegisteredApplication $application): array
+    {
+        $codes = ApplicationInviteCode::query()
+            ->where('registered_application_id', $application->getKey())
+            ->orderByDesc('id')
+            ->limit(200)
+            ->get();
+        $names = User::withTrashed()->whereKey($codes->pluck('owner')->merge($codes->pluck('created_by'))->filter()->unique()->values()->all())
+            ->pluck('name', 'id');
+
+        return $codes->map(static fn (ApplicationInviteCode $code): array => [
+            'id' => $code->id,
+            'hint' => $code->hint,
+            'label' => $code->label,
+            'owner' => $code->owner === null ? null : ['subject' => (string) $code->owner, 'name' => $names[$code->owner] ?? null],
+            'max_uses' => $code->max_uses,
+            'uses' => $code->uses,
+            'expires_at' => $code->expires_at?->toIso8601String(),
+            'revoked_at' => $code->revoked_at?->toIso8601String(),
+            'unavailable' => $code->unavailable(),
+            'created_by' => $code->created_by === null ? null : ($names[$code->created_by] ?? null),
+            'created_at' => $code->created_at?->toIso8601String(),
+            'payload' => $code->payload,
+        ])->values()->all();
     }
 
     /** @return list<array{subject: string, label: ?string, remaining: int, expires_at: ?string, expired: bool, issued_by: ?string}> */

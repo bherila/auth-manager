@@ -1,0 +1,242 @@
+<?php
+
+namespace Tests\Feature;
+
+use BWH\AuthManager\Mail\AccessInvitationMail;
+use BWH\AuthManager\Models\AccessInvitation;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
+use BWH\AuthManager\Models\ApplicationInviteCode;
+use BWH\AuthManager\Models\PassportClient;
+use BWH\AuthManager\Models\RegisteredApplication;
+use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
+use BWH\AuthManager\Services\AccessLists\InviteCodes;
+use BWH\AuthManager\Services\DirectoryCopy\DirectoryArchive;
+use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Laravel\Passport\ClientRepository;
+use Tests\TestCase;
+
+/** Invite codes: created by an administrator, redeemed signed in or through an emailed invitation. */
+class ApplicationInviteCodeTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const CODES = '/api/admin/applications/synthetic-app/access/codes';
+
+    private User $admin;
+
+    private PassportClient $client;
+
+    private RegisteredApplication $application;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        Mail::fake();
+        config(['mail.default' => 'smtp']);
+        $this->admin = User::factory()->create(['user_role' => 'admin']);
+        $this->client = app(ClientRepository::class)->createAuthorizationCodeGrantClient('Synthetic Application', ['https://app.example.test/auth/callback']);
+        $this->application = RegisteredApplication::query()->create(['key' => 'synthetic-app', 'name' => 'Synthetic Application', 'launch_url' => 'https://app.example.test', 'enabled' => true]);
+        $this->application->clients()->attach($this->client->id);
+        app(AccessListAdministration::class)->activate($this->application, apply: true);
+        $this->application = $this->application->fresh();
+    }
+
+    public function test_an_administrator_creates_a_code_that_is_shown_once_and_stored_hashed(): void
+    {
+        $response = $this->actingAs($this->admin)->postJson(self::CODES, ['label' => 'Spring cohort', 'max_uses' => 3, 'payload' => ['season' => 'spring']])
+            ->assertCreated()
+            ->assertJsonPath('codes.0.label', 'Spring cohort')
+            ->assertJsonPath('codes.0.uses', 0)
+            ->assertJsonPath('codes.0.payload', ['season' => 'spring']);
+        $plaintext = (string) $response->json('created_code');
+
+        $this->assertMatchesRegularExpression('/^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/', $plaintext);
+        $code = ApplicationInviteCode::query()->sole();
+        $this->assertSame(ApplicationInviteCode::hashCode(ApplicationInviteCode::normalize($plaintext)), $code->code_hash);
+        $this->assertStringNotContainsString(str_replace('-', '', $plaintext), json_encode(DB::table('application_invite_codes')->get()));
+        $this->assertNull($this->actingAs($this->admin)->getJson('/api/admin/applications/synthetic-app/access')->json('created_code'));
+        $this->assertDatabaseHas('auth_audit_log', ['event' => InviteCodes::EVENT_CREATED, 'acting_user_id' => $this->admin->id]);
+    }
+
+    public function test_chosen_codes_are_validated_and_unique(): void
+    {
+        $this->actingAs($this->admin)->postJson(self::CODES, ['code' => 'spring-2027', 'max_uses' => 5])->assertCreated()->assertJsonPath('created_code', 'spring-2027');
+        $this->actingAs($this->admin)->postJson(self::CODES, ['code' => 'SPRING 2027', 'max_uses' => 5])->assertUnprocessable()->assertJsonValidationErrors('code');
+        $this->actingAs($this->admin)->postJson(self::CODES, ['code' => 'abc', 'max_uses' => 5])->assertUnprocessable()->assertJsonValidationErrors('code');
+        $this->actingAs($this->admin)->postJson(self::CODES, ['code' => 'café-2027', 'max_uses' => 5])->assertUnprocessable();
+        $this->actingAs($this->admin)->postJson(self::CODES, ['max_uses' => 0])->assertUnprocessable();
+        $this->actingAs($this->admin)->postJson(self::CODES, ['max_uses' => 1, 'payload' => ['blob' => str_repeat('x', InviteCodes::MAX_PAYLOAD_BYTES)]])->assertUnprocessable();
+        $user = User::factory()->create(['user_role' => 'user']);
+        $this->actingAs($user)->postJson(self::CODES, ['max_uses' => 1])->assertForbidden();
+
+        app(AccessListAdministration::class)->deactivate($this->application);
+        $this->actingAs($this->admin)->postJson(self::CODES, ['max_uses' => 1])->assertUnprocessable()->assertJsonValidationErrors('application');
+    }
+
+    public function test_someone_signed_in_redeems_a_code_and_is_admitted_through_it(): void
+    {
+        $owner = User::factory()->create(['user_role' => 'user']);
+        $plaintext = $this->code(['code' => 'WELCOME42', 'max_uses' => 2, 'owner' => $owner->id, 'payload' => ['cohort' => 7]]);
+        $person = User::factory()->create(['user_role' => 'user']);
+
+        $this->actingAs($person)->post('/codes', ['code' => 'welcome-42'])->assertRedirect('/codes')
+            ->assertSessionHas('invite_code_result', fn (array $result): bool => $result['application'] === 'Synthetic Application' && $result['already'] === false);
+
+        $this->assertTrue(DB::table('oauth_client_grants')->where('subject', $person->id)->where('oauth_client_id', $this->client->id)->exists());
+        $code = ApplicationInviteCode::query()->sole();
+        $this->assertSame(1, $code->uses);
+        $this->assertDatabaseHas('application_access_entries', ['subject' => $person->id, 'source' => 'code', 'source_id' => (string) $code->id, 'effect' => 'allow']);
+        $this->assertDatabaseHas('application_admissions', ['subject' => $person->id, 'source' => 'code', 'source_id' => (string) $code->id, 'invited_by' => $owner->id]);
+
+        // Again, or by someone the list already allows: nothing is spent.
+        $this->actingAs($person)->post('/codes', ['code' => $plaintext])->assertSessionHas('invite_code_result', fn (array $result): bool => $result['already'] === true);
+        $this->assertSame(1, $code->fresh()->uses);
+        $this->get('/codes')->assertOk()->assertSee('You can already sign in to Synthetic Application');
+
+        $this->withBasicAuth((string) $this->client->id, (string) $this->client->plainSecret)
+            ->getJson('/api/reconciliation/admissions?subject='.$person->providerSubject())
+            ->assertOk()
+            ->assertJsonPath('admissions.0.source', 'code')
+            ->assertJsonPath('admissions.0.invited_by', $owner->providerSubject())
+            ->assertJsonPath('admissions.0.payload', ['cohort' => 7]);
+    }
+
+    public function test_someone_not_signed_in_gets_an_invitation_and_the_code_is_spent_when_they_accept(): void
+    {
+        $this->code(['code' => 'JOINUS2027', 'max_uses' => 1]);
+
+        $this->post('/codes', ['code' => 'joinus2027', 'email' => 'Newcomer@example.test'])->assertRedirect('/codes')
+            ->assertSessionHas('invite_code_sent', fn (array $sent): bool => $sent['email'] === 'Newcomer@example.test');
+        $invitation = AccessInvitation::query()->sole();
+        $this->assertNotNull($invitation->invite_code_id);
+        $this->assertFalse($invitation->link_handed_over);
+        $this->assertNull($invitation->requesting_client_id);
+        $this->assertSame(0, ApplicationInviteCode::query()->sole()->uses, 'Requesting spends nothing.');
+
+        $link = null;
+        Mail::assertSent(AccessInvitationMail::class, function (AccessInvitationMail $mail) use (&$link): bool {
+            $link = $mail->link;
+
+            return $mail->hasTo('Newcomer@example.test');
+        });
+        $path = (string) parse_url((string) $link, PHP_URL_PATH);
+        $this->get($path)->assertOk()->assertSee('Create your account to accept');
+        $this->post($path.'/accept', ['name' => 'Example Newcomer', 'password' => 'a-new-password-example', 'password_confirmation' => 'a-new-password-example'])
+            ->assertRedirect('/invitations/accepted');
+
+        $person = User::query()->where('email', 'Newcomer@example.test')->sole();
+        $this->assertNotNull($person->email_verified_at, 'Opening the emailed link proved the address.');
+        $this->assertSame(1, ApplicationInviteCode::query()->sole()->uses);
+        $this->assertTrue(DB::table('oauth_client_grants')->where('subject', $person->id)->exists());
+        $this->assertDatabaseHas('application_admissions', ['subject' => $person->id, 'source' => 'code', 'invited_by' => null]);
+    }
+
+    public function test_a_used_up_code_admits_nobody_more_even_from_an_invitation_already_sent(): void
+    {
+        $this->code(['code' => 'ONEONLY1', 'max_uses' => 1]);
+        $this->post('/codes', ['code' => 'ONEONLY1', 'email' => 'first@example.test'])->assertSessionHasNoErrors();
+        $this->post('/codes', ['code' => 'ONEONLY1', 'email' => 'second@example.test'])->assertSessionHasNoErrors();
+        $links = [];
+        Mail::assertSent(AccessInvitationMail::class, function (AccessInvitationMail $mail) use (&$links): bool {
+            $links[] = (string) parse_url($mail->link, PHP_URL_PATH);
+
+            return true;
+        });
+        $this->assertCount(2, $links);
+
+        $this->post($links[0].'/accept', ['name' => 'First', 'password' => 'a-new-password-example', 'password_confirmation' => 'a-new-password-example'])->assertRedirect('/invitations/accepted');
+        auth()->logout();
+        $this->post($links[1].'/accept', ['name' => 'Second', 'password' => 'a-new-password-example', 'password_confirmation' => 'a-new-password-example'])
+            ->assertSessionHas('invitation_error');
+
+        $this->assertFalse(User::query()->where('email', 'second@example.test')->exists(), 'Nothing is created when the code is spent.');
+        $this->assertSame(1, ApplicationInviteCode::query()->sole()->uses);
+        // And the code is now refused outright.
+        $this->post('/codes', ['code' => 'ONEONLY1', 'email' => 'third@example.test'])->assertSessionHasErrors('code');
+    }
+
+    public function test_unknown_revoked_and_expired_codes_get_one_answer(): void
+    {
+        $this->code(['code' => 'REVOKEME', 'max_uses' => 5]);
+        $this->code(['code' => 'SHORTLIVED', 'max_uses' => 5, 'expires_at' => now()->addHour()->toIso8601String()]);
+        $revoked = ApplicationInviteCode::query()->where('hint', 'REVO')->sole();
+        $this->actingAs($this->admin)->deleteJson(self::CODES.'/'.$revoked->id)->assertOk()->assertJsonPath('codes.1.unavailable', 'revoked');
+        $this->travel(2)->hours();
+        auth()->logout();
+
+        $messages = [];
+        foreach (['NOSUCHCODE', 'REVOKEME', 'SHORTLIVED', '!!'] as $attempt) {
+            $messages[] = $this->post('/codes', ['code' => $attempt, 'email' => 'someone@example.test'])->assertSessionHasErrors('code')->getSession()->get('errors')->first('code');
+            $this->travel(1)->minutes();
+        }
+        $this->assertCount(1, array_unique($messages));
+        $this->assertSame(0, AccessInvitation::query()->count());
+        $this->assertDatabaseHas('auth_audit_log', ['event' => InviteCodes::EVENT_REJECTED, 'succeeded' => false]);
+    }
+
+    public function test_a_denied_person_cannot_redeem_and_learns_nothing_more(): void
+    {
+        $this->code(['code' => 'DENIEDTRY', 'max_uses' => 5]);
+        $person = User::factory()->create(['user_role' => 'user']);
+        $this->actingAs($this->admin)->putJson('/api/admin/applications/synthetic-app/access/entries', ['principal' => 'person', 'subject' => $person->id, 'effect' => 'deny'])->assertOk();
+
+        $this->actingAs($person)->post('/codes', ['code' => 'DENIEDTRY'])->assertSessionHasErrors('code');
+
+        $this->assertSame(0, ApplicationInviteCode::query()->sole()->uses);
+        $this->assertDatabaseHas('application_access_entries', ['subject' => $person->id, 'effect' => 'deny']);
+    }
+
+    public function test_an_owners_code_stops_working_when_the_owner_may_no_longer_invite(): void
+    {
+        $owner = User::factory()->create(['user_role' => 'user']);
+        $this->actingAs($this->admin)->putJson('/api/admin/applications/synthetic-app/access/entries', ['principal' => 'person', 'subject' => $owner->id, 'effect' => 'allow'])->assertOk();
+        $this->actingAs($this->admin)->putJson('/api/admin/applications/synthetic-app/access/entries', ['verb' => 'invite', 'principal' => 'person', 'subject' => $owner->id, 'effect' => 'allow'])->assertOk();
+        $this->code(['code' => 'OWNERCODE', 'max_uses' => 5, 'owner' => $owner->id]);
+        $person = User::factory()->create(['user_role' => 'user']);
+
+        $this->actingAs($this->admin)->putJson('/api/admin/applications/synthetic-app/access/entries', ['verb' => 'invite', 'principal' => 'person', 'subject' => $owner->id, 'effect' => 'deny'])->assertOk();
+        $this->actingAs($person)->post('/codes', ['code' => 'OWNERCODE'])->assertSessionHasErrors('code');
+
+        $this->actingAs($this->admin)->putJson('/api/admin/applications/synthetic-app/access/entries', ['verb' => 'invite', 'principal' => 'person', 'subject' => $owner->id, 'effect' => 'allow'])->assertOk();
+        $this->actingAs($person)->post('/codes', ['code' => 'OWNERCODE'])->assertSessionHasNoErrors();
+    }
+
+    public function test_entering_codes_is_throttled_per_address(): void
+    {
+        for ($i = 0; $i < 5; $i++) {
+            $this->post('/codes', ['code' => 'GUESS'.$i.'XYZ', 'email' => 'someone@example.test'])->assertSessionHasErrors('code');
+        }
+
+        $this->post('/codes', ['code' => 'GUESS9XYZ', 'email' => 'someone@example.test'])->assertTooManyRequests();
+    }
+
+    public function test_a_directory_copy_carries_codes_and_the_invitations_they_minted(): void
+    {
+        $this->code(['code' => 'COPYTHIS1', 'max_uses' => 2, 'payload' => ['k' => 'v']]);
+        $this->post('/codes', ['code' => 'COPYTHIS1', 'email' => 'copied@example.test'])->assertSessionHasNoErrors();
+        config(['app.url' => 'https://id.example.test', 'bherila-auth.passkeys.rp_id' => 'example.test']);
+
+        $snapshot = app(DirectoryTransfer::class)->snapshot();
+
+        $codes = array_map(DirectoryArchive::unpackRow(...), $snapshot['tables']['application_invite_codes']);
+        $this->assertSame(['COPY'], array_column($codes, 'hint'));
+        $invitations = array_map(DirectoryArchive::unpackRow(...), $snapshot['tables']['access_invitations']);
+        $this->assertSame([(string) $codes[0]['id']], array_map('strval', array_column($invitations, 'invite_code_id')));
+        $this->expectExceptionMessage('The target directory is not fresh');
+        app(DirectoryTransfer::class)->import('synthetic', $snapshot, false);
+    }
+
+    /** @param array<string, mixed> $body */
+    private function code(array $body): string
+    {
+        $plaintext = (string) $this->actingAs($this->admin)->postJson(self::CODES, $body)->assertCreated()->json('created_code');
+        auth()->logout();
+
+        return $plaintext;
+    }
+}

@@ -92,6 +92,16 @@ class InviteAuthority
         $allowance->forceFill(['remaining' => $allowance->remaining - 1])->save();
     }
 
+    /**
+     * Whether the entries let this person invite, allowance aside: an invite code they own admits
+     * people only while they may.
+     */
+    public function permits(User $inviter, RegisteredApplication $application): bool
+    {
+        return ! $this->inForce($application)
+            || ($this->lists->allows($inviter, $application) && $this->lists->allows($inviter, $application, ApplicationAccessEntry::VERB_INVITE));
+    }
+
     /** Give back the invitation a revoked, never-accepted invitation spent, if its inviter has an allowance. */
     public function refund(int $inviterId, RegisteredApplication $application): void
     {

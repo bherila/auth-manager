@@ -88,7 +88,25 @@ export interface AccessListResponse {
     entries: AccessEntry[];
     allowances: InviteAllowance[];
   };
+  codes: InviteCode[];
+  /** The code just created: in the creating response only. */
+  created_code?: string;
   changed?: { granted: GrantChange[]; revoked: GrantChange[] };
+}
+
+export interface InviteCode {
+  id: number;
+  hint: string;
+  label: string | null;
+  owner: { subject: string; name: string | null } | null;
+  max_uses: number;
+  uses: number;
+  expires_at: string | null;
+  revoked_at: string | null;
+  unavailable: 'revoked' | 'expired' | 'used_up' | null;
+  created_by: string | null;
+  created_at: string | null;
+  payload: Record<string, unknown> | null;
 }
 
 export interface InviteAllowance {

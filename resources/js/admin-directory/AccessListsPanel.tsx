@@ -6,7 +6,7 @@ import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 
-import type { AccessEntry, AccessGroup, AccessListResponse, AccessListSummary, DirectoryResponse, DirectoryUser, EffectiveAccess, Outcome } from './types';
+import type { AccessEntry, AccessGroup, AccessListResponse, AccessListSummary, DirectoryResponse, DirectoryUser, EffectiveAccess, InviteCode, Outcome } from './types';
 import { errorText } from './types';
 
 interface AccessListsPanelProps extends Outcome {
@@ -20,6 +20,13 @@ const SOURCE_LABELS: Record<string, string> = {
   import: 'Identity import',
   migration: 'Imported from grants',
   test_login: 'Test login',
+  code: 'Invite code',
+};
+
+const CODE_STATES: Record<NonNullable<InviteCode['unavailable']>, string> = {
+  revoked: 'Revoked',
+  expired: 'Expired',
+  used_up: 'Used up',
 };
 
 type BuiltInPrincipal = 'everyone' | 'all_users' | 'administrators';
@@ -300,6 +307,8 @@ function ApplicationList({ summary, groups, onChanged, onError }: Outcome & { su
 
       <InviteRules summary={summary} list={list} groups={groups} base={base} busy={busy} run={run} />
 
+      <InviteCodes summary={summary} list={list} base={base} busy={busy} run={run} />
+
       <div className="space-y-2">
         <PersonSearch id={`${summary.key}-check`} label="Check one person's access" onPick={(picked) => void check(picked)} />
         {checked !== null ? (
@@ -527,6 +536,106 @@ function InviteRules({ summary, list, groups, base, busy, run }: InviteRulesProp
           )}
         </form>
       </div>
+    </section>
+  );
+}
+
+/** Codes people enter at /codes to join the application. A code is shown once, when it is created. */
+function InviteCodes({ summary, list, base, busy, run }: Omit<InviteRulesProps, 'groups'>) {
+  const [label, setLabel] = useState('');
+  const [maxUses, setMaxUses] = useState('25');
+  const [chosen, setChosen] = useState('');
+  const [expires, setExpires] = useState('');
+  const [created, setCreated] = useState<string | null>(null);
+
+  async function create(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    await run(async () => {
+      const response = await fetchWrapper.post(`${base}/codes`, {
+        code: chosen.trim() === '' ? null : chosen.trim(),
+        label: label.trim() === '' ? null : label.trim(),
+        max_uses: Number(maxUses),
+        expires_at: expires === '' ? null : new Date(`${expires}T23:59:59`).toISOString(),
+      }) as AccessListResponse;
+      setCreated(response.created_code ?? null);
+      return response;
+    }, 'The invite code was created.');
+    setLabel('');
+    setChosen('');
+  }
+
+  const redeemUrl = (code: string): string => `${window.location.origin}${appPath(`/codes?code=${encodeURIComponent(code)}`)}`;
+
+  return (
+    <section className="border-border space-y-4 rounded-md border p-3" data-test="admin-invite-codes">
+      <div>
+        <h3 className="text-sm font-medium">Invite codes</h3>
+        <p className="text-muted-foreground text-xs">
+          People enter a code at {appPath('/codes')}. Signed in, it lets them into {summary.name} at once; otherwise they receive an
+          invitation by email, and a use is spent when they accept it. A deny still keeps someone out.
+        </p>
+      </div>
+
+      {created !== null ? (
+        <div role="status" className="border-border space-y-1 rounded-md border border-dashed p-3 text-sm" data-test="admin-invite-code-created">
+          <p>New code, shown only now: <code className="font-mono text-base">{created}</code></p>
+          <p className="text-muted-foreground text-xs break-all">Link: {redeemUrl(created)}</p>
+          <Button type="button" size="sm" variant="outline" onClick={() => { void navigator.clipboard?.writeText(created); }}>Copy code</Button>{' '}
+          <Button type="button" size="sm" variant="outline" onClick={() => setCreated(null)}>Done</Button>
+        </div>
+      ) : null}
+
+      {list.codes.length === 0 ? (
+        <p className="text-muted-foreground text-sm">No codes yet.</p>
+      ) : (
+        <ul className="border-border divide-border divide-y rounded-md border" data-test="admin-invite-code-list">
+          {list.codes.map((code) => (
+            <li key={code.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+              <span className="min-w-0">
+                <span className="font-mono">{code.hint}…</span>{' '}
+                <span className="font-medium">{code.label ?? 'Untitled'}</span>{' '}
+                <span className="text-muted-foreground text-xs">
+                  {code.uses} of {code.max_uses} used
+                  {code.expires_at !== null ? ` · until ${new Date(code.expires_at).toLocaleDateString()}` : ''}
+                  {code.owner !== null ? ` · invites as ${code.owner.name ?? 'a deleted account'}` : ''}
+                  {code.unavailable !== null ? ` · ${CODE_STATES[code.unavailable]}` : ''}
+                </span>
+              </span>
+              {code.revoked_at === null ? (
+                <Button type="button" variant="outline" size="sm" disabled={busy}
+                  onClick={() => {
+                    if (window.confirm('Revoke this code? Nobody else can use it, including people whose invitation from it is still unaccepted.')) {
+                      void run(() => fetchWrapper.delete(`${base}/codes/${code.id}`, {}), 'The code was revoked.');
+                    }
+                  }}>
+                  Revoke
+                </Button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void create(event)}>
+        <div className="space-y-1">
+          <Label htmlFor={`${summary.key}-code-label`}>Label</Label>
+          <Input id={`${summary.key}-code-label`} maxLength={120} className="w-48" placeholder="Spring cohort" value={label} onChange={(event) => setLabel(event.target.value)} />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor={`${summary.key}-code-uses`}>Uses</Label>
+          <Input id={`${summary.key}-code-uses`} type="number" min={1} max={100000} required className="w-24" value={maxUses} onChange={(event) => setMaxUses(event.target.value)} />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor={`${summary.key}-code-expires`}>Until (optional)</Label>
+          <Input id={`${summary.key}-code-expires`} type="date" className="w-44" value={expires} onChange={(event) => setExpires(event.target.value)} />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor={`${summary.key}-code-chosen`}>Code (optional)</Label>
+          <Input id={`${summary.key}-code-chosen`} maxLength={64} className="w-40 font-mono" placeholder="Generated" autoComplete="off" value={chosen} onChange={(event) => setChosen(event.target.value)} />
+        </div>
+        <Button type="submit" size="sm" disabled={busy || maxUses === ''}>Create code</Button>
+        <p className="text-muted-foreground w-full text-xs">A chosen code is 6 to 32 letters and digits and easier to guess: prefer a generated one, few uses and an end date.</p>
+      </form>
     </section>
   );
 }

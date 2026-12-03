@@ -143,6 +143,11 @@ return [
         'tombstones_per_client_per_minute' => max(1, (int) env('AUTH_MANAGER_RECONCILIATION_TOMBSTONES_PER_CLIENT_PER_MINUTE', 120)),
         'admissions_per_client_per_minute' => max(1, (int) env('AUTH_MANAGER_RECONCILIATION_ADMISSIONS_PER_CLIENT_PER_MINUTE', 60)),
     ],
+    // Entering invite codes at /codes (docs/application-access-lists.md): attempts per client IP
+    // per hour, on top of five a minute.
+    'invite_codes' => [
+        'per_ip_per_hour' => max(1, (int) env('AUTH_MANAGER_INVITE_CODES_PER_IP_PER_HOUR', 20)),
+    ],
     'profile' => $profile->value,
     'application_registration' => [
         // Creating identities is a separate, operator-approved authority; off by default.

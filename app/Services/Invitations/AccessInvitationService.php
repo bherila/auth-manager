@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Services\Invitations;
 use BWH\AuthManager\Mail\AccessInvitationMail;
 use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
+use BWH\AuthManager\Models\ApplicationInviteCode;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
@@ -105,6 +106,53 @@ final class AccessInvitationService
         return new IssuedInvitation($invitation, $this->link($token), $this->deliver($request, $inviter, $invitation, $application, $token, $via));
     }
 
+    /**
+     * The invitation an invite code mints for the address its redeemer gave (docs/application-access-lists.md,
+     * "Invite codes"). The link goes to that address only, so opening it proves the address. The
+     * code is checked again, and a use spent, when the invitation is accepted. Asking again from the
+     * same code for the same address replaces the pending invitation.
+     */
+    public function createFromCode(Request $request, ApplicationInviteCode $code, RegisteredApplication $application, string $email): IssuedInvitation
+    {
+        $email = trim($email);
+        $normalized = AccessInvitation::normalizeEmail($email);
+        $recipientKey = 'access-invite-recipient:'.hash('sha256', $normalized);
+        if (RateLimiter::tooManyAttempts($recipientKey, max(1, (int) config('delegated-access.invitations.per_recipient_per_day', 5)))) {
+            throw ValidationException::withMessages(['email' => 'Too many invitations went to this address today. Try again tomorrow.']);
+        }
+        RateLimiter::hit($recipientKey, 86400);
+        $token = $this->newToken();
+        $owner = $code->owner === null ? null : User::query()->find($code->owner);
+
+        $invitation = $this->serialized(fn (): AccessInvitation => DB::transaction(function () use ($request, $code, $application, $email, $normalized, $token, $owner): AccessInvitation {
+            $pendingKey = AccessInvitation::codePendingKey($application->key, $normalized, (int) $code->getKey());
+            $previous = AccessInvitation::query()->where('pending_key', $pendingKey)->lockForUpdate()->get();
+            foreach ($previous as $replaced) {
+                $replaced->forceFill(['pending_key' => null, ...($replaced->isPending() ? ['revoked_at' => now()] : [])])->save();
+            }
+            $invitation = AccessInvitation::query()->create([
+                'application' => $application->key,
+                'invite_code_id' => $code->getKey(),
+                'email' => $email,
+                'email_normalized' => $normalized,
+                'token_hash' => AccessInvitation::hashToken($token),
+                'pending_key' => $pendingKey,
+                'link_handed_over' => false,
+                'inviter_id' => $owner?->getKey(),
+                'inviter_credential_version' => (int) ($owner?->credential_version ?? 0),
+                'access' => ['application_admin' => false, 'workspaces' => []],
+                'expires_at' => now()->addDays($this->expiresAfterDays()),
+            ]);
+            $this->audit->record(InvitationAudit::CREATED, $invitation, $request, null, metadata: [
+                'via' => 'code', 'invite_code_id' => $code->getKey(), 'replaced' => $previous->count(),
+            ]);
+
+            return $invitation;
+        }));
+
+        return new IssuedInvitation($invitation, $this->link($token), $this->deliver($request, null, $invitation, $application, $token));
+    }
+
     /** A new token and expiry for a pending or expired invitation; the old link stops working. */
     public function resend(Request $request, User $actor, AccessInvitation $invitation, RegisteredApplication $application, ?RequestingClient $via = null): IssuedInvitation
     {
@@ -202,7 +250,8 @@ final class AccessInvitationService
     {
         $application = RegisteredApplication::query()->where('key', $invitation->application)->first();
         $inviter = User::withTrashed()->find($invitation->inviter_id);
-        if (! $application instanceof RegisteredApplication || ! $inviter instanceof User
+        // A code's invitation spends the code at acceptance, never the owner's allowance.
+        if ($invitation->fromCode() || ! $application instanceof RegisteredApplication || ! $inviter instanceof User
             || ($invitation->requesting_client_id === null && $inviter->hasRole('admin'))) {
             return;
         }
@@ -232,9 +281,9 @@ final class AccessInvitationService
      *
      * @return array<string, mixed>
      */
-    private function viaMetadata(?RequestingClient $via, User $actor): array
+    private function viaMetadata(?RequestingClient $via, ?User $actor): array
     {
-        return $via === null ? [] : [
+        return $via === null || $actor === null ? [] : [
             'via' => 'application', 'oauth_client_id' => $via->clientId,
             'actor_subject' => $actor->providerSubject(), 'link_returned' => true,
         ];
@@ -420,10 +469,14 @@ final class AccessInvitationService
                 $created = false;
             }
 
+            $code = $locked->invite_code_id === null ? null : $this->spendCode($locked);
             $locked->forceFill(['accepted_at' => now(), 'accepted_user_id' => $person->getKey(), 'pending_key' => null])->save();
             $granted = [];
+            [$source, $sourceId] = $code === null
+                ? [ApplicationAccessEntry::SOURCE_INVITATION, (string) $locked->getKey()]
+                : [ApplicationAccessEntry::SOURCE_CODE, (string) $code->getKey()];
             foreach ($clientIds as $clientId) {
-                if ($this->grants->grant((string) $person->getKey(), $clientId, ApplicationAccessEntry::SOURCE_INVITATION, $locked->inviter_id === null ? null : (int) $locked->inviter_id, (string) $locked->getKey())) {
+                if ($this->grants->grant((string) $person->getKey(), $clientId, $source, $locked->inviter_id === null ? null : (int) $locked->inviter_id, $sourceId)) {
                     $granted[] = $clientId;
                 }
             }
@@ -446,6 +499,23 @@ final class AccessInvitationService
         }
 
         return $accepted;
+    }
+
+    /**
+     * Spend one use of the code an invitation came from, under its lock: a code used up, expired or
+     * revoked since the invitation was sent admits nobody more.
+     *
+     * @throws InvitationUnavailable
+     */
+    private function spendCode(AccessInvitation $invitation): ApplicationInviteCode
+    {
+        $code = ApplicationInviteCode::query()->lockForUpdate()->find($invitation->invite_code_id);
+        if (! $code instanceof ApplicationInviteCode || $code->unavailable() !== null) {
+            throw new InvitationUnavailable('code_unavailable');
+        }
+        $code->forceFill(['uses' => $code->uses + 1])->save();
+
+        return $code;
     }
 
     /**
@@ -502,7 +572,7 @@ final class AccessInvitationService
             ->values()->all();
     }
 
-    private function deliver(Request $request, User $actor, AccessInvitation $invitation, RegisteredApplication $application, #[SensitiveParameter] string $token, ?RequestingClient $via = null): bool
+    private function deliver(Request $request, ?User $actor, AccessInvitation $invitation, RegisteredApplication $application, #[SensitiveParameter] string $token, ?RequestingClient $via = null): bool
     {
         try {
             Mail::to($invitation->email)->send(new AccessInvitationMail($application->name, $this->link($token), $this->expiresAfterDays()));
