@@ -8,7 +8,9 @@ use Illuminate\Support\Facades\Schema;
  * Invite codes (docs/application-access-lists.md, "Invite codes"): a code for one application,
  * with a number of uses, an expiry and revocation. Only its hash is stored. Redeeming one mints an
  * invitation to the address given, so the address is proven before an account is created; the
- * invitation records the code. Additive: the previous release ignores both.
+ * invitation records the code. Every person who redeems a code is recorded once
+ * (`application_invite_code_redemptions`): that is what `uses` counts, and what an application reads
+ * to learn what each person redeemed. Additive: the previous release ignores all three.
  */
 return new class extends Migration
 {
@@ -32,6 +34,15 @@ return new class extends Migration
             $table->index('registered_application_id', 'app_invite_codes_application');
         });
 
+        Schema::create('application_invite_code_redemptions', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('application_invite_code_id')->constrained('application_invite_codes', indexName: 'app_invite_code_redemptions_code_fk')->cascadeOnDelete();
+            $table->foreignId('user_id')->constrained('users', indexName: 'app_invite_code_redemptions_user_fk')->cascadeOnDelete();
+            $table->timestamp('redeemed_at');
+            $table->unique(['application_invite_code_id', 'user_id'], 'app_invite_code_redemptions_unique');
+            $table->index(['user_id', 'id'], 'app_invite_code_redemptions_user');
+        });
+
         Schema::table('access_invitations', function (Blueprint $table): void {
             $table->foreignId('invite_code_id')->nullable()->after('requesting_client_id')
                 ->constrained('application_invite_codes', indexName: 'access_invitations_invite_code_fk')->nullOnDelete();
@@ -44,6 +55,7 @@ return new class extends Migration
             $table->dropForeign('access_invitations_invite_code_fk');
             $table->dropColumn('invite_code_id');
         });
+        Schema::dropIfExists('application_invite_code_redemptions');
         Schema::dropIfExists('application_invite_codes');
     }
 };

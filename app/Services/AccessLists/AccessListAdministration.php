@@ -9,6 +9,7 @@ use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\ApplicationInviteAllowance;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Invitations\RequestingClient;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
@@ -251,15 +252,15 @@ class AccessListAdministration
         }, 3);
     }
 
-    /** @return array<string, mixed> */
     /**
-     * Give one person a number of invitations to the application, replacing any allowance they had.
+     * Give one person a number of invitations to the application, replacing any allowance they had,
+     * or with `$add`, adding to what they have left. `$via` is set when an application's client asks.
      */
-    public function setAllowance(Request $request, User $actor, RegisteredApplication $application, int $subject, int $remaining, ?CarbonInterface $expiresAt): ApplicationInviteAllowance
+    public function setAllowance(Request $request, User $actor, RegisteredApplication $application, int $subject, int $remaining, ?CarbonInterface $expiresAt, ?RequestingClient $via = null, bool $add = false): ApplicationInviteAllowance
     {
-        return DB::transaction(function () use ($request, $actor, $application, $subject, $remaining, $expiresAt): ApplicationInviteAllowance {
+        return DB::transaction(function () use ($request, $actor, $application, $subject, $remaining, $expiresAt, $via, $add): ApplicationInviteAllowance {
             $users = $this->administrators->lockDirectory();
-            $this->administrators->actor($users, $actor, $request);
+            $this->administrators->actorOrApplicationPerson($users, $actor, $request, $via);
             $this->assertActive($application);
             $person = $users->first(static fn (User $user): bool => (int) $user->getKey() === $subject);
             abort_unless($person instanceof User && ! $person->trashed(), 404);
@@ -269,12 +270,20 @@ class AccessListAdministration
                 ->lockForUpdate()
                 ->first() ?? new ApplicationInviteAllowance(['registered_application_id' => $application->getKey(), 'subject' => $subject]);
             $previous = $allowance->exists ? ['remaining' => $allowance->remaining, 'expires_at' => $allowance->expires_at?->toIso8601String()] : null;
+            if ($add) {
+                // Added to what is left now: nothing of a lapsed allowance, and the application's
+                // default for someone who has never had one. The new expiry covers the whole balance.
+                $current = $allowance->exists ? ($allowance->expired() ? 0 : $allowance->remaining) : (int) ($application->default_invite_allowance ?? 0);
+                $remaining = min(self::MAX_ALLOWANCE, $current + $remaining);
+            }
             $allowance->forceFill(['remaining' => $remaining, 'expires_at' => $expiresAt, 'issued_by' => $actor->getKey()])->save();
             $this->record($request, $actor, self::EVENT_ALLOWANCE_SET, $application, [
                 'subject' => (string) $subject,
                 'remaining' => $remaining,
                 'expires_at' => $allowance->expires_at?->toIso8601String(),
                 'previous' => $previous,
+                ...($add ? ['added' => true] : []),
+                ...($via === null ? [] : ['via' => 'application', 'oauth_client_id' => $via->clientId]),
             ]);
 
             return $allowance;
@@ -282,11 +291,11 @@ class AccessListAdministration
     }
 
     /** Take away one person's allowance: they are limited again only by the entries and the application's default. */
-    public function removeAllowance(Request $request, User $actor, RegisteredApplication $application, int $subject): void
+    public function removeAllowance(Request $request, User $actor, RegisteredApplication $application, int $subject, ?RequestingClient $via = null): void
     {
-        DB::transaction(function () use ($request, $actor, $application, $subject): void {
+        DB::transaction(function () use ($request, $actor, $application, $subject, $via): void {
             $users = $this->administrators->lockDirectory();
-            $this->administrators->actor($users, $actor, $request);
+            $this->administrators->actorOrApplicationPerson($users, $actor, $request, $via);
             $allowance = ApplicationInviteAllowance::query()
                 ->where('registered_application_id', $application->getKey())
                 ->where('subject', $subject)
@@ -297,6 +306,7 @@ class AccessListAdministration
             $this->record($request, $actor, self::EVENT_ALLOWANCE_REMOVED, $application, [
                 'subject' => (string) $subject,
                 'remaining' => $allowance->remaining,
+                ...($via === null ? [] : ['via' => 'application', 'oauth_client_id' => $via->clientId]),
             ]);
         }, 3);
     }
@@ -321,6 +331,7 @@ class AccessListAdministration
         }, 3);
     }
 
+    /** @return array<string, mixed> */
     public function describe(ApplicationAccessEntry $entry): array
     {
         return [

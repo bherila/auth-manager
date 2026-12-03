@@ -10,9 +10,11 @@ use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
+use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\AccessLists\InviteCodes;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryArchive;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
+use BWH\AuthManager\Services\OAuthClientGrantService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -93,9 +95,12 @@ class ApplicationInviteCodeTest extends TestCase
         $this->assertDatabaseHas('application_access_entries', ['subject' => $person->id, 'source' => 'code', 'source_id' => (string) $code->id, 'effect' => 'allow']);
         $this->assertDatabaseHas('application_admissions', ['subject' => $person->id, 'source' => 'code', 'source_id' => (string) $code->id, 'invited_by' => $owner->id]);
 
-        // Again, or by someone the list already allows: nothing is spent.
-        $this->actingAs($person)->post('/codes', ['code' => $plaintext])->assertSessionHas('invite_code_result', fn (array $result): bool => $result['already'] === true);
+        $this->assertDatabaseHas('application_invite_code_redemptions', ['application_invite_code_id' => $code->id, 'user_id' => $person->id]);
+
+        // Again: nothing more is spent or recorded.
+        $this->actingAs($person)->post('/codes', ['code' => $plaintext])->assertSessionHas('invite_code_result', fn (array $result): bool => $result['already'] === true && $result['redeemed'] === false);
         $this->assertSame(1, $code->fresh()->uses);
+        $this->assertSame(1, DB::table('application_invite_code_redemptions')->count());
         $this->get('/codes')->assertOk()->assertSee('You can already sign in to Synthetic Application');
 
         $this->withBasicAuth((string) $this->client->id, (string) $this->client->plainSecret)
@@ -134,6 +139,69 @@ class ApplicationInviteCodeTest extends TestCase
         $this->assertSame(1, ApplicationInviteCode::query()->sole()->uses);
         $this->assertTrue(DB::table('oauth_client_grants')->where('subject', $person->id)->exists());
         $this->assertDatabaseHas('application_admissions', ['subject' => $person->id, 'source' => 'code', 'invited_by' => null]);
+        $this->assertDatabaseHas('application_invite_code_redemptions', ['application_invite_code_id' => ApplicationInviteCode::query()->sole()->id, 'user_id' => $person->id]);
+    }
+
+    public function test_a_member_redeeming_a_code_with_a_payload_is_recorded_and_spends_a_use_but_not_one_without(): void
+    {
+        $member = User::factory()->create(['user_role' => 'user']);
+        app(OAuthClientGrantService::class)->grant((string) $member->id, (string) $this->client->id);
+        $this->assertTrue(app(ApplicationAccessLists::class)->allows($member, $this->application->fresh()));
+        $this->code(['code' => 'ADMITONLY1', 'max_uses' => 5]);
+        $this->code(['code' => 'SEASON2028', 'max_uses' => 1, 'payload' => ['season' => 2028]]);
+
+        $this->actingAs($member)->post('/codes', ['code' => 'ADMITONLY1'])
+            ->assertSessionHas('invite_code_result', fn (array $result): bool => $result['already'] === true && $result['redeemed'] === false);
+        $this->assertSame(0, ApplicationInviteCode::query()->where('hint', 'ADMI')->sole()->uses);
+
+        $this->actingAs($member)->post('/codes', ['code' => 'SEASON2028'])
+            ->assertSessionHas('invite_code_result', fn (array $result): bool => $result['redeemed'] === true);
+        $this->get('/codes')->assertSee('Code redeemed. Open Synthetic Application');
+        $season = ApplicationInviteCode::query()->where('hint', 'SEAS')->sole();
+        $this->assertSame(1, $season->uses);
+        $this->assertSame(1, DB::table('application_invite_code_redemptions')->where('user_id', $member->id)->count());
+
+        // Used up now, but redeeming it again answers the same and spends nothing.
+        $this->actingAs($member)->post('/codes', ['code' => 'SEASON2028'])->assertSessionHasNoErrors()
+            ->assertSessionHas('invite_code_result', fn (array $result): bool => $result['redeemed'] === false);
+        $other = User::factory()->create(['user_role' => 'user']);
+        $this->actingAs($other)->post('/codes', ['code' => 'SEASON2028'])->assertSessionHasErrors('code');
+    }
+
+    public function test_an_application_reads_who_redeemed_its_own_codes_with_their_payloads(): void
+    {
+        $this->code(['code' => 'READBACK1', 'max_uses' => 5, 'payload' => ['season' => 3]]);
+        $people = User::factory()->count(3)->create(['user_role' => 'user']);
+        foreach ($people as $person) {
+            $this->actingAs($person)->post('/codes', ['code' => 'READBACK1'])->assertSessionHasNoErrors();
+            auth()->logout();
+        }
+        $other = app(ClientRepository::class)->createAuthorizationCodeGrantClient('Other Application', ['https://other.example.test/auth/callback']);
+        $otherApplication = RegisteredApplication::query()->create(['key' => 'other-app', 'name' => 'Other', 'launch_url' => 'https://other.example.test', 'enabled' => true]);
+        $otherApplication->clients()->attach($other->id);
+        app(AccessListAdministration::class)->activate($otherApplication, apply: true);
+
+        $first = $this->withBasicAuth((string) $this->client->id, (string) $this->client->plainSecret)
+            ->getJson('/api/reconciliation/code-redemptions?limit=2')
+            ->assertOk()
+            ->assertJsonPath('contract_version', 1)
+            ->assertJsonPath('application', 'synthetic-app')
+            ->assertJsonCount(2, 'redemptions')
+            ->assertJsonPath('redemptions.0.subject', $people[0]->providerSubject())
+            ->assertJsonPath('redemptions.0.payload', ['season' => 3]);
+        $this->withBasicAuth((string) $this->client->id, (string) $this->client->plainSecret)
+            ->getJson('/api/reconciliation/code-redemptions?limit=2&after='.$first->json('next_after'))
+            ->assertOk()->assertJsonCount(1, 'redemptions')->assertJsonPath('next_after', null);
+        $this->withBasicAuth((string) $this->client->id, (string) $this->client->plainSecret)
+            ->getJson('/api/reconciliation/code-redemptions?subject='.$people[2]->providerSubject())
+            ->assertOk()->assertJsonCount(1, 'redemptions')->assertJsonPath('redemptions.0.subject', $people[2]->providerSubject());
+        $this->withBasicAuth((string) $this->client->id, (string) $this->client->plainSecret)
+            ->getJson('/api/reconciliation/code-redemptions?subject=nobody')
+            ->assertOk()->assertJsonCount(0, 'redemptions');
+
+        $this->withBasicAuth((string) $other->id, (string) $other->plainSecret)
+            ->getJson('/api/reconciliation/code-redemptions')
+            ->assertOk()->assertJsonCount(0, 'redemptions');
     }
 
     public function test_a_used_up_code_admits_nobody_more_even_from_an_invitation_already_sent(): void
@@ -189,6 +257,7 @@ class ApplicationInviteCodeTest extends TestCase
 
         $this->assertSame(0, ApplicationInviteCode::query()->sole()->uses);
         $this->assertDatabaseHas('application_access_entries', ['subject' => $person->id, 'effect' => 'deny']);
+        $this->assertDatabaseHas('auth_audit_log', ['event' => InviteCodes::EVENT_REJECTED, 'user_id' => $person->id, 'succeeded' => false]);
     }
 
     public function test_an_owners_code_stops_working_when_the_owner_may_no_longer_invite(): void
@@ -219,12 +288,16 @@ class ApplicationInviteCodeTest extends TestCase
     {
         $this->code(['code' => 'COPYTHIS1', 'max_uses' => 2, 'payload' => ['k' => 'v']]);
         $this->post('/codes', ['code' => 'COPYTHIS1', 'email' => 'copied@example.test'])->assertSessionHasNoErrors();
+        $redeemer = User::factory()->create(['user_role' => 'user']);
+        $this->actingAs($redeemer)->post('/codes', ['code' => 'COPYTHIS1'])->assertSessionHasNoErrors();
         config(['app.url' => 'https://id.example.test', 'bherila-auth.passkeys.rp_id' => 'example.test']);
 
         $snapshot = app(DirectoryTransfer::class)->snapshot();
 
         $codes = array_map(DirectoryArchive::unpackRow(...), $snapshot['tables']['application_invite_codes']);
         $this->assertSame(['COPY'], array_column($codes, 'hint'));
+        $redemptions = array_map(DirectoryArchive::unpackRow(...), $snapshot['tables']['application_invite_code_redemptions']);
+        $this->assertSame([(string) $redeemer->id], array_map('strval', array_column($redemptions, 'user_id')));
         $invitations = array_map(DirectoryArchive::unpackRow(...), $snapshot['tables']['access_invitations']);
         $this->assertSame([(string) $codes[0]['id']], array_map('strval', array_column($invitations, 'invite_code_id')));
         $this->expectExceptionMessage('The target directory is not fresh');

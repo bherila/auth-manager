@@ -229,8 +229,10 @@ revoking are audited (`invite_code_created`, `invite_code_revoked`).
 People enter a code at `/codes` (a link may prefill it with `?code=`):
 
 - **Signed in**, the code admits them at once: one use is spent, and they get a person entry with
-  source `code` and an admission. Someone the list already allows spends nothing; someone it denies
-  is refused, as is a test login.
+  source `code` and an admission. Someone it denies is refused, as is a test login. Someone the
+  list already allows spends nothing for a code without a payload. A code with a payload is also an
+  entitlement (a season, say), so they redeem it like anyone else: a use is spent and the
+  application learns of it.
 - **Not signed in**, they give an email address and the provider emails an invitation there, using
   the [invitation](application-invitations.md) acceptance pages. Opening that link proves the
   address, so the account it creates is verified. The use is spent when the invitation is
@@ -247,9 +249,22 @@ the provider's daily per-recipient limit.
   works only while the owner can sign in and, when [invite rules](#inviting) are in force, may
   invite. A code spends its own uses, never the owner's allowance.
 - **Payload.** Up to 2 KB of JSON the application chooses (a season, a practice), opaque to the
-  provider and returned with each admission the code made, so the application needs no side table.
+  provider and returned with each admission and redemption the code made, so the application needs
+  no side table.
 
-The directory archive (version 5) carries codes and each invitation's `invite_code_id`.
+**Redemptions.** Each person who redeems a code is recorded once
+(`application_invite_code_redemptions`), signed in or on accepting the invitation it sent them;
+`uses` counts them. Redeeming a code again spends nothing and answers the same, even once it is used
+up. An application reads who redeemed its own codes, with each code's payload, at
+`GET /api/reconciliation/code-redemptions` (same client and operation as admissions, `subject`,
+`after` and `limit` alike), or with auth-laravel's `ApplicationAdmissionsClient::redemptions()`.
+
+An application can also create, list and revoke its own codes, and redeem one for the person
+signed in to it, through its client: see
+[Codes and allowances](application-invitations.md#codes-and-allowances).
+
+The directory archive (version 5) carries codes, redemptions and each invitation's
+`invite_code_id`.
 
 ## What stays in applications
 

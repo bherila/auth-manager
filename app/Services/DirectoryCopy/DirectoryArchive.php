@@ -14,8 +14,8 @@ final class DirectoryArchive
      * `identity_tombstones.provider_subject`. 4: default access, `access_groups.auto_join` and
      * `access_group_opt_outs`. 5: application access lists, `application_access_entries`,
      * `application_admissions`, `application_invite_allowances`, `application_invite_codes`,
-     * `registered_applications.access_list_enabled_at` and `default_invite_allowance`, and
-     * `access_invitations.invite_code_id`.
+     * `application_invite_code_redemptions`, `registered_applications.access_list_enabled_at` and
+     * `default_invite_allowance`, and `access_invitations.invite_code_id`.
      */
     public const VERSION = 5;
 
@@ -187,6 +187,7 @@ final class DirectoryArchive
         $payload['tables'] = self::insertAfter($payload['tables'], 'application_access_entries', 'application_admissions', []);
         $payload['tables'] = self::insertAfter($payload['tables'], 'application_admissions', 'application_invite_allowances', []);
         $payload['tables'] = self::insertAfter($payload['tables'], 'application_invite_allowances', 'application_invite_codes', []);
+        $payload['tables'] = self::insertAfter($payload['tables'], 'application_invite_codes', 'application_invite_code_redemptions', []);
         if (isset($payload['tables']['access_invitations']) && is_array($payload['tables']['access_invitations'])) {
             $payload['tables']['access_invitations'] = array_map(static fn (mixed $row): mixed => ! is_array($row) || ! array_key_exists('requesting_client_id', $row) || array_key_exists('invite_code_id', $row)
                 ? $row
@@ -197,6 +198,7 @@ final class DirectoryArchive
             $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'application_access_entries', 'application_admissions', 1);
             $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'application_admissions', 'application_invite_allowances', 1);
             $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'application_invite_allowances', 'application_invite_codes', 1);
+            $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'application_invite_codes', 'application_invite_code_redemptions', 1);
         }
 
         return $payload;

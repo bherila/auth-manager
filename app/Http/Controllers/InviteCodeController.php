@@ -40,6 +40,8 @@ class InviteCodeController extends Controller
                 'application' => $result['application']->name,
                 'launch_url' => $result['application']->launch_url,
                 'already' => ! $result['admitted'],
+                // A member who redeemed an entitlement code: the application gives what it carries.
+                'redeemed' => $result['redeemed'] && ! $result['admitted'],
             ]);
         }
 

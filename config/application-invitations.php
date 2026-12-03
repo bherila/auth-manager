@@ -10,6 +10,13 @@ return [
     // Comma-separated registry keys of the applications that may request admission invitations.
     // Empty or unset: none may. Listing one changes no other.
     'applications' => array_values(array_filter(array_map('trim', explode(',', (string) env('AUTH_MANAGER_APPLICATION_INVITATIONS', ''))))),
+    // Comma-separated registry keys of the applications that may also manage their own invite codes
+    // and invite allowances through /api/application-invite-codes and
+    // /api/application-invite-allowances (docs/application-invitations.md, "Codes and allowances").
+    // Each must also be listed in `applications`. Empty or unset: none may.
+    'administration' => array_values(array_filter(array_map('trim', explode(',', (string) env('AUTH_MANAGER_APPLICATION_ADMINISTRATION', ''))))),
+    // Codes an application redeems for its people, per person per minute.
+    'redeem_per_actor_per_minute' => 10,
     // Comma-separated application|key-id|/absolute/public/key/path entries: the RS256 public keys an
     // application's actor assertions are verified with. An application may list more than one key id
     // while it rotates. Validated at use time by BWH\AuthManager\Support\ApplicationInvitationKeys: a malformed

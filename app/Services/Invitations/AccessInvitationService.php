@@ -469,7 +469,7 @@ final class AccessInvitationService
                 $created = false;
             }
 
-            $code = $locked->invite_code_id === null ? null : $this->spendCode($locked);
+            $code = $locked->invite_code_id === null ? null : $this->spendCode($locked, $person);
             $locked->forceFill(['accepted_at' => now(), 'accepted_user_id' => $person->getKey(), 'pending_key' => null])->save();
             $granted = [];
             [$source, $sourceId] = $code === null
@@ -507,13 +507,20 @@ final class AccessInvitationService
      *
      * @throws InvitationUnavailable
      */
-    private function spendCode(AccessInvitation $invitation): ApplicationInviteCode
+    private function spendCode(AccessInvitation $invitation, User $person): ApplicationInviteCode
     {
         $code = ApplicationInviteCode::query()->lockForUpdate()->find($invitation->invite_code_id);
-        if (! $code instanceof ApplicationInviteCode || $code->unavailable() !== null) {
+        if (! $code instanceof ApplicationInviteCode) {
             throw new InvitationUnavailable('code_unavailable');
         }
-        $code->forceFill(['uses' => $code->uses + 1])->save();
+        // Someone who already redeemed this code spends nothing more; anyone else needs a use left.
+        if ($code->redeemedBy($person)) {
+            return $code;
+        }
+        if ($code->unavailable() !== null) {
+            throw new InvitationUnavailable('code_unavailable');
+        }
+        $code->recordRedemption($person);
 
         return $code;
     }

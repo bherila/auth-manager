@@ -135,6 +135,42 @@ how many invitations they have left ([application-access-lists.md](application-a
 `invite_allowance_spent` or `invite_allowance_expired`. Without such entries the answer is
 `in_force: false` and the application keeps its own rule.
 
+### Codes and allowances
+
+The same client, token and actor assertion also reach an application's own invite codes and invite
+allowances ([application-access-lists.md](application-access-lists.md#invite-codes)). Every call is
+a `POST` with a JSON body, which the assertion covers; unknown members are refused. Answers carry
+`Cache-Control: no-store`.
+
+| Path | Body | Answer |
+|---|---|---|
+| `/api/application-invite-codes` | `max_uses`; optional `code`, `label`, `expires_at`, `payload` | `201`, `code` and `plaintext`, the code's text, shown only now |
+| `/api/application-invite-codes/list` | `{}` | `codes`: the application's codes, newest first, never their text |
+| `/api/application-invite-codes/{id}/revoke` | `{}` | `code`; `404` `code_not_found` for any other application's |
+| `/api/application-invite-codes/redeem` | `code` | `redemption`: `code_id`, `admitted`, `redeemed`, `payload` |
+| `/api/application-invite-allowances/list` | `{}` | `in_force`, `default_allowance`, `allowances` |
+| `/api/application-invite-allowances/set` | `subject`, `remaining`; optional `expires_at`, `add` | `allowance` |
+| `/api/application-invite-allowances/remove` | `subject` | `removed` |
+
+- **Redeeming** is for the actor themselves: the application has signed them in, so it needs no
+  more than invitations do. Only the application's own codes count, and every other code, unknown,
+  used up, revoked or another application's, gets `422` `invalid_code`. A code with a payload is
+  spent once per person and answers with its payload every time; `redeemed: false` means it gave
+  them nothing new. It is limited per actor (`redeem_per_actor_per_minute`, ten), answered with
+  `429` `rate_limited`.
+- **Everything else** also needs the registry key in `AUTH_MANAGER_APPLICATION_ADMINISTRATION`,
+  otherwise `403` `administration_not_enabled`: the application decides which of its people may
+  manage codes and allowances before calling, as it decides who may invite. A code it creates has
+  no owner, so it credits nobody as inviter. Codes need an active access list (`409`
+  `access_list_inactive`).
+- **Allowances** name people by provider subject (`404` `subject_not_found` otherwise). `add` adds to
+  what is left now: nothing of a lapsed allowance, the application's default for someone who never
+  had one. `expires_at`, or its absence, applies to the whole balance. Invitations then spend it as
+  described in [Who may invite](#who-may-invite).
+
+Every change is audited like the same change on the provider's pages, with `via: application` and
+the client's id.
+
 ## Getting a token
 
 Request a client credentials token from the provider's token endpoint with the application's own
@@ -267,6 +303,8 @@ side is deployed with its feature off.
 5. Add the application's registry key to `AUTH_MANAGER_APPLICATION_INVITATIONS`, rebuild the
    configuration cache, and run the command again: every column should say yes.
 6. Check end to end from the application with a test address before telling its managers.
+7. Only for an application that manages its own codes and allowances: add its registry key to
+   `AUTH_MANAGER_APPLICATION_ADMINISTRATION` too.
 
 The host's scheduler prunes expired assertion ids and acceptance codes hourly.
 

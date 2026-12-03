@@ -1,6 +1,7 @@
 <?php
 
 use BWH\AuthManager\Http\Controllers\ApplicationAdmissionsController;
+use BWH\AuthManager\Http\Controllers\ApplicationCodeRedemptionsController;
 use BWH\AuthManager\Http\Controllers\IdentityReconciliationController;
 use BWH\AuthManager\Http\Controllers\IdentityStatusController;
 use BWH\AuthManager\Http\Middleware\AuthenticateReconciliationClient;
@@ -27,4 +28,7 @@ Route::prefix('/api/reconciliation')
         Route::get('/admissions', ApplicationAdmissionsController::class)
             ->middleware(AuthenticateReconciliationClient::class.':admissions')
             ->name('reconciliation.admissions');
+        Route::get('/code-redemptions', ApplicationCodeRedemptionsController::class)
+            ->middleware(AuthenticateReconciliationClient::class.':admissions')
+            ->name('reconciliation.code-redemptions');
     });

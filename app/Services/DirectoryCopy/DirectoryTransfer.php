@@ -32,6 +32,7 @@ final class DirectoryTransfer
         'application_admissions' => ['id', 'registered_application_id', 'subject', 'source', 'source_id', 'invited_by', 'admitted_at', 'created_at', 'updated_at'],
         'application_invite_allowances' => ['id', 'registered_application_id', 'subject', 'remaining', 'expires_at', 'issued_by', 'created_at', 'updated_at'],
         'application_invite_codes' => ['id', 'registered_application_id', 'code_hash', 'hint', 'label', 'owner', 'max_uses', 'uses', 'expires_at', 'revoked_at', 'revoked_by', 'created_by', 'payload', 'created_at', 'updated_at'],
+        'application_invite_code_redemptions' => ['id', 'application_invite_code_id', 'user_id', 'redeemed_at'],
         'access_invitations' => ['id', 'application', 'email', 'email_normalized', 'token_hash', 'pending_key', 'inviter_id', 'inviter_credential_version', 'access', 'expires_at', 'last_sent_at', 'link_handed_over', 'send_count', 'revoked_at', 'revoked_by', 'accepted_at', 'accepted_user_id', 'roles_status', 'roles_outcome', 'roles_request_id', 'roles_operation_id', 'roles_checked_at', 'requesting_client_id', 'invite_code_id', 'created_at', 'updated_at'],
         'identity_tombstones' => ['id', 'public_id', 'subject', 'provider_subject', 'tombstoned_at', 'purge_after', 'provider_purged_at', 'purge_reason', 'unacknowledged_clients', 'created_at', 'updated_at'],
         'identity_tombstone_clients' => ['id', 'identity_tombstone_id', 'oauth_client_id', 'oauth_client_name', 'acknowledged_at', 'created_at', 'updated_at'],
@@ -250,6 +251,9 @@ final class DirectoryTransfer
                     || ! ctype_digit((string) $row['max_uses']) || ! ctype_digit((string) $row['uses']) || strlen((string) $row['hint']) > 8)) {
                     throw new InvalidArgumentException('Directory archive has an invalid invite code.');
                 }
+                if ($name === 'application_invite_code_redemptions' && ($row['application_invite_code_id'] === null || $row['user_id'] === null || $row['redeemed_at'] === null)) {
+                    throw new InvalidArgumentException('Directory archive has an invalid invite code redemption.');
+                }
                 if ($name === 'application_invite_allowances' && ! ctype_digit((string) $row['remaining'])) {
                     throw new InvalidArgumentException('Directory archive has an invalid invite allowance.');
                 }
@@ -416,6 +420,7 @@ final class DirectoryTransfer
             'application_admissions' => ['registered_application_id' => 'registered_applications', 'subject' => 'users', 'invited_by' => 'users'],
             'application_invite_allowances' => ['registered_application_id' => 'registered_applications', 'subject' => 'users', 'issued_by' => 'users'],
             'application_invite_codes' => ['registered_application_id' => 'registered_applications', 'owner' => 'users', 'revoked_by' => 'users', 'created_by' => 'users'],
+            'application_invite_code_redemptions' => ['application_invite_code_id' => 'application_invite_codes', 'user_id' => 'users'],
             'access_invitations' => ['inviter_id' => 'users', 'revoked_by' => 'users', 'accepted_user_id' => 'users', 'requesting_client_id' => 'oauth_clients', 'invite_code_id' => 'application_invite_codes'],
             'identity_tombstone_clients' => ['identity_tombstone_id' => 'identity_tombstones'],
         ];

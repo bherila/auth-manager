@@ -9,6 +9,7 @@ use BWH\AuthManager\Models\ApplicationInviteCode;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
+use BWH\AuthManager\Services\Invitations\RequestingClient;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use Carbon\CarbonInterface;
@@ -55,7 +56,7 @@ class InviteCodes
      * @param  array<string, mixed>|null  $payload
      * @return array{code: ApplicationInviteCode, plaintext: string}
      */
-    public function create(Request $request, User $actor, RegisteredApplication $application, #[SensitiveParameter] ?string $chosen, ?string $label, int $maxUses, ?CarbonInterface $expiresAt, ?int $owner, ?array $payload): array
+    public function create(Request $request, User $actor, RegisteredApplication $application, #[SensitiveParameter] ?string $chosen, ?string $label, int $maxUses, ?CarbonInterface $expiresAt, ?int $owner, ?array $payload, ?RequestingClient $via = null): array
     {
         $plaintext = $chosen ?? ApplicationInviteCode::generate();
         $normalized = ApplicationInviteCode::normalize($plaintext);
@@ -67,9 +68,9 @@ class InviteCodes
         }
 
         try {
-            $code = DB::transaction(function () use ($request, $actor, $application, $normalized, $label, $maxUses, $expiresAt, $owner, $payload): ApplicationInviteCode {
+            $code = DB::transaction(function () use ($request, $actor, $application, $normalized, $label, $maxUses, $expiresAt, $owner, $payload, $via): ApplicationInviteCode {
                 $users = $this->administrators->lockDirectory();
-                $this->administrators->actor($users, $actor, $request);
+                $this->administrators->actorOrApplicationPerson($users, $actor, $request, $via);
                 if (! $application->fresh()?->hasActiveAccessList()) {
                     throw ValidationException::withMessages(['application' => 'Invite codes need the application\'s access list to be active.']);
                 }
@@ -88,7 +89,7 @@ class InviteCodes
                     'created_by' => $actor->getKey(),
                     'payload' => $payload,
                 ]);
-                $this->record($request, $actor, self::EVENT_CREATED, $application, $code, ['max_uses' => $maxUses, 'owner' => $owner === null ? null : (string) $owner]);
+                $this->record($request, $actor, self::EVENT_CREATED, $application, $code, ['max_uses' => $maxUses, 'owner' => $owner === null ? null : (string) $owner, ...$this->viaMetadata($via)]);
 
                 return $code;
             }, 3);
@@ -99,16 +100,16 @@ class InviteCodes
         return ['code' => $code, 'plaintext' => $plaintext];
     }
 
-    public function revoke(Request $request, User $actor, RegisteredApplication $application, ApplicationInviteCode $code): ApplicationInviteCode
+    public function revoke(Request $request, User $actor, RegisteredApplication $application, ApplicationInviteCode $code, ?RequestingClient $via = null): ApplicationInviteCode
     {
-        return DB::transaction(function () use ($request, $actor, $application, $code): ApplicationInviteCode {
+        return DB::transaction(function () use ($request, $actor, $application, $code, $via): ApplicationInviteCode {
             $users = $this->administrators->lockDirectory();
-            $this->administrators->actor($users, $actor, $request);
+            $this->administrators->actorOrApplicationPerson($users, $actor, $request, $via);
             $locked = ApplicationInviteCode::query()->lockForUpdate()->findOrFail($code->getKey());
             abort_unless($locked->registered_application_id === (int) $application->getKey(), 404);
             if ($locked->revoked_at === null) {
                 $locked->forceFill(['revoked_at' => now(), 'revoked_by' => $actor->getKey()])->save();
-                $this->record($request, $actor, self::EVENT_REVOKED, $application, $locked, ['uses' => $locked->uses]);
+                $this->record($request, $actor, self::EVENT_REVOKED, $application, $locked, ['uses' => $locked->uses, ...$this->viaMetadata($via)]);
             }
 
             return $locked;
@@ -117,11 +118,13 @@ class InviteCodes
 
     /**
      * The usable code with this text, with its application, or why there is none: one answer for a
-     * code that does not exist and one that cannot be used, so redeeming reveals no more.
+     * code that does not exist and one that cannot be used, so redeeming reveals no more. A code
+     * `$redeemer` has already redeemed is found even when it can no longer be used, so redeeming it
+     * again answers the same. `$only` limits it to one application's codes.
      *
      * @return array{0: ?ApplicationInviteCode, 1: ?RegisteredApplication}
      */
-    public function find(#[SensitiveParameter] string $plaintext, bool $lock = false): array
+    public function find(#[SensitiveParameter] string $plaintext, bool $lock = false, ?User $redeemer = null, ?RegisteredApplication $only = null): array
     {
         $normalized = ApplicationInviteCode::normalize($plaintext);
         if (preg_match(ApplicationInviteCode::PATTERN, $normalized) !== 1) {
@@ -130,8 +133,14 @@ class InviteCodes
         $code = ApplicationInviteCode::query()->where('code_hash', ApplicationInviteCode::hashCode($normalized))
             ->when($lock, fn ($query) => $query->lockForUpdate())->first();
         $application = $code === null ? null : RegisteredApplication::query()->whereKey($code->registered_application_id)->where('enabled', true)->first();
-        if (! $code instanceof ApplicationInviteCode || ! $application instanceof RegisteredApplication
-            || ! $application->hasActiveAccessList() || $code->unavailable() !== null || ! $this->ownerMayInvite($code, $application)) {
+        if (! $code instanceof ApplicationInviteCode || ! $application instanceof RegisteredApplication || ! $application->hasActiveAccessList()
+            || ($only !== null && (int) $only->getKey() !== (int) $application->getKey())) {
+            return [null, null];
+        }
+        if ($redeemer !== null && $code->redeemedBy($redeemer)) {
+            return [$code, $application];
+        }
+        if ($code->unavailable() !== null || ! $this->ownerMayInvite($code, $application)) {
             return [null, null];
         }
 
@@ -139,35 +148,48 @@ class InviteCodes
     }
 
     /**
-     * Someone signed in redeems a code: the use is spent and they are allowed now. A person the
-     * list already allows spends nothing; one an administrator denied stays denied.
+     * Someone signed in redeems a code: the use is spent and they are allowed now. A code with a
+     * payload is also an entitlement, so a member redeeming it is recorded and spends a use too; a
+     * code without one spends nothing for someone the list already allows. Redeeming a code again
+     * spends nothing and answers the same. One an administrator denied stays denied.
      *
-     * @return array{application: RegisteredApplication, admitted: bool}
+     * `$only` and `$via` are set when an application redeems on the person's behalf: only its own
+     * codes count, and the audit names its client.
+     *
+     * @return array{application: RegisteredApplication, code: ApplicationInviteCode, admitted: bool, redeemed: bool}
      *
      * @throws ValidationException
      */
-    public function redeem(Request $request, User $person, #[SensitiveParameter] string $plaintext): array
+    public function redeem(Request $request, User $person, #[SensitiveParameter] string $plaintext, ?RegisteredApplication $only = null, ?RequestingClient $via = null): array
     {
-        return DB::transaction(function () use ($request, $person, $plaintext): array {
-            [$code, $application] = $this->find($plaintext, lock: true);
+        // A refusal is decided inside the transaction and recorded after it, so it is not rolled back.
+        $result = DB::transaction(function () use ($request, $person, $plaintext, $only, $via): ?array {
+            [$code, $application] = $this->find($plaintext, lock: true, redeemer: $person, only: $only);
             if ($code === null || $application === null) {
-                $this->reject($request, $person);
+                return null;
             }
-            if ($this->lists->allows($person, $application)) {
-                return ['application' => $application, 'admitted' => false];
+            $allowed = $this->lists->allows($person, $application);
+            if ($code->redeemedBy($person) || ($allowed && ! $code->entitles())) {
+                return ['application' => $application, 'code' => $code, 'admitted' => false, 'redeemed' => false];
             }
-            $denied = $this->lists->matching($person, $application)->contains('effect', ApplicationAccessEntry::EFFECT_DENY);
-            if ($denied || $person->isTestLogin()) {
-                $this->reject($request, $person);
+            if (! $allowed) {
+                $denied = $this->lists->matching($person, $application)->contains('effect', ApplicationAccessEntry::EFFECT_DENY);
+                if ($denied || $person->isTestLogin()) {
+                    return null;
+                }
             }
-            $code->forceFill(['uses' => $code->uses + 1])->save();
-            foreach ($this->lists->clientIds($application) as $clientId) {
-                $this->grants->grant((string) $person->getKey(), $clientId, ApplicationAccessEntry::SOURCE_CODE, $code->owner, (string) $code->getKey());
+            $code->recordRedemption($person);
+            if (! $allowed) {
+                foreach ($this->lists->clientIds($application) as $clientId) {
+                    $this->grants->grant((string) $person->getKey(), $clientId, ApplicationAccessEntry::SOURCE_CODE, $code->owner, (string) $code->getKey());
+                }
             }
-            $this->record($request, $person, self::EVENT_REDEEMED, $application, $code, ['signed_in' => true], $person);
+            $this->record($request, $person, self::EVENT_REDEEMED, $application, $code, ['signed_in' => true, 'admitted' => ! $allowed, ...$this->viaMetadata($via)], $person);
 
-            return ['application' => $application, 'admitted' => true];
+            return ['application' => $application, 'code' => $code, 'admitted' => ! $allowed, 'redeemed' => true];
         }, 3);
+
+        return $result ?? $this->reject($request, $person, $via);
     }
 
     /**
@@ -200,8 +222,14 @@ class InviteCodes
         return $owner instanceof User && $owner->canLogin() && $this->invites->permits($owner, $application);
     }
 
+    /** @return array<string, string> */
+    private function viaMetadata(?RequestingClient $via): array
+    {
+        return $via === null ? [] : ['via' => 'application', 'oauth_client_id' => $via->clientId];
+    }
+
     /** @throws ValidationException */
-    private function reject(Request $request, ?User $person): never
+    private function reject(Request $request, ?User $person, ?RequestingClient $via = null): never
     {
         AuthAuditLog::create([
             'user_id' => $person?->getKey(),
@@ -210,7 +238,7 @@ class InviteCodes
             'succeeded' => false,
             'ip_address' => ClientIp::resolve($request),
             'user_agent' => $request->userAgent(),
-            'metadata' => [],
+            'metadata' => $this->viaMetadata($via),
         ]);
 
         throw ValidationException::withMessages(['code' => 'That code is not valid. Check it and try again.']);

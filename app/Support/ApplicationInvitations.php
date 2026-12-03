@@ -32,6 +32,14 @@ final class ApplicationInvitations
         return in_array($application, $this->listed(), true);
     }
 
+    /** Whether this registry key may also manage its own invite codes and allowances. */
+    public function administers(string $application): bool
+    {
+        $listed = config('application-invitations.administration', []);
+
+        return $this->listedFor($application) && is_array($listed) && in_array($application, $listed, true);
+    }
+
     /** The enabled, listed registration this client may request admission invitations for, or null. */
     public function applicationFor(PassportClient $client): ?RegisteredApplication
     {

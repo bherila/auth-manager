@@ -8,7 +8,8 @@ use Illuminate\Database\Eloquent\Model;
  * A code that lets people join one application: up to `max_uses` people, until `expires_at`,
  * unless revoked. Only the hash of its normalized form is stored; `hint` is its first characters,
  * for telling codes apart. `owner`, when set, is who the people it admits were invited by.
- * `payload` is the application's own data, opaque to the provider and returned with admissions.
+ * `payload` is the application's own data, opaque to the provider and returned with admissions
+ * and redemptions. `uses` counts the people who redeemed it ({@see ApplicationInviteCodeRedemption}).
  *
  * @property int $id
  * @property int $registered_application_id
@@ -77,6 +78,43 @@ class ApplicationInviteCode extends Model
         }
 
         return implode('-', str_split($code, 4));
+    }
+
+    /**
+     * Record that this person redeemed the code, once: the first time spends a use and returns
+     * true; again returns false and spends nothing. Call it on a row locked for update.
+     */
+    public function recordRedemption(User $person): bool
+    {
+        $redemption = ApplicationInviteCodeRedemption::query()->firstOrCreate(
+            ['application_invite_code_id' => $this->getKey(), 'user_id' => $person->getKey()],
+            ['redeemed_at' => now()],
+        );
+        if (! $redemption->wasRecentlyCreated) {
+            return false;
+        }
+        $this->forceFill(['uses' => $this->uses + 1])->save();
+
+        return true;
+    }
+
+    /** Whether this person has redeemed the code before. */
+    public function redeemedBy(User $person): bool
+    {
+        return ApplicationInviteCodeRedemption::query()
+            ->where('application_invite_code_id', $this->getKey())
+            ->where('user_id', $person->getKey())
+            ->exists();
+    }
+
+    /**
+     * Whether redeeming the code gives something beyond admission: a code with a payload carries
+     * the application's own entitlement, so a member who redeems it is recorded and spends a use.
+     * A code without one only admits, and a member redeeming it spends nothing.
+     */
+    public function entitles(): bool
+    {
+        return $this->payload !== null;
     }
 
     /** Why the code cannot be used now, or null when it can. */

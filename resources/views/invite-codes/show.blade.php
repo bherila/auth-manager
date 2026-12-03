@@ -5,7 +5,7 @@
     <h1 class="text-2xl font-semibold">Use an invite code</h1>
     @if($result = session('invite_code_result'))
         <div role="status" class="space-y-2 rounded border p-3" data-test="invite-code-result">
-            <p>{{ $result['already'] ? 'You can already sign in to '.$result['application'].'.' : 'You can now sign in to '.$result['application'].'.' }}</p>
+            <p>{{ ($result['redeemed'] ?? false) ? 'Code redeemed. Open '.$result['application'].' to see what it gives you.' : ($result['already'] ? 'You can already sign in to '.$result['application'].'.' : 'You can now sign in to '.$result['application'].'.') }}</p>
             @if($result['launch_url'])<a class="underline" href="{{ $result['launch_url'] }}">Open {{ $result['application'] }}</a>@endif
         </div>
     @elseif($sent = session('invite_code_sent'))

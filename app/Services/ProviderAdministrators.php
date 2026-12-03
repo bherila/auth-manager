@@ -6,6 +6,7 @@ use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
+use BWH\AuthManager\Services\Invitations\RequestingClient;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -54,6 +55,24 @@ final class ProviderAdministrators
             abort_unless(($fresh($confirmed) && ($confirmed['credential_version'] ?? null) === (int) $locked->credential_version)
                 || $fresh($signedIn), 403, 'Confirm your password or sign in again before changing provider-administrator authority.');
         }
+
+        return $locked;
+    }
+
+    /**
+     * The actor of an access-list change: a provider administrator on the provider's own pages, or,
+     * through an application's client ({@see RequestingClient}), any person who may still sign in,
+     * since the application decided before calling.
+     *
+     * @param  Collection<int, User>  $users
+     */
+    public function actorOrApplicationPerson(Collection $users, User $actor, Request $request, ?RequestingClient $via): User
+    {
+        if ($via === null) {
+            return $this->actor($users, $actor, $request);
+        }
+        $locked = $users->first(static fn (User $user): bool => $user->getKey() === $actor->getKey());
+        abort_unless($locked instanceof User && $locked->canLogin(), 403);
 
         return $locked;
     }
