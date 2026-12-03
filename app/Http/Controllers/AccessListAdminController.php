@@ -20,6 +20,20 @@ class AccessListAdminController extends Controller
         private readonly AccessListAdministration $administration,
     ) {}
 
+    /** Every registered application, and whether its list decides access. */
+    public function applications(): JsonResponse
+    {
+        return response()->json([
+            'applications' => RegisteredApplication::query()->orderBy('name')->orderBy('key')->get()
+                ->map(fn (RegisteredApplication $application): array => [
+                    'key' => $application->key,
+                    'name' => $application->name,
+                    'access_list_active' => $application->hasActiveAccessList(),
+                    'entry_count' => $this->lists->entries($application)->count(),
+                ])->values(),
+        ]);
+    }
+
     public function index(RegisteredApplication $application): JsonResponse
     {
         return response()->json($this->payload($application));
@@ -92,7 +106,9 @@ class AccessListAdminController extends Controller
     private function entry(ApplicationAccessEntry $entry): array
     {
         $label = match ($entry->principal) {
+            ApplicationAccessEntry::PRINCIPAL_EVERYONE => 'Everyone',
             ApplicationAccessEntry::PRINCIPAL_ALL_USERS => 'All users',
+            ApplicationAccessEntry::PRINCIPAL_ADMINISTRATORS => 'Administrators',
             ApplicationAccessEntry::PRINCIPAL_GROUP => AccessGroup::query()->whereKey($entry->access_group_id)->value('name'),
             default => User::withTrashed()->whereKey($entry->subject)->value('name'),
         };

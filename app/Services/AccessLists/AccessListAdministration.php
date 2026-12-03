@@ -97,12 +97,22 @@ class AccessListAdministration
      * Without $apply nothing is written: the result is what would be created and every
      * grant that would change.
      *
-     * @return array{entries: list<array<string, mixed>>, group_links: int, granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>, direct_changed: int, applied: bool}
+     * An application whose sign-up the operator enabled keeps it only if its list allows
+     * Everyone, which also allows every existing account. $everyone makes that choice: true
+     * adds the entry, false closes sign-up. Applying without a choice is refused, so sign-up
+     * never closes, nor access widens, by accident.
+     *
+     * @return array{entries: list<array<string, mixed>>, group_links: int, granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>, direct_changed: int, sign_up_enabled: bool, applied: bool}
      */
-    public function activate(RegisteredApplication $application, bool $apply, ?Request $request = null, ?User $actor = null): array
+    public function activate(RegisteredApplication $application, bool $apply, ?Request $request = null, ?User $actor = null, ?bool $everyone = null): array
     {
+        $signUp = in_array($application->key, (array) config('auth-manager.application_registration.applications', []), true);
+        if ($apply && $signUp && $everyone === null) {
+            throw ValidationException::withMessages(['application' => "Sign-up through {$application->key} is enabled. Its list keeps it open only by allowing Everyone, which also allows every existing account: choose --everyone or --close-sign-up."]);
+        }
+
         try {
-            return DB::transaction(function () use ($application, $apply, $request, $actor): array {
+            return DB::transaction(function () use ($application, $apply, $request, $actor, $signUp, $everyone): array {
                 $users = $this->administrators->lockDirectory();
                 if ($actor !== null && $request !== null) {
                     $this->administrators->actor($users, $actor, $request);
@@ -147,6 +157,11 @@ class AccessListAdministration
                 }
                 // Linked through the group's entry from now on; left in place, a later group
                 // change would reconcile these clients the old way.
+                if ($signUp && $everyone === true) {
+                    $put = $this->lists->put($locked, ApplicationAccessEntry::PRINCIPAL_EVERYONE, ApplicationAccessEntry::EFFECT_ALLOW,
+                        ApplicationAccessEntry::SOURCE_MIGRATION, createdBy: $actor?->getKey() === null ? null : (int) $actor->getKey());
+                    $entries[] = $this->describe($put['entry']);
+                }
                 $groupLinks = DB::table('access_group_clients')->whereIn('oauth_client_id', $clientIds)->delete();
 
                 $diff = $this->lists->reconcileApplication($locked, $apply);
@@ -156,6 +171,7 @@ class AccessListAdministration
                     'granted' => $diff['granted'],
                     'revoked' => $diff['revoked'],
                     'direct_changed' => $diff['direct_changed'],
+                    'sign_up_enabled' => $signUp,
                     'applied' => $apply,
                 ];
                 if (! $apply) {
@@ -193,9 +209,9 @@ class AccessListAdministration
             $locked = RegisteredApplication::query()->whereKey($application->getKey())->lockForUpdate()->firstOrFail();
             $this->assertActive($locked);
             $entries = $this->lists->entries($locked);
-            if ($entries->contains(static fn (ApplicationAccessEntry $entry): bool => $entry->principal === ApplicationAccessEntry::PRINCIPAL_ALL_USERS
+            if ($entries->contains(static fn (ApplicationAccessEntry $entry): bool => in_array($entry->principal, ApplicationAccessEntry::BUILT_IN_PRINCIPALS, true)
                 || $entry->effect === ApplicationAccessEntry::EFFECT_DENY)) {
-                throw ValidationException::withMessages(['application' => 'Remove the All users entry and every deny first: grants and group links cannot express them.']);
+                throw ValidationException::withMessages(['application' => 'Remove the All users and Administrators entries and every deny first: grants and group links cannot express them.']);
             }
             $clientIds = $this->lists->clientIds($locked);
             $links = 0;
@@ -241,7 +257,7 @@ class AccessListAdministration
     /** @return array{granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>} */
     private function recompute(RegisteredApplication $application, ApplicationAccessEntry $entry): array
     {
-        if ($entry->principal === ApplicationAccessEntry::PRINCIPAL_ALL_USERS) {
+        if (in_array($entry->principal, ApplicationAccessEntry::BUILT_IN_PRINCIPALS, true)) {
             $diff = $this->lists->reconcileApplication($application);
 
             return ['granted' => $diff['granted'], 'revoked' => $diff['revoked']];

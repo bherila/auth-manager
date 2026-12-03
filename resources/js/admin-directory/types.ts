@@ -46,6 +46,52 @@ export interface GroupsResponse {
   groups: AccessGroup[];
 }
 
+export interface AccessListSummary {
+  key: string;
+  name: string;
+  /** The application's list decides who may sign in; otherwise grants and groups do. */
+  access_list_active: boolean;
+  entry_count: number;
+}
+
+export interface AccessEntry {
+  id: number;
+  verb: 'access';
+  principal: 'everyone' | 'all_users' | 'administrators' | 'group' | 'person';
+  access_group_id: number | null;
+  subject: string | null;
+  effect: 'allow' | 'deny';
+  source: string;
+  label: string | null;
+  created_by: string | null;
+  created_at: string | null;
+}
+
+export interface GrantChange {
+  subject: string;
+  oauth_client_id: string;
+}
+
+export interface AccessListResponse {
+  application: {
+    key: string;
+    name: string;
+    access_list_active: boolean;
+    access_list_enabled_at: string | null;
+    client_ids: string[];
+  };
+  entries: AccessEntry[];
+  changed?: { granted: GrantChange[]; revoked: GrantChange[] };
+}
+
+export interface EffectiveAccess {
+  subject: string;
+  allowed: boolean;
+  deciding: AccessEntry[];
+  matching: AccessEntry[];
+  test_login: boolean;
+}
+
 /** Every directory request reports its outcome through these two callbacks. */
 export interface Outcome {
   onChanged: (message: string) => Promise<void>;

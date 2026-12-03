@@ -27,13 +27,32 @@ class ApplicationAccessEntry extends Model
 {
     public const VERB_ACCESS = 'access';
 
+    /**
+     * Built in: every account, and people who have none yet. Allowing it opens sign-up through
+     * the application (docs/application-access-lists.md).
+     */
+    public const PRINCIPAL_EVERYONE = 'everyone';
+
+    /** Built in: every account except test logins. */
     public const PRINCIPAL_ALL_USERS = 'all_users';
+
+    /** Built in: every account holding the provider `admin` role, as it holds it now. */
+    public const PRINCIPAL_ADMINISTRATORS = 'administrators';
 
     public const PRINCIPAL_GROUP = 'group';
 
     public const PRINCIPAL_PERSON = 'person';
 
-    public const PRINCIPALS = [self::PRINCIPAL_ALL_USERS, self::PRINCIPAL_GROUP, self::PRINCIPAL_PERSON];
+    public const PRINCIPALS = [self::PRINCIPAL_EVERYONE, self::PRINCIPAL_ALL_USERS, self::PRINCIPAL_ADMINISTRATORS, self::PRINCIPAL_GROUP, self::PRINCIPAL_PERSON];
+
+    /** Principals the provider defines, whose membership no administrator edits. */
+    public const BUILT_IN_PRINCIPALS = [self::PRINCIPAL_EVERYONE, self::PRINCIPAL_ALL_USERS, self::PRINCIPAL_ADMINISTRATORS];
+
+    /**
+     * Principals that can only be allowed: a deny would override every other entry and keep
+     * every account out.
+     */
+    public const ALLOW_ONLY_PRINCIPALS = [self::PRINCIPAL_EVERYONE, self::PRINCIPAL_ALL_USERS];
 
     public const EFFECT_ALLOW = 'allow';
 
@@ -78,7 +97,9 @@ class ApplicationAccessEntry extends Model
     public static function keyFor(string $principal, ?int $groupId = null, ?int $subject = null): string
     {
         return match ($principal) {
+            self::PRINCIPAL_EVERYONE => 'everyone',
             self::PRINCIPAL_ALL_USERS => 'all',
+            self::PRINCIPAL_ADMINISTRATORS => 'administrators',
             self::PRINCIPAL_GROUP => 'group:'.$groupId,
             self::PRINCIPAL_PERSON => 'person:'.$subject,
         };

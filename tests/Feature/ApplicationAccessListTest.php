@@ -300,6 +300,80 @@ class ApplicationAccessListTest extends TestCase
         $this->assertSame(0, ApplicationAccessEntry::query()->count());
     }
 
+    public function test_administrators_follows_the_provider_admin_role_as_it_changes(): void
+    {
+        [$application, $clientId] = $this->activeApplication();
+        $person = User::factory()->create(['user_role' => 'user']);
+        $this->entry($application, ['principal' => 'administrators', 'effect' => 'allow'])
+            ->assertJsonPath('entries.0.label', 'Administrators');
+
+        $this->assertTrue($this->allows($this->admin, $clientId));
+        $this->assertFalse($this->allows($person, $clientId));
+
+        $this->artisan('auth-manager:user-roles', ['user' => (string) $person->id, '--add' => ['admin']])->assertSuccessful()->run();
+        $this->assertTrue($this->allows($person, $clientId), 'Becoming an administrator joins Administrators.');
+
+        $this->artisan('auth-manager:user-roles', ['user' => (string) $person->id, '--remove' => ['admin']])->assertSuccessful()->run();
+        $this->assertFalse($this->allows($person, $clientId), 'Leaving administration leaves Administrators.');
+    }
+
+    public function test_denying_administrators_keeps_them_out_whatever_else_allows_them(): void
+    {
+        [$application, $clientId] = $this->activeApplication();
+        $person = User::factory()->create(['user_role' => 'user']);
+        $this->entry($application, ['principal' => 'all_users', 'effect' => 'allow']);
+        $this->entry($application, ['principal' => 'person', 'subject' => $this->admin->id, 'effect' => 'allow']);
+
+        $this->entry($application, ['principal' => 'administrators', 'effect' => 'deny']);
+
+        $this->assertFalse($this->allows($this->admin, $clientId));
+        $this->assertTrue($this->allows($person, $clientId));
+        $this->asAdmin()->getJson("/api/admin/applications/{$application->key}/access/effective/{$this->admin->id}")
+            ->assertJsonPath('allowed', false)
+            ->assertJsonPath('deciding.0.principal', 'administrators');
+    }
+
+    public function test_everyone_allows_every_account_and_cannot_be_denied(): void
+    {
+        [$application, $clientId] = $this->activeApplication();
+        $person = User::factory()->create(['user_role' => 'user']);
+
+        $this->asAdmin()->putJson("/api/admin/applications/{$application->key}/access/entries", ['principal' => 'everyone', 'effect' => 'deny'])
+            ->assertUnprocessable();
+        $this->entry($application, ['principal' => 'everyone', 'effect' => 'allow'])
+            ->assertJsonPath('entries.0.label', 'Everyone');
+
+        $this->assertTrue($this->allows($person, $clientId));
+        $this->assertTrue(app(\BWH\AuthManager\Services\AccessLists\ApplicationAccessLists::class)->allowsSignUp($application->fresh()));
+    }
+
+    public function test_importing_an_application_with_sign_up_needs_an_explicit_choice(): void
+    {
+        [$application, $clientId] = $this->application();
+        config(['auth-manager.application_registration.applications' => [$application->key]]);
+        $person = User::factory()->create(['user_role' => 'user']);
+
+        $this->artisan('auth-manager:access-lists', ['action' => 'import', 'application' => $application->key, '--apply' => true])->assertFailed()->run();
+        $this->assertFalse($application->fresh()->hasActiveAccessList());
+
+        $this->artisan('auth-manager:access-lists', ['action' => 'import', 'application' => $application->key, '--apply' => true, '--everyone' => true])->assertSuccessful()->run();
+        $this->assertDatabaseHas('application_access_entries', ['principal_key' => 'everyone', 'effect' => 'allow', 'source' => 'migration']);
+        $this->assertTrue($this->allows($person, $clientId), 'Everyone also allows every existing account.');
+    }
+
+    public function test_closing_sign_up_on_import_leaves_existing_access_alone(): void
+    {
+        [$application, $clientId] = $this->application();
+        config(['auth-manager.application_registration.applications' => [$application->key]]);
+        $person = User::factory()->create(['user_role' => 'user']);
+
+        $this->artisan('auth-manager:access-lists', ['action' => 'import', 'application' => $application->key, '--apply' => true, '--close-sign-up' => true])->assertSuccessful()->run();
+
+        $this->assertTrue($application->fresh()->hasActiveAccessList());
+        $this->assertFalse(app(\BWH\AuthManager\Services\AccessLists\ApplicationAccessLists::class)->allowsSignUp($application->fresh()));
+        $this->assertFalse($this->allows($person, $clientId));
+    }
+
     public function test_a_directory_copy_carries_access_lists_and_which_applications_they_govern(): void
     {
         [$application, $clientId] = $this->activeApplication();

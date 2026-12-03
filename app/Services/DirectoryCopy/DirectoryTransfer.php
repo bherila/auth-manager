@@ -430,7 +430,7 @@ final class DirectoryTransfer
             && in_array($row['source'], ApplicationAccessEntry::SOURCES, true)
             && ($principal === ApplicationAccessEntry::PRINCIPAL_GROUP) === ($row['access_group_id'] !== null)
             && ($principal === ApplicationAccessEntry::PRINCIPAL_PERSON) === ($row['subject'] !== null)
-            && ! ($principal === ApplicationAccessEntry::PRINCIPAL_ALL_USERS && $row['effect'] === ApplicationAccessEntry::EFFECT_DENY)
+            && ! (in_array($principal, ApplicationAccessEntry::ALLOW_ONLY_PRINCIPALS, true) && $row['effect'] === ApplicationAccessEntry::EFFECT_DENY)
             && ($row['access_group_id'] === null || ctype_digit($row['access_group_id']))
             && ($row['subject'] === null || ctype_digit($row['subject']))
             && $row['principal_key'] === ApplicationAccessEntry::keyFor($principal,

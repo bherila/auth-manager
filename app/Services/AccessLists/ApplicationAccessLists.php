@@ -76,14 +76,15 @@ class ApplicationAccessLists
         return ApplicationAccessEntry::query()
             ->where('registered_application_id', $application->getKey())
             ->where('verb', $verb)
-            ->orderByRaw("case principal when 'all_users' then 0 when 'group' then 1 else 2 end")
+            ->orderByRaw("case principal when 'everyone' then 0 when 'all_users' then 1 when 'administrators' then 2 when 'group' then 3 else 4 end")
             ->orderBy('id')
             ->get();
     }
 
     /**
      * The entries that match this person, deny before allow. A deleted account matches
-     * nothing. A test login is matched only by an entry for that person.
+     * nothing. A test login is matched only by an entry for that person. Administrators
+     * matches whoever holds the provider `admin` role now.
      *
      * @return Collection<int, ApplicationAccessEntry>
      */
@@ -94,7 +95,11 @@ class ApplicationAccessLists
         }
         $keys = [ApplicationAccessEntry::keyFor(ApplicationAccessEntry::PRINCIPAL_PERSON, subject: (int) $person->getKey())];
         if (! $person->isTestLogin()) {
+            $keys[] = ApplicationAccessEntry::keyFor(ApplicationAccessEntry::PRINCIPAL_EVERYONE);
             $keys[] = ApplicationAccessEntry::keyFor(ApplicationAccessEntry::PRINCIPAL_ALL_USERS);
+            if ($person->hasRole('admin')) {
+                $keys[] = ApplicationAccessEntry::keyFor(ApplicationAccessEntry::PRINCIPAL_ADMINISTRATORS);
+            }
             foreach ($this->groupIds((int) $person->getKey()) as $groupId) {
                 $keys[] = ApplicationAccessEntry::keyFor(ApplicationAccessEntry::PRINCIPAL_GROUP, $groupId);
             }
@@ -158,8 +163,8 @@ class ApplicationAccessLists
         if (! in_array($principal, ApplicationAccessEntry::PRINCIPALS, true) || ! in_array($effect, ApplicationAccessEntry::EFFECTS, true)) {
             throw ValidationException::withMessages(['entry' => 'Unknown principal or effect.']);
         }
-        if ($principal === ApplicationAccessEntry::PRINCIPAL_ALL_USERS && $effect === ApplicationAccessEntry::EFFECT_DENY) {
-            throw ValidationException::withMessages(['effect' => 'All users can be allowed or left unset, never denied: a deny would override every other entry.']);
+        if (in_array($principal, ApplicationAccessEntry::ALLOW_ONLY_PRINCIPALS, true) && $effect === ApplicationAccessEntry::EFFECT_DENY) {
+            throw ValidationException::withMessages(['effect' => 'Everyone and All users can be allowed or left unset, never denied: a deny would override every other entry.']);
         }
         if (($principal === ApplicationAccessEntry::PRINCIPAL_GROUP) !== ($groupId !== null)
             || ($principal === ApplicationAccessEntry::PRINCIPAL_PERSON) !== ($subject !== null)) {
@@ -336,6 +341,25 @@ class ApplicationAccessLists
         return RegisteredApplication::query()->whereKey($ids)->whereNotNull('access_list_enabled_at')->orderBy('id')->get();
     }
 
+    /**
+     * Whether people without an account may create one through the application: its list
+     * allows Everyone. An application without an active list answers null: the operator's
+     * registration setting alone decides.
+     */
+    public function allowsSignUp(RegisteredApplication $application): ?bool
+    {
+        if (! $application->hasActiveAccessList()) {
+            return null;
+        }
+
+        return ApplicationAccessEntry::query()
+            ->where('registered_application_id', $application->getKey())
+            ->where('verb', ApplicationAccessEntry::VERB_ACCESS)
+            ->where('principal_key', ApplicationAccessEntry::keyFor(ApplicationAccessEntry::PRINCIPAL_EVERYONE))
+            ->where('effect', ApplicationAccessEntry::EFFECT_ALLOW)
+            ->exists();
+    }
+
     /** Whether the client may be used by a test login: an active static authorization-code client of this provider. */
     public function eligibleTestClient(PassportClient $client): bool
     {
@@ -361,8 +385,10 @@ class ApplicationAccessLists
             ->where('verb', ApplicationAccessEntry::VERB_ACCESS)
             ->sharedLock()
             ->get();
-        $allUsers = $entries->contains(static fn (ApplicationAccessEntry $entry): bool => $entry->principal === ApplicationAccessEntry::PRINCIPAL_ALL_USERS
+        // Everyone includes every account, so it allows them exactly as All users does.
+        $allUsers = $entries->contains(static fn (ApplicationAccessEntry $entry): bool => in_array($entry->principal, ApplicationAccessEntry::ALLOW_ONLY_PRINCIPALS, true)
             && $entry->effect === ApplicationAccessEntry::EFFECT_ALLOW);
+        $administrators = $entries->firstWhere('principal', ApplicationAccessEntry::PRINCIPAL_ADMINISTRATORS)?->effect;
         $people = static fn (string $effect): array => $entries
             ->filter(static fn (ApplicationAccessEntry $entry): bool => $entry->principal === ApplicationAccessEntry::PRINCIPAL_PERSON && $entry->effect === $effect)
             ->mapWithKeys(static fn (ApplicationAccessEntry $entry): array => [(int) $entry->subject => true])
@@ -387,16 +413,20 @@ class ApplicationAccessLists
 
         $wanted = [];
         $candidates = User::query()
-            ->when(! $allUsers, static fn ($query) => $query->whereKey(array_keys($personAllow + $groupAllow)))
+            ->when(! $allUsers && $administrators !== ApplicationAccessEntry::EFFECT_ALLOW,
+                static fn ($query) => $query->whereKey(array_keys($personAllow + $groupAllow)))
             ->orderBy('id')
-            ->get(['id', 'is_test_login']);
+            ->get(['id', 'is_test_login', 'user_role']);
         foreach ($candidates as $user) {
             $id = (int) $user->getKey();
             $test = $user->isTestLogin();
-            if (isset($personDeny[$id]) || (! $test && isset($groupDeny[$id]))) {
+            $administrator = ! $test && $administrators !== null && $user->hasRole('admin');
+            if (isset($personDeny[$id]) || (! $test && isset($groupDeny[$id]))
+                || ($administrator && $administrators === ApplicationAccessEntry::EFFECT_DENY)) {
                 continue;
             }
-            $allowed = isset($personAllow[$id]) || (! $test && ($allUsers || isset($groupAllow[$id])));
+            $allowed = isset($personAllow[$id]) || (! $test && ($allUsers || isset($groupAllow[$id])))
+                || ($administrator && $administrators === ApplicationAccessEntry::EFFECT_ALLOW);
             if (! $allowed) {
                 continue;
             }

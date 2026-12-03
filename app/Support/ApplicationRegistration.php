@@ -4,6 +4,7 @@ namespace BWH\AuthManager\Support;
 
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
+use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 
 /** Explicit authority to create new identities, separate from admission invitations. */
 final class ApplicationRegistration
@@ -17,7 +18,11 @@ final class ApplicationRegistration
             ->whereHas('clients', fn ($query) => $query->whereKey($client->getKey()))->first();
         $allowed = config('auth-manager.application_registration.applications', []);
 
-        return $application instanceof RegisteredApplication && is_array($allowed)
-            && in_array($application->key, $allowed, true) ? $application : null;
+        if (! $application instanceof RegisteredApplication || ! is_array($allowed) || ! in_array($application->key, $allowed, true)) {
+            return null;
+        }
+
+        // With an active access list, sign-up also needs the list to allow Everyone.
+        return app(ApplicationAccessLists::class)->allowsSignUp($application) === false ? null : $application;
     }
 }

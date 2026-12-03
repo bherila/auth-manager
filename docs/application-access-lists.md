@@ -4,7 +4,7 @@
 implemented; later phases are marked below.
 
 Each registered application has an access list, like a file's ACL: entries that allow or deny
-**All users**, a group or one person. The list decides one thing, whether a person may sign in to
+a built-in principal (**Everyone**, **All users**, **Administrators**), a group or one person. The list decides one thing, whether a person may sign in to
 the application. What they can do there (workspaces, roles, followers, practice access) stays in
 the application.
 
@@ -17,7 +17,9 @@ An access list puts the answer on the application:
 
 | Question | Where the answer is |
 | --- | --- |
+| Can people without an account sign up through it? | Its **Everyone** entry |
 | Is this application open to every account, or invitation only? | Its **All users** entry |
+| Do provider administrators reach it? | Its **Administrators** entry |
 | Who else may sign in? | Its group and person entries |
 | How do I keep one person out, whatever groups they are in? | A **Deny** entry for them |
 | Why can this person sign in? | The entry that decides it, with who added it and how |
@@ -27,23 +29,35 @@ An access list puts the answer on the application:
 | Field | Values |
 | --- | --- |
 | Application | A registered application (`registered_applications`), not an OAuth client. Every static sign-in client mapped to it follows the list. |
-| Principal | `all_users`, a group, or a person |
+| Principal | `everyone`, `all_users`, `administrators`, a group, or a person |
 | Verb | `access` (sign in and receive tokens). `invite` is planned (phase 3). |
 | Effect | `allow` or `deny` |
 | Source | How the entry was made: `administrator`, `invitation`, `registration`, `import`, `migration`, `test_login`, and later `code` |
 | Created by | The acting provider account, when there is one |
 
-One entry per application, principal and verb. **All users** means every active account that is
-not a test login; it can be allowed or left unset, never denied, because a deny on All users would
-override every other entry and lock everyone out.
+One entry per application, principal and verb.
+
+### Built-in principals
+
+| Principal | Who it matches | Effects |
+| --- | --- | --- |
+| **Everyone** | Every account that is not a test login, and people who have no account yet. Allowing it opens sign-up through the application. | Allow or unset |
+| **All users** | Every account that is not a test login, including accounts created later | Allow or unset |
+| **Administrators** | Every account that holds the provider `admin` role, as it holds it now. Granting or removing the role recomputes access at once. | Allow, deny or unset |
+
+Everyone and All users can't be denied: a deny would override every other entry and lock every
+account out. Everyone includes All users, so allowing Everyone also allows every existing account.
+Deny entries for groups and people still keep them out.
 
 ## Evaluation
 
 For a person and an application with an access list:
 
 1. A deleted account has no access.
-2. Any matching **deny** (the person, or a group they belong to) refuses access.
-3. Otherwise any matching **allow** (All users, the person, or one of their groups) grants it.
+2. Any matching **deny** (the person, a group they belong to, or Administrators if they hold the
+   role) refuses access.
+3. Otherwise any matching **allow** (Everyone, All users, Administrators, the person, or one of
+   their groups) grants it.
 4. Otherwise there is no access.
 
 There is no ordering and no inheritance. A test login is matched only by an entry for that person.
@@ -57,6 +71,14 @@ account) recomputes the affected rows in the same transaction, under the directo
 that disappears revokes the person's tokens for that client, exactly as a direct revocation does.
 
 Applications without an access list behave exactly as before: direct grants plus groups.
+
+## Sign-up
+
+Sign-up through an application ([application registration](application-registration.md)) still
+needs the operator to list the application in `AUTH_MANAGER_APPLICATION_REGISTRATION`. Once the
+application's list is active, it also needs the list to allow **Everyone**: without that entry the
+registration endpoint refuses the application's requests. A person who signs up gets a person entry
+with source `registration`.
 
 ## Activation, one application at a time
 
@@ -75,7 +97,7 @@ directly and do not consult lists).
 
 `deactivate` is the way back: person entries stay as direct grants and group entries become group
 links on every client of the application, so nobody's access changes. It refuses while the list
-has an All users entry or any deny, which grants and group links cannot express.
+has an entry for a built-in principal or any deny, which grants and group links cannot express.
 
 `import` builds the list from what already grants access to the application's clients:
 
@@ -87,6 +109,10 @@ has an All users entry or any deny, which grants and group links cannot express.
 Because an entry covers every client of the application, a person granted only one of several
 clients gains the others. The preview lists those grants, and the grants the import would remove
 (none, unless the cache is out of line), before anything is written.
+
+If the operator enabled sign-up for the application, `import --apply` refuses until the operator
+chooses `--everyone` (keep sign-up open, which also allows every existing account) or
+`--close-sign-up`. The preview shows which it would be.
 
 Default groups keep working: they are ordinary groups, and joining one recomputes access. To open an
 application to everyone, allow **All users** instead of backfilling a default group.

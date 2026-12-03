@@ -15,6 +15,7 @@ use Illuminate\Validation\ValidationException;
  *   auth-manager:access-lists                       status of every registered application
  *   auth-manager:access-lists import <key>          preview the list built from today's grants
  *   auth-manager:access-lists import <key> --apply  create it and make it decide access
+ *     (an application with sign-up enabled also needs --everyone or --close-sign-up)
  *   auth-manager:access-lists diff <key>            grants the list and the cache disagree on
  *   auth-manager:access-lists diff <key> --apply    bring the grants in line with the list
  *   auth-manager:access-lists deactivate <key>      back to grants and group links
@@ -27,6 +28,8 @@ class ManageAccessLists extends Command
         {action=status : status, import, diff or deactivate}
         {application? : The registered application\'s key}
         {--apply : Write the changes the preview lists}
+        {--everyone : On import, keep the application\'s sign-up open by allowing Everyone (also allows every account)}
+        {--close-sign-up : On import, close the application\'s sign-up}
         {--json : Print the result as JSON}';
 
     protected $description = 'Preview, import, check and deactivate application access lists';
@@ -52,7 +55,7 @@ class ManageAccessLists extends Command
 
         try {
             $result = match ($action) {
-                'import' => $administration->activate($application, $apply),
+                'import' => $administration->activate($application, $apply, everyone: $this->everyone()),
                 'diff' => $this->diff($lists, $application, $apply),
                 'deactivate' => $administration->deactivate($application),
             };
@@ -75,6 +78,15 @@ class ManageAccessLists extends Command
         };
     }
 
+    private function everyone(): ?bool
+    {
+        if ($this->option('everyone') && $this->option('close-sign-up')) {
+            throw ValidationException::withMessages(['application' => 'Choose --everyone or --close-sign-up, not both.']);
+        }
+
+        return $this->option('everyone') ? true : ($this->option('close-sign-up') ? false : null);
+    }
+
     private function status(ApplicationAccessLists $lists): int
     {
         $rows = RegisteredApplication::query()->orderBy('key')->get()->map(function (RegisteredApplication $application) use ($lists): array {
@@ -83,7 +95,9 @@ class ManageAccessLists extends Command
             return [
                 $application->key,
                 $application->hasActiveAccessList() ? 'active since '.$application->access_list_enabled_at?->toIso8601String() : 'grants and groups',
+                $entries->contains('principal', ApplicationAccessEntry::PRINCIPAL_EVERYONE) ? 'allowed' : '-',
                 $entries->contains('principal', ApplicationAccessEntry::PRINCIPAL_ALL_USERS) ? 'allowed' : '-',
+                $entries->firstWhere('principal', ApplicationAccessEntry::PRINCIPAL_ADMINISTRATORS)->effect ?? '-',
                 (string) $entries->where('principal', ApplicationAccessEntry::PRINCIPAL_GROUP)->count(),
                 (string) $entries->where('principal', ApplicationAccessEntry::PRINCIPAL_PERSON)->count(),
                 (string) $entries->where('effect', ApplicationAccessEntry::EFFECT_DENY)->count(),
@@ -94,7 +108,7 @@ class ManageAccessLists extends Command
 
             return self::SUCCESS;
         }
-        $this->table(['Application', 'Access decided by', 'All users', 'Groups', 'People', 'Denies'], $rows->all());
+        $this->table(['Application', 'Access decided by', 'Everyone', 'All users', 'Administrators', 'Groups', 'People', 'Denies'], $rows->all());
 
         return self::SUCCESS;
     }
@@ -109,7 +123,7 @@ class ManageAccessLists extends Command
         return $lists->reconcileApplication($application, $apply);
     }
 
-    /** @param array{entries: list<array<string, mixed>>, group_links: int, granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>, direct_changed: int, applied: bool} $result */
+    /** @param array{entries: list<array<string, mixed>>, group_links: int, granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>, direct_changed: int, sign_up_enabled: bool, applied: bool} $result */
     private function reportImport(RegisteredApplication $application, array $result, bool $apply): int
     {
         $people = collect($result['entries'])->where('principal', ApplicationAccessEntry::PRINCIPAL_PERSON)->count();
@@ -117,6 +131,10 @@ class ManageAccessLists extends Command
         $this->components->info(sprintf('%s: %s %d person %s and %d group %s.', $application->key, $apply ? 'created' : 'would create',
             $people, $people === 1 ? 'entry' : 'entries', $groups, $groups === 1 ? 'entry' : 'entries'));
         $this->components->twoColumnDetail('Group links moved onto the list', (string) $result['group_links']);
+        if ($result['sign_up_enabled']) {
+            $open = collect($result['entries'])->contains('principal', ApplicationAccessEntry::PRINCIPAL_EVERYONE);
+            $this->components->twoColumnDetail('Sign-up through the application', $open ? 'stays open (Everyone allowed)' : ($apply ? 'closed' : 'choose --everyone or --close-sign-up'));
+        }
         $this->reportGrants($result, $apply);
         if (! $apply) {
             $this->line('Nothing was changed. Re-run with --apply to create the list and make it decide access.');
