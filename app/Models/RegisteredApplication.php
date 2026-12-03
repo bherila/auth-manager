@@ -22,7 +22,7 @@ class RegisteredApplication extends Model
 
     protected function casts(): array
     {
-        return ['enabled' => 'boolean', 'access_list_enabled_at' => 'immutable_datetime'];
+        return ['enabled' => 'boolean', 'access_list_enabled_at' => 'immutable_datetime', 'default_invite_allowance' => 'integer'];
     }
 
     /** Whether the application's access list decides who may sign in (docs/application-access-lists.md). */

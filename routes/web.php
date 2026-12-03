@@ -107,6 +107,9 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
             Route::put('/entries', [AccessListAdminController::class, 'update']);
             Route::delete('/entries/{entry}', [AccessListAdminController::class, 'destroy'])->whereNumber('entry');
             Route::get('/effective/{user}', [AccessListAdminController::class, 'effective'])->whereNumber('user');
+            Route::put('/invite-settings', [AccessListAdminController::class, 'updateInviteSettings']);
+            Route::put('/allowances/{user}', [AccessListAdminController::class, 'updateAllowance'])->whereNumber('user');
+            Route::delete('/allowances/{user}', [AccessListAdminController::class, 'destroyAllowance'])->whereNumber('user');
         });
     });
 });

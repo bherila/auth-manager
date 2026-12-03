@@ -11,6 +11,8 @@ Route::prefix('/api/application-invitations')
     ->middleware([Mount::apiMiddleware(), 'throttle:60,1', AuthenticateApplicationInvitationRequest::class])
     ->group(function (): void {
         Route::post('/', [ApplicationInvitationController::class, 'store'])->name('application-invitations.store');
+        // A read, but a POST: the actor assertion covers a body.
+        Route::post('/authority', [ApplicationInvitationController::class, 'authority'])->name('application-invitations.authority');
         Route::post('/{invitation}/resend', [ApplicationInvitationController::class, 'resend'])
             ->whereNumber('invitation')->name('application-invitations.resend');
         Route::post('/{invitation}/revoke', [ApplicationInvitationController::class, 'revoke'])

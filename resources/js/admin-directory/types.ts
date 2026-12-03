@@ -56,7 +56,7 @@ export interface AccessListSummary {
 
 export interface AccessEntry {
   id: number;
-  verb: 'access';
+  verb: 'access' | 'invite';
   principal: 'everyone' | 'all_users' | 'administrators' | 'group' | 'person';
   access_group_id: number | null;
   subject: string | null;
@@ -81,7 +81,23 @@ export interface AccessListResponse {
     client_ids: string[];
   };
   entries: AccessEntry[];
+  /** Who may invite: in force once the list has an `invite` entry. */
+  invite: {
+    in_force: boolean;
+    default_allowance: number | null;
+    entries: AccessEntry[];
+    allowances: InviteAllowance[];
+  };
   changed?: { granted: GrantChange[]; revoked: GrantChange[] };
+}
+
+export interface InviteAllowance {
+  subject: string;
+  label: string | null;
+  remaining: number;
+  expires_at: string | null;
+  expired: boolean;
+  issued_by: string | null;
 }
 
 export interface EffectiveAccess {
@@ -92,6 +108,15 @@ export interface EffectiveAccess {
   test_login: boolean;
   /** How the person first gained access, written once and never changed. */
   admission: { source: string; invited_by: string | null; admitted_at: string } | null;
+  invite: {
+    in_force: boolean;
+    allowed: boolean;
+    error: 'invite_not_permitted' | 'invite_allowance_spent' | 'invite_allowance_expired' | null;
+    has_access: boolean;
+    deciding: AccessEntry[];
+    allowance: { remaining: number; expires_at: string | null; from_default: boolean } | null;
+    administrator: boolean;
+  };
 }
 
 /** Every directory request reports its outcome through these two callbacks. */

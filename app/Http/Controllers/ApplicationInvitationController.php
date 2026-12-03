@@ -7,10 +7,12 @@ use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessLists\InviteAuthority;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
 use BWH\AuthManager\Services\Invitations\ApplicationInvitationRefused;
 use BWH\AuthManager\Services\Invitations\IssuedInvitation;
 use BWH\AuthManager\Services\Invitations\RequestingClient;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -26,7 +28,31 @@ use JsonException;
  */
 class ApplicationInvitationController extends Controller
 {
-    public function __construct(private readonly AccessInvitationService $invitations) {}
+    public function __construct(
+        private readonly AccessInvitationService $invitations,
+        private readonly InviteAuthority $invites,
+    ) {}
+
+    /**
+     * Whether the actor may invite now, and how many invitations they have left: `in_force` false
+     * means the application's access list sets no invite rules, and `allowance` null means no limit.
+     */
+    public function authority(Request $request): JsonResponse
+    {
+        $this->body($request, []);
+        $authority = $this->invites->explain($this->actor($request), $this->application($request));
+
+        return response()->json(['authority' => [
+            'in_force' => $authority['in_force'],
+            'allowed' => $authority['allowed'],
+            'error' => $authority['error'],
+            'allowance' => $authority['allowance'] === null ? null : [
+                'remaining' => $authority['allowance']['remaining'],
+                'expires_at' => $authority['allowance']['expires_at'] === null ? null
+                    : CarbonImmutable::parse($authority['allowance']['expires_at'])->utc()->format('Y-m-d\TH:i:s\Z'),
+            ],
+        ]]);
+    }
 
     public function store(Request $request): JsonResponse
     {

@@ -13,7 +13,8 @@ final class DirectoryArchive
      * 2: access groups and the direct-grant flag. 3: `users.subject` and
      * `identity_tombstones.provider_subject`. 4: default access, `access_groups.auto_join` and
      * `access_group_opt_outs`. 5: application access lists, `application_access_entries`,
-     * `application_admissions` and `registered_applications.access_list_enabled_at`.
+     * `application_admissions`, `application_invite_allowances` and
+     * `registered_applications.access_list_enabled_at` and `default_invite_allowance`.
      */
     public const VERSION = 5;
 
@@ -158,8 +159,10 @@ final class DirectoryArchive
 
     /**
      * Version 4 predates access lists: no application had one. Add a null
-     * `access_list_enabled_at` after each application's `enabled`, and empty entries and
-     * admissions tables with their identifier floors, each in its version 5 position. Anything malformed is left for
+     * `access_list_enabled_at` and `default_invite_allowance` after each application's
+     * `enabled`, and empty entries,
+     * admissions and allowances tables with their identifier floors, each in its version 5
+     * position. Anything malformed is left for
      * the import's validation to refuse.
      *
      * @param  array<mixed>  $payload
@@ -176,14 +179,16 @@ final class DirectoryArchive
                     return $row;
                 }
 
-                return self::insertAfter($row, 'enabled', 'access_list_enabled_at', null);
+                return self::insertAfter(self::insertAfter($row, 'enabled', 'access_list_enabled_at', null), 'access_list_enabled_at', 'default_invite_allowance', null);
             }, $payload['tables']['registered_applications']);
         }
         $payload['tables'] = self::insertAfter($payload['tables'], 'registered_application_clients', 'application_access_entries', []);
         $payload['tables'] = self::insertAfter($payload['tables'], 'application_access_entries', 'application_admissions', []);
+        $payload['tables'] = self::insertAfter($payload['tables'], 'application_admissions', 'application_invite_allowances', []);
         if (isset($payload['sequence_floors']) && is_array($payload['sequence_floors'])) {
             $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'registered_application_clients', 'application_access_entries', 1);
             $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'application_access_entries', 'application_admissions', 1);
+            $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'application_admissions', 'application_invite_allowances', 1);
         }
 
         return $payload;

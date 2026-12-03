@@ -165,6 +165,12 @@ class ApplicationAccessLists
         if (! in_array($principal, ApplicationAccessEntry::PRINCIPALS, true) || ! in_array($effect, ApplicationAccessEntry::EFFECTS, true)) {
             throw ValidationException::withMessages(['entry' => 'Unknown principal or effect.']);
         }
+        if (! in_array($verb, ApplicationAccessEntry::VERBS, true)) {
+            throw ValidationException::withMessages(['verb' => 'Unknown verb.']);
+        }
+        if ($verb === ApplicationAccessEntry::VERB_INVITE && $principal === ApplicationAccessEntry::PRINCIPAL_EVERYONE) {
+            throw ValidationException::withMessages(['principal' => 'Only people with an account can invite: use All users instead of Everyone.']);
+        }
         if (in_array($principal, ApplicationAccessEntry::ALLOW_ONLY_PRINCIPALS, true) && $effect === ApplicationAccessEntry::EFFECT_DENY) {
             throw ValidationException::withMessages(['effect' => 'Everyone and All users can be allowed or left unset, never denied: a deny would override every other entry.']);
         }

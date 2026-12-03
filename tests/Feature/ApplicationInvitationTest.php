@@ -8,11 +8,15 @@ use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Mail\AccessInvitationMail;
 use BWH\AuthManager\Mail\InvitationCodeMail;
 use BWH\AuthManager\Models\AccessInvitation;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
+use BWH\AuthManager\Models\ApplicationInviteAllowance;
 use BWH\AuthManager\Models\InvitationAcceptanceCode;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\OAuth\ApplicationInvitationScopeRepository;
+use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
+use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
 use BWH\AuthManager\Services\Invitations\ApplicationActorAssertionVerifier;
 use BWH\AuthManager\Services\Invitations\InvitationAddressVerification;
@@ -176,6 +180,31 @@ class ApplicationInvitationTest extends TestCase
         $this->assertSame((string) $this->actor->id, $created->metadata['actor_subject']);
         $this->assertSame(0, $created->metadata['workspace_count']);
         $this->assertStringNotContainsString('example.test', json_encode($created->metadata));
+    }
+
+    public function test_an_application_reads_and_is_held_to_the_actors_invite_authority(): void
+    {
+        $this->send('/api/application-invitations/authority', '{}')->assertOk()
+            ->assertJsonPath('authority', ['in_force' => false, 'allowed' => true, 'error' => null, 'allowance' => null]);
+        $this->send('/api/application-invitations/authority', '{"email":"x@example.test"}')->assertUnprocessable();
+
+        $application = RegisteredApplication::query()->where('key', 'example-app')->sole();
+        app(AccessListAdministration::class)->activate($application, apply: true);
+        $application = $application->fresh();
+        app(ApplicationAccessLists::class)->put($application, ApplicationAccessEntry::PRINCIPAL_ALL_USERS, ApplicationAccessEntry::EFFECT_ALLOW,
+            ApplicationAccessEntry::SOURCE_ADMINISTRATOR, verb: ApplicationAccessEntry::VERB_INVITE);
+        ApplicationInviteAllowance::query()->create(['registered_application_id' => $application->id, 'subject' => $this->actor->id, 'remaining' => 1,
+            'expires_at' => '2030-01-02 03:04:05']);
+
+        $this->send('/api/application-invitations/authority', '{}')->assertOk()
+            ->assertJsonPath('authority', ['in_force' => true, 'allowed' => true, 'error' => null, 'allowance' => ['remaining' => 1, 'expires_at' => '2030-01-02T03:04:05Z']]);
+        $this->create('first@example.test')->assertCreated();
+        $this->create('second@example.test')->assertForbidden()->assertJsonPath('error', 'invite_allowance_spent');
+        $this->send('/api/application-invitations/authority', '{}')->assertOk()
+            ->assertJsonPath('authority.allowed', false)
+            ->assertJsonPath('authority.error', 'invite_allowance_spent')
+            ->assertJsonPath('authority.allowance.remaining', 0);
+        $this->assertSame(1, AccessInvitation::query()->count());
     }
 
     public function test_the_answer_is_the_same_whether_or_not_the_address_has_an_account(): void

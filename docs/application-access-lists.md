@@ -175,11 +175,44 @@ default 60) after the shared per-IP budget. Responses carry `Cache-Control: priv
 
 Directory administration shows a person's admission in the effective-access check.
 
-## Inviting (phase 3)
+## Inviting
 
-An `invite` verb on the same list says who may invite people to the application, replacing the
-application's own "may this person invite?" check. Optional allowances (a number, an expiry, who
-issued them) limit how many invitations a person may send, as vora's invite balances do today.
+The same list carries a second verb, `invite`: who may invite people to the application, through
+the provider's pages or the application's own invitations
+([application-invitations.md](application-invitations.md)).
+
+- **In force only with an entry.** Until an application's active list has at least one `invite`
+  entry, invitations follow the rules they always had. The first entry turns the rules on.
+- **Evaluated like access.** The inviter must be able to sign in to the application. Then any
+  matching `invite` deny refuses; otherwise any matching allow permits. All users, Administrators, groups and people can be named; Everyone cannot, since an
+  inviter always has an account. An `invite` entry changes no grant.
+- **Allowances.** An administrator may give a person a number of invitations, optionally until a
+  date (`application_invite_allowances`). With `default_invite_allowance` set on the application,
+  a permitted inviter who has no allowance receives that many at their first invitation; with it
+  null, someone without an allowance is limited only by the entries. Each new invitation spends
+  one, in the transaction that creates it, so a refusal or a failure spends nothing. Replacing
+  one's own pending invitation to the same address spends nothing; superseding someone else's, or
+  revoking a pending invitation, gives the original inviter theirs back. An invitation that expires
+  unaccepted is not given back.
+- **Provider administrators** inviting from the provider's own pages are not limited: that is an
+  administrator's decision. Through an application they are held to the list like anyone else.
+- **Refusals.** An application's request is refused with `403` and `invite_not_permitted`,
+  `invite_allowance_spent` or `invite_allowance_expired`; the provider's pages show the message.
+- **Reading it.** `POST /api/application-invitations/authority` with an empty JSON object, sent
+  like any application invitation request, answers for the actor:
+
+  ```json
+  {"authority": {"in_force": true, "allowed": true, "error": null,
+    "allowance": {"remaining": 2, "expires_at": "2027-01-31T00:00:00Z"}}}
+  ```
+
+  `allowance` null means no limit. The administrator's effective-access check shows the same,
+  with the deciding entries.
+- **Administration.** `PUT .../entries` takes `verb: "invite"`. `PUT .../invite-settings`
+  (`default_allowance`, null for none), `PUT .../allowances/{user}` (`remaining`, optional
+  `expires_at`) and `DELETE .../allowances/{user}` manage allowances; each is audited
+  (`invite_default_allowance_set`, `invite_allowance_set`, `invite_allowance_removed`). A list with
+  `invite` entries cannot be deactivated until they are removed.
 
 ## Invite codes (phase 4)
 

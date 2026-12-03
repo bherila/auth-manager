@@ -4,11 +4,13 @@ namespace BWH\AuthManager\Services\Invitations;
 
 use BWH\AuthManager\Mail\AccessInvitationMail;
 use BWH\AuthManager\Models\AccessInvitation;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
-use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessGroupService;
+use BWH\AuthManager\Services\AccessLists\InviteAuthority;
+use BWH\AuthManager\Services\AccessLists\InviteRefused;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Support\ApplicationInvitations;
 use BWH\AuthManager\Support\StaticApplicationClients;
@@ -50,7 +52,13 @@ final class AccessInvitationService
         private readonly InvitationAddressVerification $verification,
         private readonly StaticApplicationClients $clients = new StaticApplicationClients,
         private readonly ApplicationInvitations $applicationInvitations = new ApplicationInvitations,
+        private readonly ?InviteAuthority $invites = null,
     ) {}
+
+    private function invites(): InviteAuthority
+    {
+        return $this->invites ?? app(InviteAuthority::class);
+    }
 
     /**
      * @param  array{application_admin: bool, workspaces: list<array{id: string, role: string}>}  $access
@@ -69,6 +77,7 @@ final class AccessInvitationService
         $invitation = $this->serialized(fn (): AccessInvitation => DB::transaction(function () use ($request, $inviter, $application, $email, $normalized, $access, $token, $via): AccessInvitation {
             // Older invitations give up the pending key before this one takes it.
             $superseded = $this->supersede($inviter, $application->key, $normalized, null, $via);
+            $this->spendInvite($inviter, $application, $superseded, $via);
             $invitation = AccessInvitation::query()->create([
                 'application' => $application->key,
                 'requesting_client_id' => $via?->clientId,
@@ -153,10 +162,51 @@ final class AccessInvitationService
                 return $locked;
             }
             $locked->forceFill(['revoked_at' => now(), 'revoked_by' => $actor->getKey(), 'pending_key' => null])->save();
+            $this->refundInvite($locked);
             $this->audit->record(InvitationAudit::REVOKED, $locked, $request, $actor, metadata: $this->viaMetadata($via, $actor));
 
             return $locked;
         });
+    }
+
+    /**
+     * The application's `invite` entries and the inviter's allowance, when they are in force
+     * (docs/application-access-lists.md, "Inviting"). Replacing one's own pending invitation to
+     * the same address spends nothing; superseding someone else's gives theirs back.
+     *
+     * @param  list<AccessInvitation>  $superseded
+     *
+     * @throws ApplicationInvitationRefused|ValidationException
+     */
+    private function spendInvite(User $inviter, RegisteredApplication $application, array $superseded, ?RequestingClient $via): void
+    {
+        $own = false;
+        foreach ($superseded as $previous) {
+            if ((int) $previous->inviter_id === (int) $inviter->getKey()) {
+                $own = true;
+            } else {
+                $this->refundInvite($previous);
+            }
+        }
+        try {
+            $this->invites()->spend($inviter, $application, administrator: $via === null && $inviter->hasRole('admin'), replacement: $own);
+        } catch (InviteRefused $refused) {
+            throw $via === null
+                ? ValidationException::withMessages(['email' => $refused->getMessage()])
+                : new ApplicationInvitationRefused($refused->error, 403, $refused->getMessage());
+        }
+    }
+
+    /** A pending invitation that goes unaccepted gives its inviter's invitation back. */
+    private function refundInvite(AccessInvitation $invitation): void
+    {
+        $application = RegisteredApplication::query()->where('key', $invitation->application)->first();
+        $inviter = User::withTrashed()->find($invitation->inviter_id);
+        if (! $application instanceof RegisteredApplication || ! $inviter instanceof User
+            || ($invitation->requesting_client_id === null && $inviter->hasRole('admin'))) {
+            return;
+        }
+        $this->invites()->refund((int) $inviter->getKey(), $application);
     }
 
     /**

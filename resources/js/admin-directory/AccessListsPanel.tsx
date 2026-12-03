@@ -57,6 +57,12 @@ const BUILT_IN: { principal: BuiltInPrincipal; label: string; description: strin
   },
 ];
 
+const INVITE_REFUSALS: Record<string, string> = {
+  invite_not_permitted: 'no entry lets them invite',
+  invite_allowance_spent: 'they have no invitations left',
+  invite_allowance_expired: 'their invitations have expired',
+};
+
 /** Admissions made by a principal rather than a person entry. */
 const PRINCIPAL_SOURCES: Record<string, string> = {
   group: 'a group',
@@ -292,6 +298,8 @@ function ApplicationList({ summary, groups, onChanged, onError }: Outcome & { su
         <p className="text-muted-foreground text-xs">A deny always wins: a person denied directly, or through any of their groups, cannot sign in.</p>
       </form>
 
+      <InviteRules summary={summary} list={list} groups={groups} base={base} busy={busy} run={run} />
+
       <div className="space-y-2">
         <PersonSearch id={`${summary.key}-check`} label="Check one person's access" onPick={(picked) => void check(picked)} />
         {checked !== null ? (
@@ -306,6 +314,14 @@ function ApplicationList({ summary, groups, onChanged, onError }: Outcome & { su
                 {checked.access.admission.invited_by !== null ? `, invited by ${checked.access.admission.invited_by}` : ''}.
               </p>
             ) : null}
+            <p className="text-muted-foreground text-xs" data-test="admin-access-invite">
+              {!checked.access.invite.in_force
+                ? 'Invitations follow the application\'s own rules: no entry says who may invite.'
+                : checked.access.invite.allowed
+                  ? `They may invite${checked.access.invite.allowance === null ? ' without a limit' : `, ${checked.access.invite.allowance.remaining} left${checked.access.invite.allowance.from_default ? ' (the default, at their first invitation)' : ''}`}.`
+                  : `They may not invite: ${!checked.access.invite.has_access ? 'they cannot sign in to it' : INVITE_REFUSALS[checked.access.invite.error ?? ''] ?? 'refused'}.`}
+              {checked.access.invite.in_force && checked.access.invite.administrator ? ' From these pages a provider administrator is never limited.' : ''}
+            </p>
             {checked.access.deciding.length === 0 ? (
               <p className="text-muted-foreground text-xs">No entry matches them.{checked.access.test_login ? ' Test logins are matched only by an entry for that person.' : ''}</p>
             ) : (
@@ -319,6 +335,199 @@ function ApplicationList({ summary, groups, onChanged, onError }: Outcome & { su
         ) : null}
       </div>
     </div>
+  );
+}
+
+interface InviteRulesProps {
+  summary: AccessListSummary;
+  list: AccessListResponse;
+  groups: AccessGroup[];
+  base: string;
+  busy: boolean;
+  run: (action: () => Promise<unknown>, message: string) => Promise<void>;
+}
+
+/** Who may invite people to the application, and how many invitations each may send. */
+function InviteRules({ summary, list, groups, base, busy, run }: InviteRulesProps) {
+  const [principal, setPrincipal] = useState<'all_users' | 'administrators' | 'group' | 'person'>('all_users');
+  const [groupId, setGroupId] = useState('');
+  const [person, setPerson] = useState<DirectoryUser | null>(null);
+  const [effect, setEffect] = useState<AccessEntry['effect']>('allow');
+  const [defaultAllowance, setDefaultAllowance] = useState(list.invite.default_allowance === null ? '' : String(list.invite.default_allowance));
+  const [holder, setHolder] = useState<DirectoryUser | null>(null);
+  const [remaining, setRemaining] = useState('3');
+  const [expires, setExpires] = useState('');
+  const invite = list.invite;
+  const needsTarget = (principal === 'group' && groupId === '') || (principal === 'person' && person === null);
+
+  async function addEntry(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    if (needsTarget) return;
+    if (!invite.in_force && !window.confirm(`Turn on invite rules for ${summary.name}? From now on only people an entry allows may invite, through the provider or the application.`)) return;
+    await run(() => fetchWrapper.put(`${base}/entries`, {
+      verb: 'invite',
+      principal,
+      effect,
+      ...(principal === 'group' ? { group_id: Number(groupId) } : {}),
+      ...(principal === 'person' && person !== null ? { subject: person.id } : {}),
+    }), `The invite entry was saved.`);
+    setGroupId('');
+    setPerson(null);
+  }
+
+  async function saveDefault(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    await run(() => fetchWrapper.put(`${base}/invite-settings`, { default_allowance: defaultAllowance === '' ? null : Number(defaultAllowance) }),
+      defaultAllowance === '' ? 'Inviters without an allowance are no longer limited.' : `Each inviter now receives ${defaultAllowance} invitations at their first.`);
+  }
+
+  async function giveAllowance(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    if (holder === null) return;
+    await run(() => fetchWrapper.put(`${base}/allowances/${holder.id}`, {
+      remaining: Number(remaining),
+      expires_at: expires === '' ? null : new Date(`${expires}T23:59:59`).toISOString(),
+    }), `${holder.name} now has ${remaining} invitations.`);
+    setHolder(null);
+  }
+
+  return (
+    <section className="border-border space-y-4 rounded-md border p-3" data-test="admin-invite-rules">
+      <div>
+        <h3 className="text-sm font-medium">Who may invite</h3>
+        <p className="text-muted-foreground text-xs">
+          {invite.in_force
+            ? `Only people who can sign in to ${summary.name} and whom an entry allows may invite; a deny always wins. Provider administrators are never limited on these pages.`
+            : `No entry yet: invitations to ${summary.name} follow the rules they always had. The first entry turns these rules on.`}
+        </p>
+      </div>
+
+      {invite.entries.length > 0 ? (
+        <ul className="border-border divide-border divide-y rounded-md border" data-test="admin-invite-entries">
+          {invite.entries.map((entry) => (
+            <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+              <span className="flex min-w-0 items-center gap-2">
+                <EffectPill effect={entry.effect} />
+                <span className="truncate">{entry.label ?? (entry.principal === 'group' ? 'Deleted group' : 'Deleted account')}</span>
+              </span>
+              <Button type="button" variant="outline" size="sm" disabled={busy}
+                onClick={() => {
+                  const last = invite.entries.length === 1;
+                  if (window.confirm(last ? `Remove the last invite entry? Invitations to ${summary.name} go back to the rules they had before.` : 'Remove this invite entry?')) {
+                    void run(() => fetchWrapper.delete(`${base}/entries/${entry.id}`, {}), 'The invite entry was removed.');
+                  }
+                }}>
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void addEntry(event)}>
+        <div className="space-y-1">
+          <Label htmlFor={`${summary.key}-invite-principal`}>Who</Label>
+          <select id={`${summary.key}-invite-principal`} className="border-input bg-background h-9 rounded-md border px-2 text-sm"
+            value={principal} onChange={(event) => {
+              const next = event.target.value as typeof principal;
+              setPrincipal(next);
+              if (next === 'all_users') setEffect('allow');
+            }}>
+            <option value="all_users">All users</option>
+            <option value="administrators">Administrators</option>
+            <option value="group">A group</option>
+            <option value="person">A person</option>
+          </select>
+        </div>
+        {principal === 'group' ? (
+          <div className="space-y-1">
+            <Label htmlFor={`${summary.key}-invite-group`}>Group</Label>
+            <select id={`${summary.key}-invite-group`} className="border-input bg-background h-9 rounded-md border px-2 text-sm"
+              value={groupId} onChange={(event) => setGroupId(event.target.value)}>
+              <option value="">Choose a group</option>
+              {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+            </select>
+          </div>
+        ) : null}
+        {principal === 'person' ? (
+          person === null ? (
+            <PersonSearch id={`${summary.key}-invite-person`} label="Person" onPick={setPerson} />
+          ) : (
+            <p className="text-sm">{person.name}{' '}
+              <button type="button" className="text-primary text-xs underline" onClick={() => setPerson(null)}>Change</button>
+            </p>
+          )
+        ) : null}
+        <div className="flex gap-4 pb-2 text-sm">
+          <label className="flex items-center gap-2"><input type="radio" checked={effect === 'allow'} onChange={() => setEffect('allow')} /> Allow</label>
+          <label className="flex items-center gap-2">
+            <input type="radio" checked={effect === 'deny'} disabled={principal === 'all_users'} onChange={() => setEffect('deny')} /> Deny
+          </label>
+        </div>
+        <Button type="submit" size="sm" disabled={busy || needsTarget}>Add invite entry</Button>
+      </form>
+
+      <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void saveDefault(event)}>
+        <div className="space-y-1">
+          <Label htmlFor={`${summary.key}-invite-default`}>Invitations each inviter receives</Label>
+          <Input id={`${summary.key}-invite-default`} type="number" min={0} max={10000} placeholder="No limit" className="w-40"
+            value={defaultAllowance} onChange={(event) => setDefaultAllowance(event.target.value)} />
+        </div>
+        <Button type="submit" size="sm" variant="outline" disabled={busy}>Save</Button>
+        <p className="text-muted-foreground w-full text-xs">Given at a person's first invitation. Leave empty for no limit; allowances below override it.</p>
+      </form>
+
+      <div className="space-y-2">
+        <h4 className="text-sm font-medium">Allowances</h4>
+        {invite.allowances.length === 0 ? (
+          <p className="text-muted-foreground text-sm">Nobody has an allowance.</p>
+        ) : (
+          <ul className="border-border divide-border divide-y rounded-md border" data-test="admin-invite-allowances">
+            {invite.allowances.map((allowance) => (
+              <li key={allowance.subject} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                <span className="min-w-0">
+                  <span className="font-medium">{allowance.label ?? 'Deleted account'}</span>{' '}
+                  <span className="text-muted-foreground text-xs">
+                    {allowance.remaining} left
+                    {allowance.expires_at !== null ? ` · ${allowance.expired ? 'expired' : 'until'} ${new Date(allowance.expires_at).toLocaleDateString()}` : ''}
+                    {allowance.issued_by !== null ? ` · given by ${allowance.issued_by}` : ' · the default'}
+                  </span>
+                </span>
+                <Button type="button" variant="outline" size="sm" disabled={busy}
+                  onClick={() => {
+                    if (window.confirm(`Remove ${allowance.label ?? 'this'} allowance? They are limited again only by the entries and the default.`)) {
+                      void run(() => fetchWrapper.delete(`${base}/allowances/${allowance.subject}`, {}), 'The allowance was removed.');
+                    }
+                  }}>
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void giveAllowance(event)}>
+          {holder === null ? (
+            <PersonSearch id={`${summary.key}-allowance-person`} label="Give a person invitations" onPick={setHolder} />
+          ) : (
+            <>
+              <p className="pb-2 text-sm">{holder.name}{' '}
+                <button type="button" className="text-primary text-xs underline" onClick={() => setHolder(null)}>Change</button>
+              </p>
+              <div className="space-y-1">
+                <Label htmlFor={`${summary.key}-allowance-remaining`}>Invitations</Label>
+                <Input id={`${summary.key}-allowance-remaining`} type="number" min={0} max={10000} className="w-28" required
+                  value={remaining} onChange={(event) => setRemaining(event.target.value)} />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor={`${summary.key}-allowance-expires`}>Until (optional)</Label>
+                <Input id={`${summary.key}-allowance-expires`} type="date" className="w-44" value={expires} onChange={(event) => setExpires(event.target.value)} />
+              </div>
+              <Button type="submit" size="sm" disabled={busy || remaining === ''}>Give</Button>
+            </>
+          )}
+        </form>
+      </div>
+    </section>
   );
 }
 

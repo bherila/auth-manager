@@ -6,9 +6,11 @@ use BWH\Auth\Models\AuthAuditLog;
 use BWH\Auth\Support\ClientIp;
 use BWH\AuthManager\Models\AccessGroup;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
+use BWH\AuthManager\Models\ApplicationInviteAllowance;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\ProviderAdministrators;
+use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -29,6 +31,15 @@ class AccessListAdministration
 
     public const EVENT_DEACTIVATED = 'access_list_deactivated';
 
+    public const EVENT_ALLOWANCE_SET = 'invite_allowance_set';
+
+    public const EVENT_ALLOWANCE_REMOVED = 'invite_allowance_removed';
+
+    public const EVENT_DEFAULT_ALLOWANCE_SET = 'invite_default_allowance_set';
+
+    /** The most invitations one allowance can hold: far beyond any real campaign, and it fits any column. */
+    public const MAX_ALLOWANCE = 10000;
+
     public function __construct(
         private readonly ApplicationAccessLists $lists,
         private readonly ProviderAdministrators $administrators,
@@ -39,9 +50,9 @@ class AccessListAdministration
      *
      * @return array{entry: ApplicationAccessEntry, granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>}
      */
-    public function setEntry(Request $request, User $actor, RegisteredApplication $application, string $principal, string $effect, ?int $groupId = null, ?int $subject = null): array
+    public function setEntry(Request $request, User $actor, RegisteredApplication $application, string $principal, string $effect, ?int $groupId = null, ?int $subject = null, string $verb = ApplicationAccessEntry::VERB_ACCESS): array
     {
-        return DB::transaction(function () use ($request, $actor, $application, $principal, $effect, $groupId, $subject): array {
+        return DB::transaction(function () use ($request, $actor, $application, $principal, $effect, $groupId, $subject, $verb): array {
             $users = $this->administrators->lockDirectory();
             $this->administrators->actor($users, $actor, $request);
             $this->assertActive($application);
@@ -54,7 +65,7 @@ class AccessListAdministration
             }
 
             $put = $this->lists->put($application, $principal, $effect, ApplicationAccessEntry::SOURCE_ADMINISTRATOR,
-                groupId: $groupId, subject: $subject, createdBy: (int) $actor->getKey());
+                groupId: $groupId, subject: $subject, createdBy: (int) $actor->getKey(), verb: $verb);
             $changes = $put['changed'] ? $this->recompute($application, $put['entry']) : ['granted' => [], 'revoked' => []];
             if ($put['changed']) {
                 $this->record($request, $actor, self::EVENT_ENTRY_SET, $application, [
@@ -212,6 +223,9 @@ class AccessListAdministration
             }
             $locked = RegisteredApplication::query()->whereKey($application->getKey())->lockForUpdate()->firstOrFail();
             $this->assertActive($locked);
+            if (ApplicationAccessEntry::query()->where('registered_application_id', $locked->getKey())->where('verb', '!=', ApplicationAccessEntry::VERB_ACCESS)->exists()) {
+                throw ValidationException::withMessages(['application' => 'Remove the invite entries first: without a list, invitations follow the rules they had before.']);
+            }
             $entries = $this->lists->entries($locked);
             if ($entries->contains(static fn (ApplicationAccessEntry $entry): bool => in_array($entry->principal, ApplicationAccessEntry::BUILT_IN_PRINCIPALS, true)
                 || $entry->effect === ApplicationAccessEntry::EFFECT_DENY)) {
@@ -238,6 +252,75 @@ class AccessListAdministration
     }
 
     /** @return array<string, mixed> */
+    /**
+     * Give one person a number of invitations to the application, replacing any allowance they had.
+     */
+    public function setAllowance(Request $request, User $actor, RegisteredApplication $application, int $subject, int $remaining, ?CarbonInterface $expiresAt): ApplicationInviteAllowance
+    {
+        return DB::transaction(function () use ($request, $actor, $application, $subject, $remaining, $expiresAt): ApplicationInviteAllowance {
+            $users = $this->administrators->lockDirectory();
+            $this->administrators->actor($users, $actor, $request);
+            $this->assertActive($application);
+            $person = $users->first(static fn (User $user): bool => (int) $user->getKey() === $subject);
+            abort_unless($person instanceof User && ! $person->trashed(), 404);
+            $allowance = ApplicationInviteAllowance::query()
+                ->where('registered_application_id', $application->getKey())
+                ->where('subject', $subject)
+                ->lockForUpdate()
+                ->first() ?? new ApplicationInviteAllowance(['registered_application_id' => $application->getKey(), 'subject' => $subject]);
+            $previous = $allowance->exists ? ['remaining' => $allowance->remaining, 'expires_at' => $allowance->expires_at?->toIso8601String()] : null;
+            $allowance->forceFill(['remaining' => $remaining, 'expires_at' => $expiresAt, 'issued_by' => $actor->getKey()])->save();
+            $this->record($request, $actor, self::EVENT_ALLOWANCE_SET, $application, [
+                'subject' => (string) $subject,
+                'remaining' => $remaining,
+                'expires_at' => $allowance->expires_at?->toIso8601String(),
+                'previous' => $previous,
+            ]);
+
+            return $allowance;
+        }, 3);
+    }
+
+    /** Take away one person's allowance: they are limited again only by the entries and the application's default. */
+    public function removeAllowance(Request $request, User $actor, RegisteredApplication $application, int $subject): void
+    {
+        DB::transaction(function () use ($request, $actor, $application, $subject): void {
+            $users = $this->administrators->lockDirectory();
+            $this->administrators->actor($users, $actor, $request);
+            $allowance = ApplicationInviteAllowance::query()
+                ->where('registered_application_id', $application->getKey())
+                ->where('subject', $subject)
+                ->lockForUpdate()
+                ->first();
+            abort_unless($allowance instanceof ApplicationInviteAllowance, 404);
+            $allowance->delete();
+            $this->record($request, $actor, self::EVENT_ALLOWANCE_REMOVED, $application, [
+                'subject' => (string) $subject,
+                'remaining' => $allowance->remaining,
+            ]);
+        }, 3);
+    }
+
+    /**
+     * The allowance a person receives at their first invitation, or null for none (limited only
+     * by the entries). Allowances already given are kept.
+     */
+    public function setDefaultAllowance(Request $request, User $actor, RegisteredApplication $application, ?int $default): void
+    {
+        DB::transaction(function () use ($request, $actor, $application, $default): void {
+            $users = $this->administrators->lockDirectory();
+            $this->administrators->actor($users, $actor, $request);
+            $locked = RegisteredApplication::query()->whereKey($application->getKey())->lockForUpdate()->firstOrFail();
+            $this->assertActive($locked);
+            $previous = $locked->default_invite_allowance;
+            if ($previous === $default) {
+                return;
+            }
+            $locked->forceFill(['default_invite_allowance' => $default])->save();
+            $this->record($request, $actor, self::EVENT_DEFAULT_ALLOWANCE_SET, $locked, ['default' => $default, 'previous' => $previous]);
+        }, 3);
+    }
+
     public function describe(ApplicationAccessEntry $entry): array
     {
         return [
@@ -261,6 +344,10 @@ class AccessListAdministration
     /** @return array{granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>} */
     private function recompute(RegisteredApplication $application, ApplicationAccessEntry $entry): array
     {
+        if ($entry->verb !== ApplicationAccessEntry::VERB_ACCESS) {
+            // Only access is materialized into grants; invite entries are read when someone invites.
+            return ['granted' => [], 'revoked' => []];
+        }
         if (in_array($entry->principal, ApplicationAccessEntry::BUILT_IN_PRINCIPALS, true)) {
             $diff = $this->lists->reconcileApplication($application);
 

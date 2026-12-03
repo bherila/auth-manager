@@ -5,10 +5,13 @@ namespace BWH\AuthManager\Http\Controllers;
 use BWH\AuthManager\Models\AccessGroup;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\ApplicationAdmission;
+use BWH\AuthManager\Models\ApplicationInviteAllowance;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
+use BWH\AuthManager\Services\AccessLists\InviteAuthority;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -19,6 +22,7 @@ class AccessListAdminController extends Controller
     public function __construct(
         private readonly ApplicationAccessLists $lists,
         private readonly AccessListAdministration $administration,
+        private readonly InviteAuthority $invites,
     ) {}
 
     /** Every registered application, and whether its list decides access. */
@@ -43,6 +47,7 @@ class AccessListAdminController extends Controller
     public function update(Request $request, RegisteredApplication $application): JsonResponse
     {
         $input = $request->validate([
+            'verb' => ['sometimes', 'string', Rule::in(ApplicationAccessEntry::VERBS)],
             'principal' => ['required', 'string', Rule::in(ApplicationAccessEntry::PRINCIPALS)],
             'effect' => ['required', 'string', Rule::in(ApplicationAccessEntry::EFFECTS)],
             'group_id' => ['nullable', 'required_if:principal,group', 'prohibited_unless:principal,group', 'integer', 'min:1'],
@@ -56,6 +61,7 @@ class AccessListAdminController extends Controller
             $input['effect'],
             isset($input['group_id']) ? (int) $input['group_id'] : null,
             isset($input['subject']) ? (int) $input['subject'] : null,
+            $input['verb'] ?? ApplicationAccessEntry::VERB_ACCESS,
         );
 
         return response()->json([
@@ -71,6 +77,38 @@ class AccessListAdminController extends Controller
         return response()->json([...$this->payload($application), 'changed' => $result]);
     }
 
+    /** The invitations a person receiving their first invitation may send, or null for no limit. */
+    public function updateInviteSettings(Request $request, RegisteredApplication $application): JsonResponse
+    {
+        $input = $request->validate([
+            'default_allowance' => ['present', 'nullable', 'integer', 'min:0', 'max:'.AccessListAdministration::MAX_ALLOWANCE],
+        ]);
+        $default = $input['default_allowance'] === null ? null : (int) $input['default_allowance'];
+        $this->administration->setDefaultAllowance($request, $this->actor($request), $application, $default);
+
+        return response()->json($this->payload($application));
+    }
+
+    /** Give one person a number of invitations, optionally until a date. */
+    public function updateAllowance(Request $request, RegisteredApplication $application, User $user): JsonResponse
+    {
+        $input = $request->validate([
+            'remaining' => ['required', 'integer', 'min:0', 'max:'.AccessListAdministration::MAX_ALLOWANCE],
+            'expires_at' => ['nullable', 'date', 'after:now', 'before:+5 years'],
+        ]);
+        $this->administration->setAllowance($request, $this->actor($request), $application, (int) $user->getKey(), (int) $input['remaining'],
+            isset($input['expires_at']) ? CarbonImmutable::parse($input['expires_at']) : null);
+
+        return response()->json($this->payload($application));
+    }
+
+    public function destroyAllowance(Request $request, RegisteredApplication $application, User $user): JsonResponse
+    {
+        $this->administration->removeAllowance($request, $this->actor($request), $application, (int) $user->getKey());
+
+        return response()->json($this->payload($application));
+    }
+
     /** Why one person can, or cannot, sign in to the application. */
     public function effective(RegisteredApplication $application, User $user): JsonResponse
     {
@@ -84,7 +122,21 @@ class AccessListAdminController extends Controller
             'matching' => $explanation['matching']->map(fn (ApplicationAccessEntry $entry): array => $this->entry($entry))->values(),
             'test_login' => $user->isTestLogin(),
             'admission' => $this->admission($application, $user),
+            'invite' => $this->inviteAuthority($application, $user),
         ]);
+    }
+
+    /** @return array{in_force: bool, allowed: bool, error: ?string, has_access: bool, deciding: list<array<string, mixed>>, allowance: ?array{remaining: int, expires_at: ?string, from_default: bool}, administrator: bool} */
+    private function inviteAuthority(RegisteredApplication $application, User $user): array
+    {
+        $invite = $this->invites->explain($user, $application);
+
+        return [
+            ...$invite,
+            'deciding' => $invite['deciding']->map(fn (ApplicationAccessEntry $entry): array => $this->entry($entry))->values()->all(),
+            // From the provider's own pages a provider administrator is never limited.
+            'administrator' => $user->hasRole('admin'),
+        ];
     }
 
     /** @return array{source: string, invited_by: ?string, admitted_at: string}|null */
@@ -116,7 +168,34 @@ class AccessListAdminController extends Controller
                 'client_ids' => $this->lists->clientIds($fresh),
             ],
             'entries' => $this->lists->entries($fresh)->map(fn (ApplicationAccessEntry $entry): array => $this->entry($entry))->values(),
+            'invite' => [
+                'in_force' => $this->invites->inForce($fresh),
+                'default_allowance' => $fresh->default_invite_allowance,
+                'entries' => $this->lists->entries($fresh, ApplicationAccessEntry::VERB_INVITE)->map(fn (ApplicationAccessEntry $entry): array => $this->entry($entry))->values(),
+                'allowances' => $this->allowances($fresh),
+            ],
         ];
+    }
+
+    /** @return list<array{subject: string, label: ?string, remaining: int, expires_at: ?string, expired: bool, issued_by: ?string}> */
+    private function allowances(RegisteredApplication $application): array
+    {
+        $allowances = ApplicationInviteAllowance::query()
+            ->where('registered_application_id', $application->getKey())
+            ->orderBy('id')
+            ->limit(500)
+            ->get();
+        $names = User::withTrashed()->whereKey($allowances->pluck('subject')->merge($allowances->pluck('issued_by'))->filter()->unique()->values()->all())
+            ->pluck('name', 'id');
+
+        return $allowances->map(static fn (ApplicationInviteAllowance $allowance): array => [
+            'subject' => (string) $allowance->subject,
+            'label' => $names[$allowance->subject] ?? null,
+            'remaining' => $allowance->remaining,
+            'expires_at' => $allowance->expires_at?->toIso8601String(),
+            'expired' => $allowance->expired(),
+            'issued_by' => $allowance->issued_by === null ? null : ($names[$allowance->issued_by] ?? null),
+        ])->values()->all();
     }
 
     /** @return array<string, mixed> */

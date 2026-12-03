@@ -26,10 +26,11 @@ final class DirectoryTransfer
         'access_group_members' => ['id', 'access_group_id', 'subject', 'created_at', 'updated_at'],
         'access_group_clients' => ['id', 'access_group_id', 'oauth_client_id', 'created_at', 'updated_at'],
         'access_group_opt_outs' => ['id', 'access_group_id', 'subject', 'created_at', 'updated_at'],
-        'registered_applications' => ['id', 'key', 'name', 'launch_url', 'icon_url', 'enabled', 'access_list_enabled_at', 'created_at', 'updated_at'],
+        'registered_applications' => ['id', 'key', 'name', 'launch_url', 'icon_url', 'enabled', 'access_list_enabled_at', 'default_invite_allowance', 'created_at', 'updated_at'],
         'registered_application_clients' => ['id', 'registered_application_id', 'oauth_client_id'],
         'application_access_entries' => ['id', 'registered_application_id', 'verb', 'principal', 'principal_key', 'access_group_id', 'subject', 'effect', 'source', 'source_id', 'created_by', 'created_at', 'updated_at'],
         'application_admissions' => ['id', 'registered_application_id', 'subject', 'source', 'source_id', 'invited_by', 'admitted_at', 'created_at', 'updated_at'],
+        'application_invite_allowances' => ['id', 'registered_application_id', 'subject', 'remaining', 'expires_at', 'issued_by', 'created_at', 'updated_at'],
         'access_invitations' => ['id', 'application', 'email', 'email_normalized', 'token_hash', 'pending_key', 'inviter_id', 'inviter_credential_version', 'access', 'expires_at', 'last_sent_at', 'link_handed_over', 'send_count', 'revoked_at', 'revoked_by', 'accepted_at', 'accepted_user_id', 'roles_status', 'roles_outcome', 'roles_request_id', 'roles_operation_id', 'roles_checked_at', 'requesting_client_id', 'created_at', 'updated_at'],
         'identity_tombstones' => ['id', 'public_id', 'subject', 'provider_subject', 'tombstoned_at', 'purge_after', 'provider_purged_at', 'purge_reason', 'unacknowledged_clients', 'created_at', 'updated_at'],
         'identity_tombstone_clients' => ['id', 'identity_tombstone_id', 'oauth_client_id', 'oauth_client_name', 'acknowledged_at', 'created_at', 'updated_at'],
@@ -244,6 +245,9 @@ final class DirectoryTransfer
                 if ($name === 'application_access_entries') {
                     $this->assertAccessEntry($row);
                 }
+                if ($name === 'application_invite_allowances' && ! ctype_digit((string) $row['remaining'])) {
+                    throw new InvalidArgumentException('Directory archive has an invalid invite allowance.');
+                }
                 if ($name === 'application_admissions' && ($row['source'] === null || $row['source'] === '' || strlen($row['source']) > 32 || $row['admitted_at'] === null)) {
                     throw new InvalidArgumentException('Directory archive has an invalid application admission.');
                 }
@@ -405,6 +409,7 @@ final class DirectoryTransfer
             'registered_application_clients' => ['registered_application_id' => 'registered_applications', 'oauth_client_id' => 'oauth_clients'],
             'application_access_entries' => ['registered_application_id' => 'registered_applications', 'access_group_id' => 'access_groups', 'subject' => 'users', 'created_by' => 'users'],
             'application_admissions' => ['registered_application_id' => 'registered_applications', 'subject' => 'users', 'invited_by' => 'users'],
+            'application_invite_allowances' => ['registered_application_id' => 'registered_applications', 'subject' => 'users', 'issued_by' => 'users'],
             'access_invitations' => ['inviter_id' => 'users', 'revoked_by' => 'users', 'accepted_user_id' => 'users', 'requesting_client_id' => 'oauth_clients'],
             'identity_tombstone_clients' => ['identity_tombstone_id' => 'identity_tombstones'],
         ];
@@ -429,7 +434,8 @@ final class DirectoryTransfer
     private function assertAccessEntry(array $row): void
     {
         $principal = $row['principal'];
-        $valid = $row['verb'] === ApplicationAccessEntry::VERB_ACCESS
+        $valid = in_array($row['verb'], ApplicationAccessEntry::VERBS, true)
+            && ! ($row['verb'] === ApplicationAccessEntry::VERB_INVITE && $principal === ApplicationAccessEntry::PRINCIPAL_EVERYONE)
             && in_array($principal, ApplicationAccessEntry::PRINCIPALS, true)
             && in_array($row['effect'], ApplicationAccessEntry::EFFECTS, true)
             && in_array($row['source'], ApplicationAccessEntry::SOURCES, true)

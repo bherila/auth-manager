@@ -25,7 +25,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class ApplicationAccessEntry extends Model
 {
+    /** Sign in to the application and receive tokens for it. */
     public const VERB_ACCESS = 'access';
+
+    /** Invite people to the application, through the provider or the application's own invitations. */
+    public const VERB_INVITE = 'invite';
+
+    public const VERBS = [self::VERB_ACCESS, self::VERB_INVITE];
 
     /**
      * Built in: every account, and people who have none yet. Allowing it opens sign-up through

@@ -126,6 +126,15 @@ changed by a refused request.
 The route also has a coarse per-address limit of 60 requests a minute, answered by the framework
 with `429`.
 
+### Who may invite
+
+When the application's access list has `invite` entries, the provider decides who may invite and
+how many invitations they have left ([application-access-lists.md](application-access-lists.md#inviting)).
+`POST /api/application-invitations/authority`, with the body `{}`, answers for the actor;
+`POST /api/application-invitations` refuses with `403` and `invite_not_permitted`,
+`invite_allowance_spent` or `invite_allowance_expired`. Without such entries the answer is
+`in_force: false` and the application keeps its own rule.
+
 ## Getting a token
 
 Request a client credentials token from the provider's token endpoint with the application's own
