@@ -45,7 +45,10 @@ first-party. `historical_client_owners` reports these preserved references.
 
 ## Protect the material
 
-Archive version 4 carries [default access](default-access.md): each group's `auto_join`
+Archive version 5 carries [application access lists](application-access-lists.md): every
+entry and which applications a list governs. Import refuses an entry whose principal, key and
+effect disagree. A version 4 archive still imports, with no application governed by a list.
+Version 4 carries [default access](default-access.md): each group's `auto_join`
 flag and the opt-outs administrators recorded. Version 3 carries each account's `subject`
 and each tombstone's `provider_subject` ([provider subjects](identity-subjects.md)); import
 refuses an archive that would issue a subject twice or reissue one a deleted identity

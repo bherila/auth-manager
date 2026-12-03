@@ -6,6 +6,8 @@ use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
+use BWH\AuthManager\Services\DirectoryCopy\DirectoryArchive;
+use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +25,13 @@ class ApplicationAccessListTest extends TestCase
     {
         parent::setUp();
         $this->admin = User::factory()->create(['user_role' => 'admin']);
+    }
+
+    protected function tearDown(): void
+    {
+        DB::setDefaultConnection('sqlite');
+        DB::purge('list-copy-target');
+        parent::tearDown();
     }
 
     public function test_only_an_active_provider_administrator_reads_or_changes_a_list(): void
@@ -289,6 +298,83 @@ class ApplicationAccessListTest extends TestCase
         $this->assertDatabaseHas('access_group_clients', ['access_group_id' => $group, 'oauth_client_id' => $clientId]);
         $this->assertTrue($this->allows($person, $clientId));
         $this->assertSame(0, ApplicationAccessEntry::query()->count());
+    }
+
+    public function test_a_directory_copy_carries_access_lists_and_which_applications_they_govern(): void
+    {
+        [$application, $clientId] = $this->activeApplication();
+        $member = User::factory()->create(['user_role' => 'user']);
+        $denied = User::factory()->create(['user_role' => 'user']);
+        $group = $this->group('Staff', members: [$member, $denied]);
+        $this->entry($application, ['principal' => 'group', 'group_id' => $group, 'effect' => 'allow']);
+        $this->entry($application, ['principal' => 'person', 'subject' => $denied->id, 'effect' => 'deny']);
+
+        $archive = $this->copyToFreshTarget();
+
+        $this->assertNotNull(DB::table('registered_applications')->where('key', $application->key)->value('access_list_enabled_at'));
+        $this->assertDatabaseHas('application_access_entries', ['principal_key' => 'group:'.$group, 'effect' => 'allow'], 'list-copy-target');
+        $this->assertDatabaseHas('application_access_entries', ['principal_key' => 'person:'.$denied->id, 'effect' => 'deny'], 'list-copy-target');
+        $this->assertTrue($this->allows($member, $clientId));
+        $this->assertFalse($this->allows($denied, $clientId));
+        $this->assertArrayHasKey('application_access_entries', $archive['payload']['sequence_floors']);
+        $this->artisan('auth-manager:access-lists', ['action' => 'diff', 'application' => $application->key])->assertSuccessful()->run();
+    }
+
+    public function test_a_version_4_archive_imports_with_no_application_governed_by_a_list(): void
+    {
+        [$application, $clientId] = $this->application();
+        $person = User::factory()->create(['user_role' => 'user']);
+        app(OAuthClientGrantService::class)->grant((string) $person->id, $clientId);
+        $snapshot = app(DirectoryTransfer::class)->snapshot();
+        unset($snapshot['tables']['application_access_entries'], $snapshot['sequence_floors']['application_access_entries']);
+        $snapshot['tables']['registered_applications'] = array_map(static function (array $row): array {
+            unset($row['access_list_enabled_at']);
+
+            return $row;
+        }, $snapshot['tables']['registered_applications']);
+        $bytes = json_encode($snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        $version4 = json_encode(['format' => DirectoryArchive::FORMAT, 'version' => 4, 'sha256' => hash('sha256', $bytes), 'payload' => base64_encode($bytes)], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+
+        $archive = DirectoryArchive::decode($version4);
+        $this->migrateTarget();
+        app(DirectoryTransfer::class)->import($archive['checksum'], $archive['payload'], true);
+
+        $this->assertNull(DB::table('registered_applications')->where('key', $application->key)->value('access_list_enabled_at'));
+        $this->assertSame(0, DB::table('application_access_entries')->count());
+        $this->assertTrue($this->allows($person, $clientId));
+    }
+
+    public function test_a_copied_entry_that_does_not_match_its_principal_is_refused(): void
+    {
+        [$application] = $this->activeApplication();
+        $person = User::factory()->create(['user_role' => 'user']);
+        $this->entry($application, ['principal' => 'person', 'subject' => $person->id, 'effect' => 'allow']);
+        $snapshot = app(DirectoryTransfer::class)->snapshot();
+        $entry = DirectoryArchive::unpackRow($snapshot['tables']['application_access_entries'][0]);
+        $entry['principal_key'] = 'all';
+        $snapshot['tables']['application_access_entries'][0] = DirectoryArchive::packRow($entry);
+
+        $this->expectExceptionMessage('invalid application access entry');
+        app(DirectoryTransfer::class)->import('synthetic', $snapshot, false);
+    }
+
+    /** @return array{checksum: string, payload: array<string, mixed>} */
+    private function copyToFreshTarget(): array
+    {
+        config(['app.url' => 'https://id.example.test', 'bherila-auth.passkeys.rp_id' => 'example.test']);
+        $archive = DirectoryArchive::decode(DirectoryArchive::encode(app(DirectoryTransfer::class)->snapshot()));
+        $this->migrateTarget();
+        app(DirectoryTransfer::class)->import($archive['checksum'], $archive['payload'], true);
+
+        return $archive;
+    }
+
+    private function migrateTarget(): void
+    {
+        config(['database.connections.list-copy-target' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true]]);
+        DB::setDefaultConnection('list-copy-target');
+        config(['passport.connection' => 'list-copy-target']);
+        $this->artisan('migrate', ['--database' => 'list-copy-target', '--force' => true])->assertSuccessful()->run();
     }
 
     /** @return array{0: RegisteredApplication, 1: string, 2?: string} */

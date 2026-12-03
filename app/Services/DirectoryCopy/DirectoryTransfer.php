@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Services\DirectoryCopy;
 
+use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\IdentityCopy\TableSequence;
 use BWH\AuthManager\Support\Mount;
@@ -25,8 +26,9 @@ final class DirectoryTransfer
         'access_group_members' => ['id', 'access_group_id', 'subject', 'created_at', 'updated_at'],
         'access_group_clients' => ['id', 'access_group_id', 'oauth_client_id', 'created_at', 'updated_at'],
         'access_group_opt_outs' => ['id', 'access_group_id', 'subject', 'created_at', 'updated_at'],
-        'registered_applications' => ['id', 'key', 'name', 'launch_url', 'icon_url', 'enabled', 'created_at', 'updated_at'],
+        'registered_applications' => ['id', 'key', 'name', 'launch_url', 'icon_url', 'enabled', 'access_list_enabled_at', 'created_at', 'updated_at'],
         'registered_application_clients' => ['id', 'registered_application_id', 'oauth_client_id'],
+        'application_access_entries' => ['id', 'registered_application_id', 'verb', 'principal', 'principal_key', 'access_group_id', 'subject', 'effect', 'source', 'source_id', 'created_by', 'created_at', 'updated_at'],
         'access_invitations' => ['id', 'application', 'email', 'email_normalized', 'token_hash', 'pending_key', 'inviter_id', 'inviter_credential_version', 'access', 'expires_at', 'last_sent_at', 'link_handed_over', 'send_count', 'revoked_at', 'revoked_by', 'accepted_at', 'accepted_user_id', 'roles_status', 'roles_outcome', 'roles_request_id', 'roles_operation_id', 'roles_checked_at', 'requesting_client_id', 'created_at', 'updated_at'],
         'identity_tombstones' => ['id', 'public_id', 'subject', 'provider_subject', 'tombstoned_at', 'purge_after', 'provider_purged_at', 'purge_reason', 'unacknowledged_clients', 'created_at', 'updated_at'],
         'identity_tombstone_clients' => ['id', 'identity_tombstone_id', 'oauth_client_id', 'oauth_client_name', 'acknowledged_at', 'created_at', 'updated_at'],
@@ -238,6 +240,9 @@ final class DirectoryTransfer
                 if ($name === 'access_groups' && ! in_array($row['auto_join'], ['0', '1'], true)) {
                     throw new InvalidArgumentException('Directory archive has an invalid group default-access flag.');
                 }
+                if ($name === 'application_access_entries') {
+                    $this->assertAccessEntry($row);
+                }
                 if ($name === 'users' && (! ctype_digit((string) $row['credential_version'])
                     || strlen((string) $row['credential_version']) > strlen((string) PHP_INT_MAX)
                     || (strlen((string) $row['credential_version']) === strlen((string) PHP_INT_MAX)
@@ -394,6 +399,7 @@ final class DirectoryTransfer
             'access_group_clients' => ['access_group_id' => 'access_groups', 'oauth_client_id' => 'oauth_clients'],
             'access_group_opt_outs' => ['access_group_id' => 'access_groups', 'subject' => 'users'],
             'registered_application_clients' => ['registered_application_id' => 'registered_applications', 'oauth_client_id' => 'oauth_clients'],
+            'application_access_entries' => ['registered_application_id' => 'registered_applications', 'access_group_id' => 'access_groups', 'subject' => 'users', 'created_by' => 'users'],
             'access_invitations' => ['inviter_id' => 'users', 'revoked_by' => 'users', 'accepted_user_id' => 'users', 'requesting_client_id' => 'oauth_clients'],
             'identity_tombstone_clients' => ['identity_tombstone_id' => 'identity_tombstones'],
         ];
@@ -409,6 +415,32 @@ final class DirectoryTransfer
     }
 
     /** @param list<string> $columns */
+    /**
+     * An entry's principal, key and effect must agree, exactly as the provider writes them: a
+     * copied list must decide access the way the source's did.
+     *
+     * @param  array<string, string|null>  $row
+     */
+    private function assertAccessEntry(array $row): void
+    {
+        $principal = $row['principal'];
+        $valid = $row['verb'] === ApplicationAccessEntry::VERB_ACCESS
+            && in_array($principal, ApplicationAccessEntry::PRINCIPALS, true)
+            && in_array($row['effect'], ApplicationAccessEntry::EFFECTS, true)
+            && in_array($row['source'], ApplicationAccessEntry::SOURCES, true)
+            && ($principal === ApplicationAccessEntry::PRINCIPAL_GROUP) === ($row['access_group_id'] !== null)
+            && ($principal === ApplicationAccessEntry::PRINCIPAL_PERSON) === ($row['subject'] !== null)
+            && ! ($principal === ApplicationAccessEntry::PRINCIPAL_ALL_USERS && $row['effect'] === ApplicationAccessEntry::EFFECT_DENY)
+            && ($row['access_group_id'] === null || ctype_digit($row['access_group_id']))
+            && ($row['subject'] === null || ctype_digit($row['subject']))
+            && $row['principal_key'] === ApplicationAccessEntry::keyFor($principal,
+                $row['access_group_id'] === null ? null : (int) $row['access_group_id'],
+                $row['subject'] === null ? null : (int) $row['subject']);
+        if (! $valid) {
+            throw new InvalidArgumentException('Directory archive has an invalid application access entry.');
+        }
+    }
+
     private function assertColumns(Connection $db, string $table, array $columns): void
     {
         if (array_diff($columns, $db->getSchemaBuilder()->getColumnListing($table)) !== []) {
