@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * `requesting_client_id` is set when the application requested it for itself (an admission
  * invitation: no roles, admitting only to that client); null for one sent from the provider's pages.
  * `invite_code_id` is set when an invite code minted it: no roles, emailed only to its address.
+ * `registration` is set for a sign-up link someone asked for themselves: no inviter, no roles, no
+ * code, emailed only to its address.
  *
  * The token is never stored: {@see hashToken()} is what `token_hash` holds. Status is derived, so an
  * expired invitation needs no job to mark it.
@@ -53,6 +55,7 @@ class AccessInvitation extends Model
             'inviter_credential_version' => 'integer',
             'invite_code_id' => 'integer',
             'link_handed_over' => 'boolean',
+            'registration' => 'boolean',
             'verification_attempts' => 'integer',
             'verification_send_count' => 'integer',
         ];
@@ -76,6 +79,18 @@ class AccessInvitation extends Model
     public static function codePendingKey(string $application, string $emailNormalized, int $inviteCodeId): string
     {
         return hash('sha256', $application."\0".$emailNormalized."\0code\0".$inviteCodeId);
+    }
+
+    /** The pending key of a sign-up link: one pending per application and address. */
+    public static function registrationPendingKey(string $application, string $emailNormalized): string
+    {
+        return hash('sha256', $application."\0".$emailNormalized."\0registration");
+    }
+
+    /** A sign-up link its recipient asked for, at the provider's sign-up page. */
+    public function forRegistration(): bool
+    {
+        return $this->registration === true;
     }
 
     /** Minted by an invite code its recipient redeemed. */

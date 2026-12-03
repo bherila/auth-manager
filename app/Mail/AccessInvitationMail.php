@@ -11,6 +11,7 @@ use Illuminate\Mail\Mailables\Envelope;
  * The invitation email. One plain template whether or not the address has an account here, so the
  * message itself says nothing about the directory. It names the application and this service only:
  * never the inviter, whose display name is free text and would turn the message into a channel.
+ * A sign-up link someone asked for themselves gets its own wording, still one template for everyone.
  */
 class AccessInvitationMail extends Mailable
 {
@@ -20,16 +21,17 @@ class AccessInvitationMail extends Mailable
         public readonly string $applicationName,
         #[\SensitiveParameter] public readonly string $link,
         public readonly int $expiresInDays,
+        public readonly bool $registration = false,
     ) {}
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: "You're invited to {$this->applicationName}");
+        return new Envelope(subject: $this->registration ? "Finish signing up for {$this->applicationName}" : "You're invited to {$this->applicationName}");
     }
 
     public function content(): Content
     {
-        return new Content(markdown: 'emails.access-invitation', with: [
+        return new Content(markdown: $this->registration ? 'emails.sign-up' : 'emails.access-invitation', with: [
             'serviceName' => (string) config('app.name'),
         ]);
     }

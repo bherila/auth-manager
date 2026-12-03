@@ -16,13 +16,20 @@ final class ApplicationRegistration
         }
         $application = RegisteredApplication::query()->where('enabled', true)
             ->whereHas('clients', fn ($query) => $query->whereKey($client->getKey()))->first();
+
+        return $application instanceof RegisteredApplication && $this->takesSignUps($application) ? $application : null;
+    }
+
+    /**
+     * Whether people without an account may sign up for the application, through its own pages or
+     * the provider's: it is enabled, the operator listed it, and with an active access list, the
+     * list allows Everyone.
+     */
+    public function takesSignUps(RegisteredApplication $application): bool
+    {
         $allowed = config('auth-manager.application_registration.applications', []);
 
-        if (! $application instanceof RegisteredApplication || ! is_array($allowed) || ! in_array($application->key, $allowed, true)) {
-            return null;
-        }
-
-        // With an active access list, sign-up also needs the list to allow Everyone.
-        return app(ApplicationAccessLists::class)->allowsSignUp($application) === false ? null : $application;
+        return $application->enabled && is_array($allowed) && in_array($application->key, $allowed, true)
+            && app(ApplicationAccessLists::class)->allowsSignUp($application) !== false;
     }
 }

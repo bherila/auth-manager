@@ -1,8 +1,8 @@
 @extends('layouts.app')
-@section('title', 'Invitation accepted')
+@section('title', ($result['registration'] ?? false) ? 'Signed up' : 'Invitation accepted')
 @section('content')
 <main class="mx-auto max-w-xl space-y-5 px-6 py-10">
-    <h1 class="text-2xl font-semibold">Invitation accepted</h1>
+    <h1 class="text-2xl font-semibold">{{ ($result['registration'] ?? false) ? "You're signed up" : 'Invitation accepted' }}</h1>
     <p role="status">You can now sign in to {{ $result['application'] }} with this account.</p>
     @unless($result['roles_applied'])
         <p>The access the invitation offered could not be set up yet. The people who manage {{ $result['application'] }} can see this and give you access.</p>

@@ -15,15 +15,17 @@ final class DirectoryArchive
      * `access_group_opt_outs`. 5: application access lists, `application_access_entries`,
      * `application_admissions`, `application_invite_allowances`, `application_invite_codes`,
      * `application_invite_code_redemptions`, `registered_applications.access_list_enabled_at` and
-     * `default_invite_allowance`, and `access_invitations.invite_code_id`.
+     * `default_invite_allowance`, and `access_invitations.invite_code_id`. 6:
+     * `access_invitations.registration`.
      */
-    public const VERSION = 5;
+    public const VERSION = 6;
 
     /**
      * Versions still read. A version 2 archive's subjects were its account ids; an archive
-     * older than 4 had no default groups and no opt-outs; one older than 5 had no access lists.
+     * older than 4 had no default groups and no opt-outs; one older than 5 had no access lists;
+     * one older than 6 had no sign-up links.
      */
-    public const READABLE = [2, 3, 4, 5];
+    public const READABLE = [2, 3, 4, 5, 6];
 
     public const MAX_BYTES = 67108864;
 
@@ -73,6 +75,9 @@ final class DirectoryArchive
         }
         if ($envelope['version'] < 5) {
             $payload = self::fromVersion4($payload);
+        }
+        if ($envelope['version'] < 6) {
+            $payload = self::fromVersion5($payload);
         }
 
         return ['checksum' => $envelope['sha256'], 'payload' => $payload];
@@ -199,6 +204,25 @@ final class DirectoryArchive
             $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'application_admissions', 'application_invite_allowances', 1);
             $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'application_invite_allowances', 'application_invite_codes', 1);
             $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'application_invite_codes', 'application_invite_code_redemptions', 1);
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Version 5 predates sign-up links: no invitation was one. Add a packed '0' `registration` after
+     * each invitation's `invite_code_id`. Anything malformed is left for the import's validation
+     * to refuse.
+     *
+     * @param  array<mixed>  $payload
+     * @return array<mixed>
+     */
+    private static function fromVersion5(array $payload): array
+    {
+        if (isset($payload['tables']['access_invitations']) && is_array($payload['tables']['access_invitations'])) {
+            $payload['tables']['access_invitations'] = array_map(static fn (mixed $row): mixed => is_array($row)
+                ? self::insertAfter($row, 'invite_code_id', 'registration', base64_encode('0'))
+                : $row, $payload['tables']['access_invitations']);
         }
 
         return $payload;
