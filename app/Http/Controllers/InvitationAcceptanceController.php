@@ -12,6 +12,7 @@ use BWH\AuthManager\Services\Invitations\InvitationCodeRejected;
 use BWH\AuthManager\Services\Invitations\InvitationRoles;
 use BWH\AuthManager\Services\Invitations\InvitationUnavailable;
 use BWH\AuthManager\Support\ApplicationInvitations;
+use BWH\AuthManager\Support\ApplicationRegistration;
 use BWH\AuthManager\Support\DelegatedAccessPermissions;
 use Closure;
 use Illuminate\Contracts\View\View;
@@ -41,6 +42,7 @@ class InvitationAcceptanceController extends Controller
         private readonly DelegatedAccessPermissions $permissions,
         private readonly ApplicationInvitations $applicationInvitations,
         private readonly InvitationAddressVerification $verification,
+        private readonly ApplicationRegistration $registration,
     ) {}
 
     public function show(Request $request, #[SensitiveParameter] string $token): View|Response
@@ -55,6 +57,7 @@ class InvitationAcceptanceController extends Controller
             'applicationName' => $this->applicationName($invitation),
             'state' => $this->state($request, $invitation, $this->account($invitation)),
             'needsCode' => $invitation->requestedByApplication(),
+            'registration' => $invitation->forRegistration(),
             'codeLive' => $invitation->verificationCodeLive(),
             'codeMinutes' => $this->verification->expiresMinutes(),
         ]);
@@ -129,13 +132,14 @@ class InvitationAcceptanceController extends Controller
 
         // After the acceptance has committed: the person is admitted whatever happens here. An
         // application's own invitation carries no roles; the application sets up its access.
-        $roles = $invitation->requestedByApplication() || $invitation->fromCode() ? AccessInvitation::ROLES_APPLIED : $this->roles->apply($invitation->fresh(), $person);
+        $roles = $invitation->requestedByApplication() || $invitation->fromCode() || $invitation->forRegistration() ? AccessInvitation::ROLES_APPLIED : $this->roles->apply($invitation->fresh(), $person);
         $registration = RegisteredApplication::query()->where('key', $invitation->application)->first();
 
         return redirect()->route('auth-manager.invitations.accepted')->with('invitation_result', [
             'application' => $this->applicationName($invitation),
             'launch_url' => $registration?->launch_url,
             'roles_applied' => $roles === AccessInvitation::ROLES_APPLIED,
+            'registration' => $invitation->forRegistration(),
         ]);
     }
 
@@ -170,11 +174,18 @@ class InvitationAcceptanceController extends Controller
      * The pending invitation, while its own path is switched on: the provider's invitations for one
      * sent from its pages; for one an application requested, that application still listed and its
      * requesting client still one of its sign-in clients; for one an invite code minted, its
-     * application's access list active. One answer otherwise.
+     * application's access list active; for a sign-up link, its application still taking sign-ups.
+     * One answer otherwise.
      */
     private function pending(#[SensitiveParameter] string $token): ?AccessInvitation
     {
         $invitation = $this->invitations->findPending($token);
+        if ($invitation instanceof AccessInvitation && $invitation->forRegistration()) {
+            // A sign-up link needs only its application to still take sign-ups.
+            $application = RegisteredApplication::query()->where('key', $invitation->application)->first();
+
+            return $application instanceof RegisteredApplication && $this->registration->takesSignUps($application) ? $invitation : null;
+        }
         if ($invitation instanceof AccessInvitation && $invitation->fromCode()) {
             // An invite code's invitation needs only its application's list to be active.
             return RegisteredApplication::query()->where('key', $invitation->application)->where('enabled', true)->first()?->hasActiveAccessList() === true

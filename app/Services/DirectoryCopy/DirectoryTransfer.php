@@ -33,7 +33,7 @@ final class DirectoryTransfer
         'application_invite_allowances' => ['id', 'registered_application_id', 'subject', 'remaining', 'expires_at', 'issued_by', 'created_at', 'updated_at'],
         'application_invite_codes' => ['id', 'registered_application_id', 'code_hash', 'hint', 'label', 'owner', 'max_uses', 'uses', 'expires_at', 'revoked_at', 'revoked_by', 'created_by', 'payload', 'created_at', 'updated_at'],
         'application_invite_code_redemptions' => ['id', 'application_invite_code_id', 'user_id', 'redeemed_at'],
-        'access_invitations' => ['id', 'application', 'email', 'email_normalized', 'token_hash', 'pending_key', 'inviter_id', 'inviter_credential_version', 'access', 'expires_at', 'last_sent_at', 'link_handed_over', 'send_count', 'revoked_at', 'revoked_by', 'accepted_at', 'accepted_user_id', 'roles_status', 'roles_outcome', 'roles_request_id', 'roles_operation_id', 'roles_checked_at', 'requesting_client_id', 'invite_code_id', 'created_at', 'updated_at'],
+        'access_invitations' => ['id', 'application', 'email', 'email_normalized', 'token_hash', 'pending_key', 'inviter_id', 'inviter_credential_version', 'access', 'expires_at', 'last_sent_at', 'link_handed_over', 'send_count', 'revoked_at', 'revoked_by', 'accepted_at', 'accepted_user_id', 'roles_status', 'roles_outcome', 'roles_request_id', 'roles_operation_id', 'roles_checked_at', 'requesting_client_id', 'invite_code_id', 'registration', 'created_at', 'updated_at'],
         'identity_tombstones' => ['id', 'public_id', 'subject', 'provider_subject', 'tombstoned_at', 'purge_after', 'provider_purged_at', 'purge_reason', 'unacknowledged_clients', 'created_at', 'updated_at'],
         'identity_tombstone_clients' => ['id', 'identity_tombstone_id', 'oauth_client_id', 'oauth_client_name', 'acknowledged_at', 'created_at', 'updated_at'],
     ];
@@ -87,6 +87,12 @@ final class DirectoryTransfer
                     foreach ($rows as &$row) {
                         // Drivers return a boolean column as bool, int or string; carry one form.
                         $row['auto_join'] = (bool) $row['auto_join'] ? '1' : '0';
+                    }
+                    unset($row);
+                }
+                if ($name === 'access_invitations') {
+                    foreach ($rows as &$row) {
+                        $row['registration'] = (bool) $row['registration'] ? '1' : '0';
                     }
                     unset($row);
                 }
@@ -243,6 +249,9 @@ final class DirectoryTransfer
                 }
                 if ($name === 'access_groups' && ! in_array($row['auto_join'], ['0', '1'], true)) {
                     throw new InvalidArgumentException('Directory archive has an invalid group default-access flag.');
+                }
+                if ($name === 'access_invitations' && ! in_array($row['registration'], ['0', '1'], true)) {
+                    throw new InvalidArgumentException('Directory archive has an invalid invitation sign-up flag.');
                 }
                 if ($name === 'application_access_entries') {
                     $this->assertAccessEntry($row);

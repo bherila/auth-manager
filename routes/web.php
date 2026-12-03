@@ -19,6 +19,7 @@ use BWH\AuthManager\Http\Controllers\InviteCodeController;
 use BWH\AuthManager\Http\Controllers\LoginController;
 use BWH\AuthManager\Http\Controllers\OAuthUserController;
 use BWH\AuthManager\Http\Controllers\PasswordResetController;
+use BWH\AuthManager\Http\Controllers\SignUpController;
 use BWH\AuthManager\Http\Middleware\ApplicationAccessResponse;
 use BWH\AuthManager\Http\Middleware\Authenticate;
 use BWH\AuthManager\Http\Middleware\RequireProviderAdmin;
@@ -152,6 +153,14 @@ Route::middleware([Authenticate::class, RequireActiveUser::class, ApplicationAcc
 Route::middleware([ApplicationAccessResponse::class])->prefix('/codes')->group(function (): void {
     Route::get('/', [InviteCodeController::class, 'show'])->middleware('throttle:auth-manager.invitations')->name('invite-codes.show');
     Route::post('/', [InviteCodeController::class, 'redeem'])->middleware('throttle:auth-manager.invite-codes')->name('invite-codes.redeem');
+});
+
+// The provider's sign-up page for an application that takes sign-ups: signed in or not. Asking for a
+// link sends email, so it has its own per-IP budget.
+Route::middleware([ApplicationAccessResponse::class])->prefix('/sign-up/{application}')->where(['application' => '[a-z][a-z0-9-]{0,63}'])->group(function (): void {
+    Route::get('/', [SignUpController::class, 'show'])->middleware('throttle:auth-manager.invitations')->name('sign-up.show');
+    Route::post('/', [SignUpController::class, 'store'])->middleware('throttle:auth-manager.sign-up')->name('sign-up.store');
+    Route::get('/sign-in', [SignUpController::class, 'signIn'])->middleware('throttle:auth-manager.invitations')->name('sign-up.sign-in');
 });
 
 // An invitation link, for its recipient: signed in or not.

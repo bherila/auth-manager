@@ -14,6 +14,7 @@ use BWH\AuthManager\Services\AccessLists\InviteAuthority;
 use BWH\AuthManager\Services\AccessLists\InviteRefused;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Support\ApplicationInvitations;
+use BWH\AuthManager\Support\ApplicationRegistration;
 use BWH\AuthManager\Support\StaticApplicationClients;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -145,6 +146,58 @@ final class AccessInvitationService
             ]);
             $this->audit->record(InvitationAudit::CREATED, $invitation, $request, null, metadata: [
                 'via' => 'code', 'invite_code_id' => $code->getKey(), 'replaced' => $previous->count(),
+            ]);
+
+            return $invitation;
+        }));
+
+        return new IssuedInvitation($invitation, $this->link($token), $this->deliver($request, null, $invitation, $application, $token));
+    }
+
+    /**
+     * The sign-up link someone asked for at the provider's sign-up page (docs/application-registration.md,
+     * "Sign-up page"). Like an invite code's invitation it carries no inviter and no roles, and its
+     * link goes to the address only, so opening it proves the address. Accepting it creates the
+     * account, or admits an existing one, with a `registration` admission. Asking again for the same
+     * address replaces the pending link.
+     *
+     * Creating one never looks anybody up, so the page answers the same whether or not the address
+     * has an account; the link decides, when its recipient opens it.
+     *
+     * @throws ValidationException
+     */
+    public function createForRegistration(Request $request, RegisteredApplication $application, string $email): IssuedInvitation
+    {
+        $email = trim($email);
+        $normalized = AccessInvitation::normalizeEmail($email);
+        $recipientKey = 'access-invite-recipient:'.hash('sha256', $normalized);
+        if (RateLimiter::tooManyAttempts($recipientKey, max(1, (int) config('delegated-access.invitations.per_recipient_per_day', 5)))) {
+            throw ValidationException::withMessages(['email' => 'Too many emails went to this address today. Try again tomorrow.']);
+        }
+        RateLimiter::hit($recipientKey, 86400);
+        $token = $this->newToken();
+
+        $invitation = $this->serialized(fn (): AccessInvitation => DB::transaction(function () use ($request, $application, $email, $normalized, $token): AccessInvitation {
+            $pendingKey = AccessInvitation::registrationPendingKey($application->key, $normalized);
+            $previous = AccessInvitation::query()->where('pending_key', $pendingKey)->lockForUpdate()->get();
+            foreach ($previous as $replaced) {
+                $replaced->forceFill(['pending_key' => null, ...($replaced->isPending() ? ['revoked_at' => now()] : [])])->save();
+            }
+            $invitation = AccessInvitation::query()->create([
+                'application' => $application->key,
+                'registration' => true,
+                'email' => $email,
+                'email_normalized' => $normalized,
+                'token_hash' => AccessInvitation::hashToken($token),
+                'pending_key' => $pendingKey,
+                'link_handed_over' => false,
+                'inviter_id' => null,
+                'inviter_credential_version' => 0,
+                'access' => ['application_admin' => false, 'workspaces' => []],
+                'expires_at' => now()->addDays($this->expiresAfterDays()),
+            ]);
+            $this->audit->record(InvitationAudit::CREATED, $invitation, $request, null, metadata: [
+                'via' => 'registration', 'replaced' => $previous->count(),
             ]);
 
             return $invitation;
@@ -300,10 +353,12 @@ final class AccessInvitationService
     private function supersede(User $actor, string $application, string $normalized, ?int $except, ?RequestingClient $via = null): array
     {
         // Only invitations from the same path: an application's own never revokes one sent from the
-        // provider's pages (which may carry roles), nor one requested through another client.
+        // provider's pages (which may carry roles), nor one requested through another client. Nor
+        // does an invitation revoke a sign-up link its recipient asked for.
         $holders = AccessInvitation::query()
             ->where('application', $application)
             ->where('email_normalized', $normalized)
+            ->where('registration', false)
             ->when($via === null, fn ($query) => $query->whereNull('requesting_client_id'),
                 fn ($query) => $query->where('requesting_client_id', $via->clientId))
             ->whereNotNull('pending_key')
@@ -421,9 +476,12 @@ final class AccessInvitationService
             }
             // An application's own invitation admits to its requesting client alone, and only while that
             // client may still request invitations for the application.
-            $clientIds = $locked->requesting_client_id !== null
-                ? array_values(array_filter([$this->applicationInvitations->admittingClient($locked)]))
-                : $this->clientIds($locked->application);
+            $clientIds = match (true) {
+                $locked->requesting_client_id !== null => array_values(array_filter([$this->applicationInvitations->admittingClient($locked)])),
+                // A sign-up link admits only while the application still takes sign-ups.
+                $locked->forRegistration() => $this->signUpOpen($locked->application) ? $this->clientIds($locked->application) : [],
+                default => $this->clientIds($locked->application),
+            };
             if ($clientIds === []) {
                 throw new InvitationUnavailable('application_unavailable');
             }
@@ -472,16 +530,18 @@ final class AccessInvitationService
             $code = $locked->invite_code_id === null ? null : $this->spendCode($locked, $person);
             $locked->forceFill(['accepted_at' => now(), 'accepted_user_id' => $person->getKey(), 'pending_key' => null])->save();
             $granted = [];
-            [$source, $sourceId] = $code === null
-                ? [ApplicationAccessEntry::SOURCE_INVITATION, (string) $locked->getKey()]
-                : [ApplicationAccessEntry::SOURCE_CODE, (string) $code->getKey()];
+            [$source, $sourceId] = match (true) {
+                $code !== null => [ApplicationAccessEntry::SOURCE_CODE, (string) $code->getKey()],
+                $locked->forRegistration() => [ApplicationAccessEntry::SOURCE_REGISTRATION, (string) $locked->getKey()],
+                default => [ApplicationAccessEntry::SOURCE_INVITATION, (string) $locked->getKey()],
+            };
             foreach ($clientIds as $clientId) {
                 if ($this->grants->grant((string) $person->getKey(), $clientId, $source, $locked->inviter_id === null ? null : (int) $locked->inviter_id, $sourceId)) {
                     $granted[] = $clientId;
                 }
             }
             if ($created) {
-                app(AccessGroupService::class)->joinDefaultGroups($person, AccessGroupService::JOINED_BY_INVITATION);
+                app(AccessGroupService::class)->joinDefaultGroups($person, $locked->forRegistration() ? AccessGroupService::JOINED_BY_APPLICATION_REGISTRATION : AccessGroupService::JOINED_BY_INVITATION);
             }
             $this->audit->record(InvitationAudit::ACCEPTED, $locked, $request, $person, $person, metadata: [
                 'account_created' => $created, 'oauth_client_ids' => $granted, 'link_handed_over' => $locked->link_handed_over,
@@ -563,6 +623,14 @@ final class AccessInvitationService
         return max(1, (int) config('delegated-access.invitations.expires_after_days', 7));
     }
 
+    /** Whether the application still takes sign-ups ({@see ApplicationRegistration::takesSignUps()}). */
+    private function signUpOpen(string $application): bool
+    {
+        $registration = RegisteredApplication::query()->where('key', $application)->first();
+
+        return $registration instanceof RegisteredApplication && app(ApplicationRegistration::class)->takesSignUps($registration);
+    }
+
     /**
      * @return list<string> the eligible static clients of the enabled registration
      */
@@ -582,7 +650,7 @@ final class AccessInvitationService
     private function deliver(Request $request, ?User $actor, AccessInvitation $invitation, RegisteredApplication $application, #[SensitiveParameter] string $token, ?RequestingClient $via = null): bool
     {
         try {
-            Mail::to($invitation->email)->send(new AccessInvitationMail($application->name, $this->link($token), $this->expiresAfterDays()));
+            Mail::to($invitation->email)->send(new AccessInvitationMail($application->name, $this->link($token), $this->expiresAfterDays(), $invitation->forRegistration()));
             $sent = true;
         } catch (Throwable $failure) {
             // Never the message or the transport's text: either could carry the link or a credential.

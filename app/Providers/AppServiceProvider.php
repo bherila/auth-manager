@@ -134,6 +134,12 @@ class AppServiceProvider extends ServiceProvider
             Limit::perHour((int) config('auth-manager.invite_codes.per_ip_per_hour', 20))->by('invite-codes-hour:'.$request->ip()),
         ]);
 
+        // Asking for a sign-up link, per client IP: each one sends an email.
+        RateLimiter::for('auth-manager.sign-up', static fn (Request $request): array => [
+            Limit::perMinute(5)->by('sign-up-minute:'.$request->ip()),
+            Limit::perHour((int) config('auth-manager.sign_up.per_ip_per_hour', 20))->by('sign-up-hour:'.$request->ip()),
+        ]);
+
         Event::listen(Login::class, static function (Login $event): void {
             if ($event->user instanceof User && request()->hasSession()) {
                 request()->session()->put(
