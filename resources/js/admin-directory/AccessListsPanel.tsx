@@ -328,7 +328,7 @@ export function AccessListsPanel({ groups, onChanged, onError }: AccessListsPane
   return (
     <div className="space-y-4">
       <p className="text-muted-foreground max-w-3xl text-sm">
-        An application&apos;s access list decides who may sign in to it: All users, groups and people, each allowed or denied. A deny always wins.
+        An application&apos;s access list decides who may sign in to it: Everyone, All users, Administrators, groups and people, each allowed or denied. A deny always wins.
         What people can do inside the application stays with the application.
       </p>
       {applications.length === 0 ? (
