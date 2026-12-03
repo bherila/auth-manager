@@ -12,15 +12,18 @@ final class DirectoryArchive
     /**
      * 2: access groups and the direct-grant flag. 3: `users.subject` and
      * `identity_tombstones.provider_subject`. 4: default access, `access_groups.auto_join` and
-     * `access_group_opt_outs`.
+     * `access_group_opt_outs`. 5: application access lists, `application_access_entries`,
+     * `application_admissions`, `application_invite_allowances`, `application_invite_codes`,
+     * `application_invite_code_redemptions`, `registered_applications.access_list_enabled_at` and
+     * `default_invite_allowance`, and `access_invitations.invite_code_id`.
      */
-    public const VERSION = 4;
+    public const VERSION = 5;
 
     /**
      * Versions still read. A version 2 archive's subjects were its account ids; an archive
-     * older than 4 had no default groups and no opt-outs.
+     * older than 4 had no default groups and no opt-outs; one older than 5 had no access lists.
      */
-    public const READABLE = [2, 3, 4];
+    public const READABLE = [2, 3, 4, 5];
 
     public const MAX_BYTES = 67108864;
 
@@ -67,6 +70,9 @@ final class DirectoryArchive
         }
         if ($envelope['version'] < 4) {
             $payload = self::fromVersion3($payload);
+        }
+        if ($envelope['version'] < 5) {
+            $payload = self::fromVersion4($payload);
         }
 
         return ['checksum' => $envelope['sha256'], 'payload' => $payload];
@@ -147,6 +153,52 @@ final class DirectoryArchive
         $payload['tables'] = self::insertAfter($payload['tables'], 'access_group_clients', 'access_group_opt_outs', []);
         if (isset($payload['sequence_floors']) && is_array($payload['sequence_floors'])) {
             $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'access_group_clients', 'access_group_opt_outs', 1);
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Version 4 predates access lists: no application had one. Add a null
+     * `access_list_enabled_at` and `default_invite_allowance` after each application's
+     * `enabled`, a null `invite_code_id` after each invitation's `requesting_client_id`, and
+     * empty entries, admissions, allowances and codes tables with their identifier floors, each
+     * in its version 5 position. Anything malformed is left for
+     * the import's validation to refuse.
+     *
+     * @param  array<mixed>  $payload
+     * @return array<mixed>
+     */
+    private static function fromVersion4(array $payload): array
+    {
+        if (! isset($payload['tables']) || ! is_array($payload['tables'])) {
+            return $payload;
+        }
+        if (isset($payload['tables']['registered_applications']) && is_array($payload['tables']['registered_applications'])) {
+            $payload['tables']['registered_applications'] = array_map(static function (mixed $row): mixed {
+                if (! is_array($row) || ! array_key_exists('enabled', $row) || array_key_exists('access_list_enabled_at', $row)) {
+                    return $row;
+                }
+
+                return self::insertAfter(self::insertAfter($row, 'enabled', 'access_list_enabled_at', null), 'access_list_enabled_at', 'default_invite_allowance', null);
+            }, $payload['tables']['registered_applications']);
+        }
+        $payload['tables'] = self::insertAfter($payload['tables'], 'registered_application_clients', 'application_access_entries', []);
+        $payload['tables'] = self::insertAfter($payload['tables'], 'application_access_entries', 'application_admissions', []);
+        $payload['tables'] = self::insertAfter($payload['tables'], 'application_admissions', 'application_invite_allowances', []);
+        $payload['tables'] = self::insertAfter($payload['tables'], 'application_invite_allowances', 'application_invite_codes', []);
+        $payload['tables'] = self::insertAfter($payload['tables'], 'application_invite_codes', 'application_invite_code_redemptions', []);
+        if (isset($payload['tables']['access_invitations']) && is_array($payload['tables']['access_invitations'])) {
+            $payload['tables']['access_invitations'] = array_map(static fn (mixed $row): mixed => ! is_array($row) || ! array_key_exists('requesting_client_id', $row) || array_key_exists('invite_code_id', $row)
+                ? $row
+                : self::insertAfter($row, 'requesting_client_id', 'invite_code_id', null), $payload['tables']['access_invitations']);
+        }
+        if (isset($payload['sequence_floors']) && is_array($payload['sequence_floors'])) {
+            $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'registered_application_clients', 'application_access_entries', 1);
+            $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'application_access_entries', 'application_admissions', 1);
+            $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'application_admissions', 'application_invite_allowances', 1);
+            $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'application_invite_allowances', 'application_invite_codes', 1);
+            $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'application_invite_codes', 'application_invite_code_redemptions', 1);
         }
 
         return $payload;

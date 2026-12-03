@@ -128,6 +128,12 @@ class AppServiceProvider extends ServiceProvider
         // Invitation links, per client IP: opening one, accepting one, signing in or out from one.
         RateLimiter::for('auth-manager.invitations', static fn (Request $request): Limit => Limit::perMinute(30)->by('invitations:'.$request->ip()));
 
+        // Entering an invite code, per client IP: a chosen code may be short, so guesses are scarce.
+        RateLimiter::for('auth-manager.invite-codes', static fn (Request $request): array => [
+            Limit::perMinute(5)->by('invite-codes-minute:'.$request->ip()),
+            Limit::perHour((int) config('auth-manager.invite_codes.per_ip_per_hour', 20))->by('invite-codes-hour:'.$request->ip()),
+        ]);
+
         Event::listen(Login::class, static function (Login $event): void {
             if ($event->user instanceof User && request()->hasSession()) {
                 request()->session()->put(

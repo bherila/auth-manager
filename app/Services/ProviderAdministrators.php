@@ -5,6 +5,8 @@ namespace BWH\AuthManager\Services;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
+use BWH\AuthManager\Services\Invitations\RequestingClient;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +17,7 @@ final class ProviderAdministrators
 {
     public const CONFIRMATION_KEY = 'provider_administration_confirmation';
 
-    public function __construct(private readonly OAuthTokenRevocationService $tokens) {}
+    public function __construct(private readonly OAuthTokenRevocationService $tokens, private readonly ApplicationAccessLists $lists) {}
 
     /** @return Collection<int, User> */
     public function lockDirectory(): Collection
@@ -57,6 +59,24 @@ final class ProviderAdministrators
         return $locked;
     }
 
+    /**
+     * The actor of an access-list change: a provider administrator on the provider's own pages, or,
+     * through an application's client ({@see RequestingClient}), any person who may still sign in,
+     * since the application decided before calling.
+     *
+     * @param  Collection<int, User>  $users
+     */
+    public function actorOrApplicationPerson(Collection $users, User $actor, Request $request, ?RequestingClient $via): User
+    {
+        if ($via === null) {
+            return $this->actor($users, $actor, $request);
+        }
+        $locked = $users->first(static fn (User $user): bool => $user->getKey() === $actor->getKey());
+        abort_unless($locked instanceof User && $locked->canLogin(), 403);
+
+        return $locked;
+    }
+
     /** @param Collection<int, User> $users */
     public function preserveRecoveryAdministrator(Collection $users, User $target, string $action): void
     {
@@ -88,5 +108,10 @@ final class ProviderAdministrators
         DB::table('trusted_devices')->where('user_id', $user->getKey())->delete();
         DB::table(config('bherila-auth.two_factor.table', 'auth_two_factor_attempts'))->where('user_id', $user->getKey())->delete();
         DB::table('password_reset_tokens')->where('email', $user->email)->delete();
+        // Every role change passes through here: the built-in Administrators principal of each
+        // access list follows the role as it is now.
+        foreach ($this->lists->governed() as $application) {
+            $this->lists->reconcilePerson((string) $user->getKey(), $application);
+        }
     }
 }

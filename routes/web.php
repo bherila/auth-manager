@@ -3,6 +3,7 @@
 use BWH\Auth\Http\Middleware\RequireActiveUser;
 use BWH\AuthManager\Http\Controllers\AccessGroupAdminController;
 use BWH\AuthManager\Http\Controllers\AccessInvitationController;
+use BWH\AuthManager\Http\Controllers\AccessListAdminController;
 use BWH\AuthManager\Http\Controllers\AccountSettingsController;
 use BWH\AuthManager\Http\Controllers\ApplicationAccessController;
 use BWH\AuthManager\Http\Controllers\ApplicationRegistryController;
@@ -14,6 +15,7 @@ use BWH\AuthManager\Http\Controllers\EmailProofController;
 use BWH\AuthManager\Http\Controllers\HomeController;
 use BWH\AuthManager\Http\Controllers\IdentityLifecycleController;
 use BWH\AuthManager\Http\Controllers\InvitationAcceptanceController;
+use BWH\AuthManager\Http\Controllers\InviteCodeController;
 use BWH\AuthManager\Http\Controllers\LoginController;
 use BWH\AuthManager\Http\Controllers\OAuthUserController;
 use BWH\AuthManager\Http\Controllers\PasswordResetController;
@@ -100,6 +102,18 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
         Route::put('/groups/{group}/auto-join', [AccessGroupAdminController::class, 'setAutoJoin'])->whereNumber('group');
         Route::put('/groups/{group}/clients/{client}', [AccessGroupAdminController::class, 'addClient'])->whereNumber('group');
         Route::delete('/groups/{group}/clients/{client}', [AccessGroupAdminController::class, 'removeClient'])->whereNumber('group');
+        Route::get('/access-lists', [AccessListAdminController::class, 'applications']);
+        Route::prefix('/applications/{application:key}/access')->group(function (): void {
+            Route::get('/', [AccessListAdminController::class, 'index']);
+            Route::put('/entries', [AccessListAdminController::class, 'update']);
+            Route::delete('/entries/{entry}', [AccessListAdminController::class, 'destroy'])->whereNumber('entry');
+            Route::get('/effective/{user}', [AccessListAdminController::class, 'effective'])->whereNumber('user');
+            Route::put('/invite-settings', [AccessListAdminController::class, 'updateInviteSettings']);
+            Route::put('/allowances/{user}', [AccessListAdminController::class, 'updateAllowance'])->whereNumber('user');
+            Route::delete('/allowances/{user}', [AccessListAdminController::class, 'destroyAllowance'])->whereNumber('user');
+            Route::post('/codes', [AccessListAdminController::class, 'storeCode']);
+            Route::delete('/codes/{code}', [AccessListAdminController::class, 'revokeCode'])->whereNumber('code');
+        });
     });
 });
 
@@ -132,6 +146,13 @@ Route::middleware([Authenticate::class, RequireActiveUser::class, ApplicationAcc
         Route::post('/invitations/{invitation}/revoke', [AccessInvitationController::class, 'revoke'])
             ->whereNumber('invitation')->name('applications.access.invitations.revoke');
     });
+
+// Where an invite code is entered: signed in or not. Its own per-IP budget, tighter than links':
+// a chosen code can be short.
+Route::middleware([ApplicationAccessResponse::class])->prefix('/codes')->group(function (): void {
+    Route::get('/', [InviteCodeController::class, 'show'])->middleware('throttle:auth-manager.invitations')->name('invite-codes.show');
+    Route::post('/', [InviteCodeController::class, 'redeem'])->middleware('throttle:auth-manager.invite-codes')->name('invite-codes.redeem');
+});
 
 // An invitation link, for its recipient: signed in or not.
 Route::middleware([ApplicationAccessResponse::class, 'throttle:auth-manager.invitations'])->prefix('/invitations')->group(function (): void {

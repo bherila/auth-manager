@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Services;
 
 use BWH\Auth\Models\AuthAuditLog;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\IdentityTombstone;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\User;
@@ -84,7 +85,7 @@ final class TestLoginService
                 'user_role' => 'user', 'is_test_login' => true, 'test_login_expires_at' => $expiry,
             ])->save();
             foreach ($clientIds as $id) {
-                $this->grants->grant((string) $user->getKey(), $id);
+                $this->grants->grant((string) $user->getKey(), $id, ApplicationAccessEntry::SOURCE_TEST_LOGIN);
             }
             $this->audit($user, 'test_login_created', ['expires_at' => $expiry->toIso8601String(), 'oauth_client_ids' => $clientIds]);
             $deliverCredentials($user, $password);

@@ -2,16 +2,16 @@
 
 namespace BWH\AuthManager\Services;
 
+use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\User;
-use BWH\AuthManager\Support\Mount;
-use BWH\AuthManager\Support\StaticApplicationClients;
+use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class OAuthClientGrantService
 {
-    public function __construct(private readonly OAuthTokenRevocationService $tokens, private readonly StaticApplicationClients $clients) {}
+    public function __construct(private readonly OAuthTokenRevocationService $tokens, private readonly ApplicationAccessLists $lists) {}
 
     public function allows(string $subject, string $clientId, bool $lockForUpdate = false): bool
     {
@@ -22,7 +22,7 @@ class OAuthClientGrantService
                 $client->lockForUpdate();
             }
             $client = $client->first();
-            if (! $user->canLogin() || ! $client instanceof PassportClient || ! $this->eligibleTestClient($client)) {
+            if (! $user->canLogin() || ! $client instanceof PassportClient || ! $this->lists->eligibleTestClient($client)) {
                 return false;
             }
         }
@@ -50,14 +50,40 @@ class OAuthClientGrantService
     /**
      * Record a direct grant. True when the person had no direct grant before, including when
      * they already reached the application through a group.
+     *
+     * When the client's application has an active access list, the grant is a person entry on
+     * that list (with $source as its provenance) and covers every client of the application.
+     * Only an administrator's grant replaces a deny entry; any other source leaves the person
+     * kept out and returns false.
+     *
+     * @param  ApplicationAccessEntry::SOURCE_*  $source
      */
-    public function grant(string $subject, string $clientId): bool
+    public function grant(string $subject, string $clientId, string $source = ApplicationAccessEntry::SOURCE_ADMINISTRATOR, ?int $actor = null, ?string $sourceId = null): bool
     {
         if (User::query()->find($subject)?->isTestLogin()) {
             $client = PassportClient::query()->find($clientId);
-            if (! $client instanceof PassportClient || ! $this->eligibleTestClient($client)) {
+            if (! $client instanceof PassportClient || ! $this->lists->eligibleTestClient($client)) {
                 throw ValidationException::withMessages(['client' => 'Test logins require an active static authorization-code client.']);
             }
+        }
+
+        $application = $this->lists->governing($clientId);
+        if ($application !== null) {
+            return DB::transaction(function () use ($application, $subject, $source, $actor, $sourceId): bool {
+                $put = $this->lists->put(
+                    $application,
+                    ApplicationAccessEntry::PRINCIPAL_PERSON,
+                    ApplicationAccessEntry::EFFECT_ALLOW,
+                    $source,
+                    subject: (int) $subject,
+                    createdBy: $actor,
+                    sourceId: $sourceId,
+                    overrideDeny: $source === ApplicationAccessEntry::SOURCE_ADMINISTRATOR,
+                );
+                $this->lists->reconcilePerson($subject, $application);
+
+                return $put['changed'] && $put['entry']->effect === ApplicationAccessEntry::EFFECT_ALLOW;
+            });
         }
 
         $inserted = DB::table('oauth_client_grants')->insertOrIgnore([
@@ -79,10 +105,26 @@ class OAuthClientGrantService
      * Remove a direct grant through this boundary so its existing tokens are revoked atomically.
      * While a group still grants the application, the person keeps access and their tokens:
      * only the direct grant goes. A grant held only through a group is not changed here.
+     *
+     * When the client's application has an active access list, this removes the person's
+     * allow entry; their other entries (groups, All users) still apply.
      */
     public function revoke(string $subject, string $clientId): bool
     {
         return DB::transaction(function () use ($subject, $clientId): bool {
+            $application = $this->lists->governing($clientId);
+            if ($application !== null) {
+                $key = ApplicationAccessEntry::keyFor(ApplicationAccessEntry::PRINCIPAL_PERSON, subject: (int) $subject);
+                $entry = $this->lists->entries($application)->firstWhere('principal_key', $key);
+                if (! $entry instanceof ApplicationAccessEntry || $entry->effect !== ApplicationAccessEntry::EFFECT_ALLOW) {
+                    return false;
+                }
+                $this->lists->remove($application, $key);
+                $this->lists->reconcilePerson($subject, $application);
+
+                return true;
+            }
+
             $grant = DB::table('oauth_client_grants')
                 ->where('subject', $subject)
                 ->where('oauth_client_id', $clientId)
@@ -120,6 +162,17 @@ class OAuthClientGrantService
      */
     public function reconcile(string $subject, string $clientId): ?string
     {
+        $application = $this->lists->governing($clientId);
+        if ($application !== null) {
+            $result = $this->lists->reconcilePerson($subject, $application);
+
+            return match (true) {
+                in_array($clientId, $result['granted'], true) => 'granted',
+                in_array($clientId, $result['revoked'], true) => 'revoked',
+                default => null,
+            };
+        }
+
         return DB::transaction(function () use ($subject, $clientId): ?string {
             $grant = DB::table('oauth_client_grants')
                 ->where('subject', $subject)
@@ -167,13 +220,5 @@ class OAuthClientGrantService
             ->where('access_group_clients.oauth_client_id', $clientId)
             ->sharedLock()
             ->exists();
-    }
-
-    private function eligibleTestClient(PassportClient $client): bool
-    {
-        $provider = config('auth.guards.'.Mount::apiGuard().'.provider');
-
-        return $this->clients->eligible($client)
-            && ($client->provider === null || (is_string($provider) && $client->provider === $provider));
     }
 }

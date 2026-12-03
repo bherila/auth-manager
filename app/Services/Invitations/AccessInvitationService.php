@@ -4,10 +4,14 @@ namespace BWH\AuthManager\Services\Invitations;
 
 use BWH\AuthManager\Mail\AccessInvitationMail;
 use BWH\AuthManager\Models\AccessInvitation;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
+use BWH\AuthManager\Models\ApplicationInviteCode;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessGroupService;
+use BWH\AuthManager\Services\AccessLists\InviteAuthority;
+use BWH\AuthManager\Services\AccessLists\InviteRefused;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Support\ApplicationInvitations;
 use BWH\AuthManager\Support\StaticApplicationClients;
@@ -49,7 +53,13 @@ final class AccessInvitationService
         private readonly InvitationAddressVerification $verification,
         private readonly StaticApplicationClients $clients = new StaticApplicationClients,
         private readonly ApplicationInvitations $applicationInvitations = new ApplicationInvitations,
+        private readonly ?InviteAuthority $invites = null,
     ) {}
+
+    private function invites(): InviteAuthority
+    {
+        return $this->invites ?? app(InviteAuthority::class);
+    }
 
     /**
      * @param  array{application_admin: bool, workspaces: list<array{id: string, role: string}>}  $access
@@ -68,6 +78,7 @@ final class AccessInvitationService
         $invitation = $this->serialized(fn (): AccessInvitation => DB::transaction(function () use ($request, $inviter, $application, $email, $normalized, $access, $token, $via): AccessInvitation {
             // Older invitations give up the pending key before this one takes it.
             $superseded = $this->supersede($inviter, $application->key, $normalized, null, $via);
+            $this->spendInvite($inviter, $application, $superseded, $via);
             $invitation = AccessInvitation::query()->create([
                 'application' => $application->key,
                 'requesting_client_id' => $via?->clientId,
@@ -93,6 +104,53 @@ final class AccessInvitationService
         }), $via);
 
         return new IssuedInvitation($invitation, $this->link($token), $this->deliver($request, $inviter, $invitation, $application, $token, $via));
+    }
+
+    /**
+     * The invitation an invite code mints for the address its redeemer gave (docs/application-access-lists.md,
+     * "Invite codes"). The link goes to that address only, so opening it proves the address. The
+     * code is checked again, and a use spent, when the invitation is accepted. Asking again from the
+     * same code for the same address replaces the pending invitation.
+     */
+    public function createFromCode(Request $request, ApplicationInviteCode $code, RegisteredApplication $application, string $email): IssuedInvitation
+    {
+        $email = trim($email);
+        $normalized = AccessInvitation::normalizeEmail($email);
+        $recipientKey = 'access-invite-recipient:'.hash('sha256', $normalized);
+        if (RateLimiter::tooManyAttempts($recipientKey, max(1, (int) config('delegated-access.invitations.per_recipient_per_day', 5)))) {
+            throw ValidationException::withMessages(['email' => 'Too many invitations went to this address today. Try again tomorrow.']);
+        }
+        RateLimiter::hit($recipientKey, 86400);
+        $token = $this->newToken();
+        $owner = $code->owner === null ? null : User::query()->find($code->owner);
+
+        $invitation = $this->serialized(fn (): AccessInvitation => DB::transaction(function () use ($request, $code, $application, $email, $normalized, $token, $owner): AccessInvitation {
+            $pendingKey = AccessInvitation::codePendingKey($application->key, $normalized, (int) $code->getKey());
+            $previous = AccessInvitation::query()->where('pending_key', $pendingKey)->lockForUpdate()->get();
+            foreach ($previous as $replaced) {
+                $replaced->forceFill(['pending_key' => null, ...($replaced->isPending() ? ['revoked_at' => now()] : [])])->save();
+            }
+            $invitation = AccessInvitation::query()->create([
+                'application' => $application->key,
+                'invite_code_id' => $code->getKey(),
+                'email' => $email,
+                'email_normalized' => $normalized,
+                'token_hash' => AccessInvitation::hashToken($token),
+                'pending_key' => $pendingKey,
+                'link_handed_over' => false,
+                'inviter_id' => $owner?->getKey(),
+                'inviter_credential_version' => (int) ($owner?->credential_version ?? 0),
+                'access' => ['application_admin' => false, 'workspaces' => []],
+                'expires_at' => now()->addDays($this->expiresAfterDays()),
+            ]);
+            $this->audit->record(InvitationAudit::CREATED, $invitation, $request, null, metadata: [
+                'via' => 'code', 'invite_code_id' => $code->getKey(), 'replaced' => $previous->count(),
+            ]);
+
+            return $invitation;
+        }));
+
+        return new IssuedInvitation($invitation, $this->link($token), $this->deliver($request, null, $invitation, $application, $token));
     }
 
     /** A new token and expiry for a pending or expired invitation; the old link stops working. */
@@ -152,10 +210,52 @@ final class AccessInvitationService
                 return $locked;
             }
             $locked->forceFill(['revoked_at' => now(), 'revoked_by' => $actor->getKey(), 'pending_key' => null])->save();
+            $this->refundInvite($locked);
             $this->audit->record(InvitationAudit::REVOKED, $locked, $request, $actor, metadata: $this->viaMetadata($via, $actor));
 
             return $locked;
         });
+    }
+
+    /**
+     * The application's `invite` entries and the inviter's allowance, when they are in force
+     * (docs/application-access-lists.md, "Inviting"). Replacing one's own pending invitation to
+     * the same address spends nothing; superseding someone else's gives theirs back.
+     *
+     * @param  list<AccessInvitation>  $superseded
+     *
+     * @throws ApplicationInvitationRefused|ValidationException
+     */
+    private function spendInvite(User $inviter, RegisteredApplication $application, array $superseded, ?RequestingClient $via): void
+    {
+        $own = false;
+        foreach ($superseded as $previous) {
+            if ((int) $previous->inviter_id === (int) $inviter->getKey()) {
+                $own = true;
+            } else {
+                $this->refundInvite($previous);
+            }
+        }
+        try {
+            $this->invites()->spend($inviter, $application, administrator: $via === null && $inviter->hasRole('admin'), replacement: $own);
+        } catch (InviteRefused $refused) {
+            throw $via === null
+                ? ValidationException::withMessages(['email' => $refused->getMessage()])
+                : new ApplicationInvitationRefused($refused->error, 403, $refused->getMessage());
+        }
+    }
+
+    /** A pending invitation that goes unaccepted gives its inviter's invitation back. */
+    private function refundInvite(AccessInvitation $invitation): void
+    {
+        $application = RegisteredApplication::query()->where('key', $invitation->application)->first();
+        $inviter = User::withTrashed()->find($invitation->inviter_id);
+        // A code's invitation spends the code at acceptance, never the owner's allowance.
+        if ($invitation->fromCode() || ! $application instanceof RegisteredApplication || ! $inviter instanceof User
+            || ($invitation->requesting_client_id === null && $inviter->hasRole('admin'))) {
+            return;
+        }
+        $this->invites()->refund((int) $inviter->getKey(), $application);
     }
 
     /**
@@ -181,9 +281,9 @@ final class AccessInvitationService
      *
      * @return array<string, mixed>
      */
-    private function viaMetadata(?RequestingClient $via, User $actor): array
+    private function viaMetadata(?RequestingClient $via, ?User $actor): array
     {
-        return $via === null ? [] : [
+        return $via === null || $actor === null ? [] : [
             'via' => 'application', 'oauth_client_id' => $via->clientId,
             'actor_subject' => $actor->providerSubject(), 'link_returned' => true,
         ];
@@ -369,10 +469,14 @@ final class AccessInvitationService
                 $created = false;
             }
 
+            $code = $locked->invite_code_id === null ? null : $this->spendCode($locked, $person);
             $locked->forceFill(['accepted_at' => now(), 'accepted_user_id' => $person->getKey(), 'pending_key' => null])->save();
             $granted = [];
+            [$source, $sourceId] = $code === null
+                ? [ApplicationAccessEntry::SOURCE_INVITATION, (string) $locked->getKey()]
+                : [ApplicationAccessEntry::SOURCE_CODE, (string) $code->getKey()];
             foreach ($clientIds as $clientId) {
-                if ($this->grants->grant((string) $person->getKey(), $clientId)) {
+                if ($this->grants->grant((string) $person->getKey(), $clientId, $source, $locked->inviter_id === null ? null : (int) $locked->inviter_id, $sourceId)) {
                     $granted[] = $clientId;
                 }
             }
@@ -395,6 +499,30 @@ final class AccessInvitationService
         }
 
         return $accepted;
+    }
+
+    /**
+     * Spend one use of the code an invitation came from, under its lock: a code used up, expired or
+     * revoked since the invitation was sent admits nobody more.
+     *
+     * @throws InvitationUnavailable
+     */
+    private function spendCode(AccessInvitation $invitation, User $person): ApplicationInviteCode
+    {
+        $code = ApplicationInviteCode::query()->lockForUpdate()->find($invitation->invite_code_id);
+        if (! $code instanceof ApplicationInviteCode) {
+            throw new InvitationUnavailable('code_unavailable');
+        }
+        // Someone who already redeemed this code spends nothing more; anyone else needs a use left.
+        if ($code->redeemedBy($person)) {
+            return $code;
+        }
+        if ($code->unavailable() !== null) {
+            throw new InvitationUnavailable('code_unavailable');
+        }
+        $code->recordRedemption($person);
+
+        return $code;
     }
 
     /**
@@ -451,7 +579,7 @@ final class AccessInvitationService
             ->values()->all();
     }
 
-    private function deliver(Request $request, User $actor, AccessInvitation $invitation, RegisteredApplication $application, #[SensitiveParameter] string $token, ?RequestingClient $via = null): bool
+    private function deliver(Request $request, ?User $actor, AccessInvitation $invitation, RegisteredApplication $application, #[SensitiveParameter] string $token, ?RequestingClient $via = null): bool
     {
         try {
             Mail::to($invitation->email)->send(new AccessInvitationMail($application->name, $this->link($token), $this->expiresAfterDays()));

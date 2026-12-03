@@ -46,6 +46,97 @@ export interface GroupsResponse {
   groups: AccessGroup[];
 }
 
+export interface AccessListSummary {
+  key: string;
+  name: string;
+  /** The application's list decides who may sign in; otherwise grants and groups do. */
+  access_list_active: boolean;
+  entry_count: number;
+}
+
+export interface AccessEntry {
+  id: number;
+  verb: 'access' | 'invite';
+  principal: 'everyone' | 'all_users' | 'administrators' | 'group' | 'person';
+  access_group_id: number | null;
+  subject: string | null;
+  effect: 'allow' | 'deny';
+  source: string;
+  label: string | null;
+  created_by: string | null;
+  created_at: string | null;
+}
+
+export interface GrantChange {
+  subject: string;
+  oauth_client_id: string;
+}
+
+export interface AccessListResponse {
+  application: {
+    key: string;
+    name: string;
+    access_list_active: boolean;
+    access_list_enabled_at: string | null;
+    client_ids: string[];
+  };
+  entries: AccessEntry[];
+  /** Who may invite: in force once the list has an `invite` entry. */
+  invite: {
+    in_force: boolean;
+    default_allowance: number | null;
+    entries: AccessEntry[];
+    allowances: InviteAllowance[];
+  };
+  codes: InviteCode[];
+  /** The code just created: in the creating response only. */
+  created_code?: string;
+  changed?: { granted: GrantChange[]; revoked: GrantChange[] };
+}
+
+export interface InviteCode {
+  id: number;
+  hint: string;
+  label: string | null;
+  owner: { subject: string; name: string | null } | null;
+  max_uses: number;
+  uses: number;
+  expires_at: string | null;
+  revoked_at: string | null;
+  unavailable: 'revoked' | 'expired' | 'used_up' | null;
+  created_by: string | null;
+  created_at: string | null;
+  payload: Record<string, unknown> | null;
+}
+
+export interface InviteAllowance {
+  subject: string;
+  label: string | null;
+  remaining: number;
+  expires_at: string | null;
+  expired: boolean;
+  issued_by: string | null;
+}
+
+export interface EffectiveAccess {
+  subject: string;
+  allowed: boolean;
+  deciding: AccessEntry[];
+  matching: AccessEntry[];
+  test_login: boolean;
+  /** How the person first gained access, written once and never changed. */
+  admission: { source: string; invited_by: string | null; admitted_at: string } | null;
+  invite: {
+    in_force: boolean;
+    allowed: boolean;
+    error: 'invite_not_permitted' | 'invite_allowance_spent' | 'invite_allowance_expired' | null;
+    has_access: boolean;
+    deciding: AccessEntry[];
+    allowance: { remaining: number; expires_at: string | null; from_default: boolean } | null;
+    administrator: boolean;
+  };
+}
+
 /** Every directory request reports its outcome through these two callbacks. */
 export interface Outcome {
   onChanged: (message: string) => Promise<void>;

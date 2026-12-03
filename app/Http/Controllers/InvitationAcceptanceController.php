@@ -129,7 +129,7 @@ class InvitationAcceptanceController extends Controller
 
         // After the acceptance has committed: the person is admitted whatever happens here. An
         // application's own invitation carries no roles; the application sets up its access.
-        $roles = $invitation->requestedByApplication() ? AccessInvitation::ROLES_APPLIED : $this->roles->apply($invitation->fresh(), $person);
+        $roles = $invitation->requestedByApplication() || $invitation->fromCode() ? AccessInvitation::ROLES_APPLIED : $this->roles->apply($invitation->fresh(), $person);
         $registration = RegisteredApplication::query()->where('key', $invitation->application)->first();
 
         return redirect()->route('auth-manager.invitations.accepted')->with('invitation_result', [
@@ -169,12 +169,18 @@ class InvitationAcceptanceController extends Controller
     /**
      * The pending invitation, while its own path is switched on: the provider's invitations for one
      * sent from its pages; for one an application requested, that application still listed and its
-     * requesting client still one of its sign-in clients. One answer otherwise.
+     * requesting client still one of its sign-in clients; for one an invite code minted, its
+     * application's access list active. One answer otherwise.
      */
     private function pending(#[SensitiveParameter] string $token): ?AccessInvitation
     {
-        abort_unless($this->permissions->invitationsEnabled() || $this->applicationInvitations->anyEnabled(), 404);
         $invitation = $this->invitations->findPending($token);
+        if ($invitation instanceof AccessInvitation && $invitation->fromCode()) {
+            // An invite code's invitation needs only its application's list to be active.
+            return RegisteredApplication::query()->where('key', $invitation->application)->where('enabled', true)->first()?->hasActiveAccessList() === true
+                ? $invitation : null;
+        }
+        abort_unless($this->permissions->invitationsEnabled() || $this->applicationInvitations->anyEnabled(), 404);
         if (! $invitation instanceof AccessInvitation) {
             return null;
         }

@@ -8,19 +8,21 @@ use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Mail\AccessInvitationMail;
 use BWH\AuthManager\Mail\InvitationCodeMail;
 use BWH\AuthManager\Models\AccessInvitation;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
+use BWH\AuthManager\Models\ApplicationInviteAllowance;
 use BWH\AuthManager\Models\InvitationAcceptanceCode;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\OAuth\ApplicationInvitationScopeRepository;
+use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
+use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
-use BWH\AuthManager\Services\Invitations\ApplicationActorAssertionVerifier;
 use BWH\AuthManager\Services\Invitations\InvitationAddressVerification;
 use BWH\AuthManager\Services\Invitations\InvitationAudit;
 use BWH\AuthManager\Services\Invitations\InvitationUnavailable;
 use BWH\AuthManager\Support\ApplicationInvitationKeys;
 use BWH\AuthManager\Support\ApplicationInvitations;
-use DateTimeImmutable;
 use Illuminate\Cache\RateLimiter as CacheRateLimiter;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -39,13 +41,9 @@ use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Bridge\Client as BridgeClient;
 use Laravel\Passport\Bridge\Scope;
 use Laravel\Passport\Passport;
-use Lcobucci\JWT\Encoding\ChainedFormatter;
-use Lcobucci\JWT\Encoding\JoseEncoder;
-use Lcobucci\JWT\Signer\Key\InMemory;
-use Lcobucci\JWT\Signer\Rsa\Sha256;
-use Lcobucci\JWT\Token\Builder;
 use Mockery;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Tests\Fixtures\SignsApplicationRequests;
 use Tests\Fixtures\UsesDurableNonces;
 use Tests\TestCase;
 
@@ -56,23 +54,10 @@ use Tests\TestCase;
 class ApplicationInvitationTest extends TestCase
 {
     use RefreshDatabase;
+    use SignsApplicationRequests;
     use UsesDurableNonces;
 
     private const ISSUER = 'https://identity.example.test';
-
-    private string $oauthKeyDirectory;
-
-    /** @var array<string, string> private PEM by application */
-    private array $privateKeys = [];
-
-    /** @var array<string, string> public key file by application */
-    private array $publicKeyPaths = [];
-
-    /** @var array<string, PassportClient> */
-    private array $clients = [];
-
-    /** @var array<string, string> */
-    private array $tokens = [];
 
     private User $actor;
 
@@ -82,28 +67,7 @@ class ApplicationInvitationTest extends TestCase
         $this->withoutVite();
         $this->setUpNonceStore();
 
-        config()->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
-        $this->oauthKeyDirectory = storage_path('framework/testing/oauth-'.Str::uuid());
-        File::ensureDirectoryExists($this->oauthKeyDirectory, 0700);
-        [$private, $public] = $this->keyPair();
-        File::put($this->oauthKeyDirectory.'/oauth-private.key', $private);
-        File::put($this->oauthKeyDirectory.'/oauth-public.key', $public);
-        chmod($this->oauthKeyDirectory.'/oauth-private.key', 0600);
-        chmod($this->oauthKeyDirectory.'/oauth-public.key', 0600);
-        Passport::loadKeysFrom($this->oauthKeyDirectory);
-
-        $keyEntries = [];
-        foreach (['example-app' => 'Example Application', 'other-app' => 'Other Application'] as $key => $name) {
-            [$this->privateKeys[$key], $publicKey] = $this->keyPair();
-            $this->publicKeyPaths[$key] = $this->oauthKeyDirectory."/{$key}-public.pem";
-            File::put($this->publicKeyPaths[$key], $publicKey);
-            $keyEntries[] = "{$key}|{$key}-v1|".$this->publicKeyPaths[$key];
-            $this->clients[$key] = PassportClient::create(['id' => (string) Str::uuid(), 'name' => "{$name} Client",
-                'secret' => "{$key}-secret", 'grant_types' => ['authorization_code', 'refresh_token', 'client_credentials'],
-                'redirect_uris' => ["https://{$key}.example.test/callback"], 'revoked' => false]);
-            RegisteredApplication::create(['key' => $key, 'name' => $name, 'launch_url' => "https://{$key}.example.test", 'enabled' => true])
-                ->clients()->attach($this->clients[$key]->id);
-        }
+        $keyEntries = $this->setUpApplicationClients(['example-app' => 'Example Application', 'other-app' => 'Other Application']);
 
         config([
             'auth-manager.issuer' => self::ISSUER,
@@ -126,8 +90,7 @@ class ApplicationInvitationTest extends TestCase
 
     protected function tearDown(): void
     {
-        Passport::$keyPath = null;
-        File::deleteDirectory($this->oauthKeyDirectory);
+        $this->tearDownApplicationClients();
         $this->tearDownNonceStore();
         parent::tearDown();
     }
@@ -176,6 +139,31 @@ class ApplicationInvitationTest extends TestCase
         $this->assertSame((string) $this->actor->id, $created->metadata['actor_subject']);
         $this->assertSame(0, $created->metadata['workspace_count']);
         $this->assertStringNotContainsString('example.test', json_encode($created->metadata));
+    }
+
+    public function test_an_application_reads_and_is_held_to_the_actors_invite_authority(): void
+    {
+        $this->send('/api/application-invitations/authority', '{}')->assertOk()
+            ->assertJsonPath('authority', ['in_force' => false, 'allowed' => true, 'error' => null, 'allowance' => null]);
+        $this->send('/api/application-invitations/authority', '{"email":"x@example.test"}')->assertUnprocessable();
+
+        $application = RegisteredApplication::query()->where('key', 'example-app')->sole();
+        app(AccessListAdministration::class)->activate($application, apply: true);
+        $application = $application->fresh();
+        app(ApplicationAccessLists::class)->put($application, ApplicationAccessEntry::PRINCIPAL_ALL_USERS, ApplicationAccessEntry::EFFECT_ALLOW,
+            ApplicationAccessEntry::SOURCE_ADMINISTRATOR, verb: ApplicationAccessEntry::VERB_INVITE);
+        ApplicationInviteAllowance::query()->create(['registered_application_id' => $application->id, 'subject' => $this->actor->id, 'remaining' => 1,
+            'expires_at' => '2030-01-02 03:04:05']);
+
+        $this->send('/api/application-invitations/authority', '{}')->assertOk()
+            ->assertJsonPath('authority', ['in_force' => true, 'allowed' => true, 'error' => null, 'allowance' => ['remaining' => 1, 'expires_at' => '2030-01-02T03:04:05Z']]);
+        $this->create('first@example.test')->assertCreated();
+        $this->create('second@example.test')->assertForbidden()->assertJsonPath('error', 'invite_allowance_spent');
+        $this->send('/api/application-invitations/authority', '{}')->assertOk()
+            ->assertJsonPath('authority.allowed', false)
+            ->assertJsonPath('authority.error', 'invite_allowance_spent')
+            ->assertJsonPath('authority.allowance.remaining', 0);
+        $this->assertSame(1, AccessInvitation::query()->count());
     }
 
     public function test_the_answer_is_the_same_whether_or_not_the_address_has_an_account(): void
@@ -969,61 +957,6 @@ class ApplicationInvitationTest extends TestCase
         return $this->send("/api/application-invitations/{$id}/{$action}", '{}', $application);
     }
 
-    /**
-     * POST exactly this body, as the package client would: a client credentials token and an actor
-     * assertion over the exact URL and body.
-     */
-    private function send(string $path, string $body, string $application = 'example-app', User|string|null $actor = null, ?string $token = null, ?string $assertion = null, ?string $keyId = null): TestResponse
-    {
-        $assertion ??= $this->assertion(['body' => $body, 'aud' => self::ISSUER.$path, 'sub' => $actor === null ? null : (string) ($actor instanceof User ? $actor->id : $actor)], $application, $keyId);
-        $token ??= $this->token($application);
-        $headers = ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'];
-        if ($token !== '') {
-            $headers['HTTP_AUTHORIZATION'] = 'Bearer '.$token;
-        }
-        if ($assertion !== '') {
-            $headers['HTTP_ACTOR_ASSERTION'] = $assertion;
-        }
-
-        return $this->call('POST', $path, [], [], [], $headers, $body);
-    }
-
-    /** @param array<string, mixed> $claims */
-    private function assertion(array $claims = [], string $application = 'example-app', ?string $keyId = null): string
-    {
-        $now = time();
-        $iat = $claims['iat'] ?? $now;
-        $builder = Builder::new(new JoseEncoder, ChainedFormatter::withUnixTimestampDates())
-            ->withHeader('typ', $claims['typ'] ?? ApplicationActorAssertionVerifier::TYPE)
-            ->withHeader('kid', $claims['kid'] ?? $keyId ?? "{$application}-v1")
-            ->issuedBy($claims['iss'] ?? $this->clients[$application]->id)
-            ->relatedTo($claims['sub'] ?? (string) $this->actor->id)
-            ->permittedFor($claims['aud'] ?? self::ISSUER.'/api/application-invitations')
-            ->issuedAt(new DateTimeImmutable('@'.$iat))
-            ->expiresAt(new DateTimeImmutable('@'.($claims['exp'] ?? $iat + 60)))
-            ->identifiedBy(bin2hex(random_bytes(32)))
-            ->withClaim('method', 'POST')
-            ->withClaim('body_sha256', hash('sha256', $claims['body'] ?? '{}'));
-        foreach ($claims['extra'] ?? [] as $name => $value) {
-            $builder = $builder->withClaim($name, $value);
-        }
-
-        return $builder->getToken(new Sha256, InMemory::plainText($claims['key'] ?? $this->privateKeys[$application]))->toString();
-    }
-
-    private function token(string $application): string
-    {
-        return $this->tokens[$application] ??= $this->issueToken($application);
-    }
-
-    private function issueToken(string $application, string $scope = ApplicationInvitations::SCOPE): string
-    {
-        $response = $this->post('/oauth/token', array_filter(['grant_type' => 'client_credentials', 'client_id' => $this->clients[$application]->id,
-            'client_secret' => "{$application}-secret", 'scope' => $scope], fn ($value): bool => $value !== ''))->assertOk();
-
-        return (string) $response->json('access_token');
-    }
-
     private function pagesInvitation(string $email, ?string $token = null): AccessInvitation
     {
         $normalized = AccessInvitation::normalizeEmail($email);
@@ -1064,20 +997,5 @@ class ApplicationInvitationTest extends TestCase
     private function path(string $link): string
     {
         return (string) parse_url($link, PHP_URL_PATH);
-    }
-
-    private function grant(User $user, string $application): void
-    {
-        DB::table('oauth_client_grants')->insert(['oauth_client_id' => $this->clients[$application]->id, 'subject' => $user->id,
-            'created_at' => now(), 'updated_at' => now()]);
-    }
-
-    /** @return array{0: string, 1: string} private and public PEM */
-    private function keyPair(): array
-    {
-        $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
-        openssl_pkey_export($key, $private);
-
-        return [$private, openssl_pkey_get_details($key)['key']];
     }
 }

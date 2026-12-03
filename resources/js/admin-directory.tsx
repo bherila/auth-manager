@@ -1,6 +1,7 @@
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { AccessListsPanel } from '@/admin-directory/AccessListsPanel';
 import { GroupsPanel } from '@/admin-directory/GroupsPanel';
 import { NewPersonForm } from '@/admin-directory/NewPersonForm';
 import { PeopleList } from '@/admin-directory/PeopleList';
@@ -18,11 +19,12 @@ import { appPath } from '@/lib/app-path';
 const PER_PAGE = 50;
 const SEARCH_DELAY_MS = 300;
 
-type Tab = 'people' | 'groups' | 'new';
+type Tab = 'people' | 'groups' | 'access' | 'new';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'people', label: 'People' },
   { id: 'groups', label: 'Groups' },
+  { id: 'access', label: 'Access lists' },
   { id: 'new', label: 'Add a person' },
 ];
 
@@ -84,7 +86,7 @@ function DirectoryAdminPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ people: null, groups: null, new: null });
+  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ people: null, groups: null, access: null, new: null });
 
   const updateQuery = useCallback((next: Partial<DirectoryQuery>): void => {
     setQuery((current) => ({ ...current, ...next }));
@@ -275,6 +277,10 @@ function DirectoryAdminPage() {
             updateQuery({ group: group.id, search: '', status: '', page: 1, subject: null });
             setTab('people');
           }} />
+      </div>
+
+      <div role="tabpanel" id="panel-access" aria-labelledby="tab-access" hidden={tab !== 'access'}>
+        <AccessListsPanel groups={groups} onChanged={changed} onError={reportError} />
       </div>
 
       <div role="tabpanel" id="panel-new" aria-labelledby="tab-new" hidden={tab !== 'new'}>

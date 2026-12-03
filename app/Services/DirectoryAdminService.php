@@ -6,6 +6,7 @@ use BWH\Auth\Contracts\LocalCredentialPolicy;
 use BWH\Auth\Mail\PasswordResetConfirmationMail;
 use BWH\Auth\Models\PasskeyCredential;
 use BWH\AuthManager\Mail\EmailProofMail;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\IdentityTombstone;
 use BWH\AuthManager\Models\IdentityTombstoneClient;
 use BWH\AuthManager\Models\PassportClient;
@@ -73,7 +74,7 @@ class DirectoryAdminService
             ]);
 
             foreach ($clientIds as $clientId) {
-                $this->grants->grant((string) $user->getKey(), $clientId);
+                $this->grants->grant((string) $user->getKey(), $clientId, ApplicationAccessEntry::SOURCE_ADMINISTRATOR, (int) $actor->getKey());
             }
 
             $this->audit->record($request, $actor, $user, self::EVENT_USER_CREATED, [
@@ -359,7 +360,7 @@ class DirectoryAdminService
         return DB::transaction(function () use ($request, $actor, $target, $client): User {
             $locked = $this->lock($request, $actor, $target);
 
-            if ($this->grants->grant((string) $locked->getKey(), (string) $client->getKey())) {
+            if ($this->grants->grant((string) $locked->getKey(), (string) $client->getKey(), ApplicationAccessEntry::SOURCE_ADMINISTRATOR, (int) $actor->getKey())) {
                 $this->audit->record($request, $actor, $locked, self::EVENT_CLIENT_GRANTED, [
                     'oauth_client_id' => (string) $client->getKey(),
                 ]);

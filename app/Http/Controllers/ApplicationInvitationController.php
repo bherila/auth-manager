@@ -2,19 +2,17 @@
 
 namespace BWH\AuthManager\Http\Controllers;
 
+use BWH\AuthManager\Http\Controllers\Concerns\ReadsApplicationRequests;
 use BWH\AuthManager\Http\Middleware\AuthenticateApplicationInvitationRequest;
 use BWH\AuthManager\Models\AccessInvitation;
-use BWH\AuthManager\Models\PassportClient;
-use BWH\AuthManager\Models\RegisteredApplication;
-use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessLists\InviteAuthority;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
 use BWH\AuthManager\Services\Invitations\ApplicationInvitationRefused;
 use BWH\AuthManager\Services\Invitations\IssuedInvitation;
-use BWH\AuthManager\Services\Invitations\RequestingClient;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
-use JsonException;
 
 /**
  * Admission invitations an application requests for itself: create, resend and revoke.
@@ -26,7 +24,33 @@ use JsonException;
  */
 class ApplicationInvitationController extends Controller
 {
-    public function __construct(private readonly AccessInvitationService $invitations) {}
+    use ReadsApplicationRequests;
+
+    public function __construct(
+        private readonly AccessInvitationService $invitations,
+        private readonly InviteAuthority $invites,
+    ) {}
+
+    /**
+     * Whether the actor may invite now, and how many invitations they have left: `in_force` false
+     * means the application's access list sets no invite rules, and `allowance` null means no limit.
+     */
+    public function authority(Request $request): JsonResponse
+    {
+        $this->body($request, []);
+        $authority = $this->invites->explain($this->actor($request), $this->application($request));
+
+        return response()->json(['authority' => [
+            'in_force' => $authority['in_force'],
+            'allowed' => $authority['allowed'],
+            'error' => $authority['error'],
+            'allowance' => $authority['allowance'] === null ? null : [
+                'remaining' => $authority['allowance']['remaining'],
+                'expires_at' => $authority['allowance']['expires_at'] === null ? null
+                    : CarbonImmutable::parse($authority['allowance']['expires_at'])->utc()->format('Y-m-d\TH:i:s\Z'),
+            ],
+        ]]);
+    }
 
     public function store(Request $request): JsonResponse
     {
@@ -58,34 +82,6 @@ class ApplicationInvitationController extends Controller
         $revoked = $this->invitations->revoke($request, $this->actor($request), $this->find($request, $invitation), $this->via($request));
 
         return response()->json(['invitation' => ['id' => $revoked->getKey(), 'status' => $revoked->status()]]);
-    }
-
-    /**
-     * The JSON object the assertion's body hash covers, with no members but these.
-     *
-     * @param  list<string>  $allowed
-     * @return array<string, mixed>
-     *
-     * @throws ApplicationInvitationRefused
-     */
-    private function body(Request $request, array $allowed): array
-    {
-        try {
-            $decoded = json_decode($request->getContent(), false, 8, JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
-            $decoded = null;
-        }
-        if (! $decoded instanceof \stdClass) {
-            throw new ApplicationInvitationRefused('invalid_request', 422, 'The body must be a JSON object.');
-        }
-        $body = (array) $decoded;
-        $unknown = array_values(array_diff(array_keys($body), $allowed));
-        if ($unknown !== []) {
-            throw new ApplicationInvitationRefused('invalid_request', 422, 'The request is not valid.',
-                ['errors' => array_fill_keys($unknown, ['This field is not accepted.'])]);
-        }
-
-        return $body;
     }
 
     /**
@@ -127,23 +123,5 @@ class ApplicationInvitationController extends Controller
             'link' => $issued->link,
             'email_sent' => $issued->sent,
         ]], $status);
-    }
-
-    private function actor(Request $request): User
-    {
-        return $request->attributes->get(AuthenticateApplicationInvitationRequest::ACTOR);
-    }
-
-    private function application(Request $request): RegisteredApplication
-    {
-        return $request->attributes->get(AuthenticateApplicationInvitationRequest::APPLICATION);
-    }
-
-    private function via(Request $request): RequestingClient
-    {
-        /** @var PassportClient $client */
-        $client = $request->attributes->get(AuthenticateApplicationInvitationRequest::CLIENT);
-
-        return new RequestingClient((string) $client->getKey());
     }
 }

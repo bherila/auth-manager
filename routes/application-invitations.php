@@ -1,6 +1,7 @@
 <?php
 
 use BWH\AuthManager\Http\Controllers\ApplicationInvitationController;
+use BWH\AuthManager\Http\Controllers\ApplicationInviteAdministrationController;
 use BWH\AuthManager\Http\Middleware\AuthenticateApplicationInvitationRequest;
 use BWH\AuthManager\Support\Mount;
 use Illuminate\Support\Facades\Route;
@@ -11,8 +12,31 @@ Route::prefix('/api/application-invitations')
     ->middleware([Mount::apiMiddleware(), 'throttle:60,1', AuthenticateApplicationInvitationRequest::class])
     ->group(function (): void {
         Route::post('/', [ApplicationInvitationController::class, 'store'])->name('application-invitations.store');
+        // A read, but a POST: the actor assertion covers a body.
+        Route::post('/authority', [ApplicationInvitationController::class, 'authority'])->name('application-invitations.authority');
         Route::post('/{invitation}/resend', [ApplicationInvitationController::class, 'resend'])
             ->whereNumber('invitation')->name('application-invitations.resend');
         Route::post('/{invitation}/revoke', [ApplicationInvitationController::class, 'revoke'])
             ->whereNumber('invitation')->name('application-invitations.revoke');
+    });
+
+// An application's own invite codes and invite allowances, and codes it redeems for its people; see
+// docs/application-invitations.md, "Codes and allowances". Every call is a POST: the actor
+// assertion covers a body. Managing needs AUTH_MANAGER_APPLICATION_ADMINISTRATION too.
+Route::prefix('/api/application-invite-codes')
+    ->middleware([Mount::apiMiddleware(), 'throttle:60,1', AuthenticateApplicationInvitationRequest::class])
+    ->group(function (): void {
+        Route::post('/', [ApplicationInviteAdministrationController::class, 'storeCode'])->name('application-invite-codes.store');
+        Route::post('/list', [ApplicationInviteAdministrationController::class, 'codes'])->name('application-invite-codes.index');
+        Route::post('/redeem', [ApplicationInviteAdministrationController::class, 'redeem'])->name('application-invite-codes.redeem');
+        Route::post('/{code}/revoke', [ApplicationInviteAdministrationController::class, 'revokeCode'])
+            ->whereNumber('code')->name('application-invite-codes.revoke');
+    });
+
+Route::prefix('/api/application-invite-allowances')
+    ->middleware([Mount::apiMiddleware(), 'throttle:60,1', AuthenticateApplicationInvitationRequest::class])
+    ->group(function (): void {
+        Route::post('/list', [ApplicationInviteAdministrationController::class, 'allowances'])->name('application-invite-allowances.index');
+        Route::post('/set', [ApplicationInviteAdministrationController::class, 'setAllowance'])->name('application-invite-allowances.set');
+        Route::post('/remove', [ApplicationInviteAdministrationController::class, 'removeAllowance'])->name('application-invite-allowances.remove');
     });
