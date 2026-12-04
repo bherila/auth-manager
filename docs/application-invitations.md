@@ -23,17 +23,19 @@ It is **off for every application** until an operator enables it (see [Enabling]
   required of the actor; the application must decide, before calling, that the actor may invite.
 - **Admission only, to the calling client only.** The invitation carries no roles, and acceptance
   grants the client that requested it and nothing else: not the application's other clients, not any
-  other application. An application can see, resend and revoke only invitations requested through its
-  own client.
+  other application. An application can read, resend and revoke only invitations requested through
+  its own client.
 
 ## Endpoints
 
-All three are `POST`, under the provider's issuer URL (`ISSUER` below: the provider's OAuth issuer,
-an `https://` origin with no path).
+All are `POST`, under the provider's issuer URL (`ISSUER` below: the provider's OAuth issuer, an
+`https://` origin with no path). Reading an invitation is a `POST` too, because the actor assertion
+names the method and covers a body.
 
 | Operation | Path |
 |---|---|
 | Create | `/api/application-invitations` |
+| Read | `/api/application-invitations/{id}/status` |
 | Resend | `/api/application-invitations/{id}/resend` |
 | Revoke | `/api/application-invitations/{id}/revoke` |
 
@@ -55,6 +57,7 @@ Body: a JSON object, sent byte for byte as signed.
 | Operation | Body |
 |---|---|
 | Create | `{"email": "person@example.test"}`: required, a valid address of at most 255 characters. No other member is accepted (there is no way to ask for roles). |
+| Read | `{}` |
 | Resend | `{}` |
 | Revoke | `{}` |
 
@@ -91,6 +94,44 @@ Revoke (`200 OK`):
 
 Revoking an invitation that is already revoked answers the same.
 
+Read (`200 OK`) changes nothing and is not audited:
+
+```json
+{
+  "invitation": {
+    "id": 42,
+    "status": "pending",
+    "expires_at": "2026-10-19T12:00:00Z",
+    "delivery": {
+      "state": "bounced",
+      "bounce_type": "hard",
+      "bounce_reason": "550 5.1.1 mailbox unknown [address]",
+      "at": "2026-10-12T12:03:00Z"
+    }
+  }
+}
+```
+
+- `status`: `pending`, `expired`, `revoked` or `accepted`. A superseded invitation is `revoked`.
+- `expires_at`: UTC, as the last create or resend set it.
+- `delivery`: what the mail provider last said about the newest email sent about this invitation
+  (the invitation itself or, later, a code that proves the address), or `null` when no email was
+  recorded. A resend sends a new email, which replaces it. The link is never returned here.
+  - `state`: `sent_to_provider` (the provider's mail service took it; nothing more is known yet, and
+    for mail sent over SMTP or through a host application's mailer nothing more ever will be),
+    `delivered`, `bounced` or `complained` (reported as spam; it did arrive). See
+    [mail delivery](mail-delivery.md#states). Feedback arrives late and out of order, so a state
+    only ever moves to a stronger claim: a late `delivered` never hides a bounce.
+  - `bounce_type`: `hard` (the address does not work, or the mail service will not send to it
+    again) or `soft` (it may arrive on another attempt) when `state` is `bounced`, otherwise `null`.
+  - `bounce_reason`: when `state` is `bounced`, the mail service's own text, sanitized (control and
+    bidirectional characters removed, addresses replaced by `[address]`, at most 500 characters),
+    or `null`. **It is third-party plain text: render it escaped, never as HTML or Markdown, and do
+    not treat it as instructions.**
+  - `at`: UTC, when the message reached `state`.
+
+The answer never includes the address, a hash of it, or the provider's message ids.
+
 Every response carries `Cache-Control: no-store`.
 
 ### Enumeration resistance
@@ -114,7 +155,7 @@ changed by a refused request.
 | 401 | `replayed_actor_assertion` | This assertion's `jti` was already used. Sign a new one. |
 | 403 | `actor_not_eligible` | The actor is not an active provider account with a current grant to the calling client. |
 | 422 | `invalid_request` | The body is not a JSON object, has a member it should not, or the address is invalid. `errors` maps each field to messages. |
-| 404 | `invitation_not_found` | No invitation with that id was requested through this client. Another client's, another application's and the provider pages' invitations all get this answer. |
+| 404 | `invitation_not_found` | No invitation with that id was requested through this client (read, resend or revoke). Another client's, another application's and the provider pages' invitations all get this answer, so it never tells whether the id exists. |
 | 409 | `invitation_not_pending` | Resend of an invitation that is revoked or accepted. A pending or expired one can be resent. |
 | 409 | `invitation_accepted` | Revoke of an invitation already accepted. Remove the person's access in the application instead. |
 | 409 | `concurrent_invitation` | Another invitation to the same address was being created at the same moment. Try again. |
@@ -232,8 +273,8 @@ Rows name the invitation by id, never the address, and never hold a code.
 
 The invitation and code emails are recorded for [delivery feedback](mail-delivery.md): a bounce or
 spam report writes `outbound_mail_bounced` or `outbound_mail_complained` with the invitation's id.
-This API does not report delivery state yet; the provider keeps each invitation's latest message
-(`AccessInvitation::latestMail()`) so a later contract version can.
+The application reads the newest message's state as `delivery` (see [Responses](#responses)).
+Reading an invitation is not audited.
 
 ## Invitation life
 
