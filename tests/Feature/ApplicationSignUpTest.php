@@ -16,6 +16,8 @@ use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Passport\ClientRepository;
 use Tests\TestCase;
 
@@ -117,6 +119,32 @@ class ApplicationSignUpTest extends TestCase
 
         $this->assertSame(0, AccessInvitation::query()->count());
         Mail::assertNothingSent();
+    }
+
+    public function test_taking_sign_ups_does_not_let_the_application_create_identities_itself(): void
+    {
+        $this->assertFalse(Route::has('auth-manager.application-identities.store'));
+        $this->assertFalse(Schema::hasTable('application_identity_registrations'));
+
+        $this->withBasicAuth((string) $this->client->id, (string) $this->client->plainSecret)
+            ->postJson('/api/application-identities', ['external_id' => '00000000-0000-4000-8000-000000000001',
+                'name' => 'Synthetic Person', 'email' => 'synthetic@example.test', 'password_hash' => password_hash('a-password-example', PASSWORD_BCRYPT)])
+            ->assertNotFound();
+        $this->assertDatabaseMissing('users', ['email' => 'synthetic@example.test']);
+    }
+
+    public function test_rolling_back_the_drop_recreates_the_receipt_table_empty(): void
+    {
+        $migration = require database_path('migrations/2026_12_04_000001_drop_application_identity_registrations.php');
+
+        $migration->down();
+        $this->assertSame(['id', 'client_id', 'external_id', 'subject', 'request_digest', 'created_at', 'updated_at'], Schema::getColumnListing('application_identity_registrations'));
+        $this->assertSame(0, DB::table('application_identity_registrations')->count());
+        $migration->down();
+
+        $migration->up();
+        $this->assertFalse(Schema::hasTable('application_identity_registrations'));
+        $migration->up();
     }
 
     public function test_a_link_stops_working_when_the_application_stops_taking_sign_ups(): void

@@ -153,9 +153,8 @@ return [
     ],
     'profile' => $profile->value,
     'application_registration' => [
-        // Creating identities is a separate, operator-approved authority; off by default.
+        // Applications whose sign-up page is open (docs/application-registration.md); off by default.
         'applications' => array_values(array_filter(array_map('trim', explode(',', (string) env('AUTH_MANAGER_APPLICATION_REGISTRATION', ''))))),
-        'additional_client_grants' => json_decode((string) env('AUTH_MANAGER_APPLICATION_REGISTRATION_CLIENT_GRANTS', '{}'), true),
     ],
     'issuer' => $issuer,
     'resource' => $resource,
