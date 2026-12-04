@@ -53,7 +53,18 @@ final class MailFeedback
         $bounceType = $bounced ? ($bounceType === OutboundMailMessage::BOUNCE_HARD ? OutboundMailMessage::BOUNCE_HARD : OutboundMailMessage::BOUNCE_SOFT) : null;
 
         return DB::transaction(function () use ($normalized, $state, $bounced, $bounceType, $reason): string {
-            $message = OutboundMailMessage::query()->forMessageId($normalized)->latest('id')->lockForUpdate()->first();
+            // The account row before the message row, always. Two reports about messages to the same
+            // account that each locked their own message first, then waited for the account, then
+            // read the other's message, would deadlock. A message's user_id never changes, so the
+            // unlocked read is enough to know which account to lock.
+            $found = OutboundMailMessage::query()->forMessageId($normalized)->latest('id')->first(['id', 'user_id']);
+            if (! $found instanceof OutboundMailMessage) {
+                return self::UNKNOWN;
+            }
+            if ($found->user_id !== null) {
+                User::query()->whereKey($found->user_id)->lockForUpdate()->first();
+            }
+            $message = OutboundMailMessage::query()->whereKey($found->getKey())->lockForUpdate()->first();
             if (! $message instanceof OutboundMailMessage) {
                 return self::UNKNOWN;
             }
@@ -77,7 +88,8 @@ final class MailFeedback
             }
 
             return self::APPLIED;
-        });
+            // A deadlock some other path causes is retried rather than acknowledged and lost.
+        }, 3);
     }
 
     private function flagAccount(OutboundMailMessage $message): void
@@ -91,8 +103,8 @@ final class MailFeedback
         }
         // A message sent later to the same address and already delivered says the address works,
         // whichever report arrived first. Read with a lock so a delivery being recorded at the
-        // same moment is seen rather than a snapshot from before it (the account row above
-        // serializes the two).
+        // same moment is seen rather than a snapshot from before it (the account row, locked before
+        // any message row, serializes the two).
         $laterDelivery = OutboundMailMessage::query()->where('user_id', $user->getKey())
             ->where('recipient_hash', $message->recipient_hash)->where('id', '>', $message->getKey())
             ->where('state', OutboundMailMessage::STATE_DELIVERED)
