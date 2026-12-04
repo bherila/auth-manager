@@ -17,6 +17,7 @@ use BWH\AuthManager\Http\Controllers\IdentityLifecycleController;
 use BWH\AuthManager\Http\Controllers\InvitationAcceptanceController;
 use BWH\AuthManager\Http\Controllers\InviteCodeController;
 use BWH\AuthManager\Http\Controllers\LoginController;
+use BWH\AuthManager\Http\Controllers\MailDeliveryController;
 use BWH\AuthManager\Http\Controllers\OAuthUserController;
 use BWH\AuthManager\Http\Controllers\PasswordResetController;
 use BWH\AuthManager\Http\Controllers\SignUpController;
@@ -73,6 +74,7 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
     Route::view('/admin/users', 'admin.users')->name('admin.users');
     Route::get('/admin/applications', [ApplicationRegistryController::class, 'page'])->name('admin.applications');
     Route::get('/admin/identity-lifecycle', [IdentityLifecycleController::class, 'page'])->name('admin.identity-lifecycle');
+    Route::get('/admin/mail-delivery', [MailDeliveryController::class, 'page'])->name('admin.mail-delivery');
 
     Route::prefix('/api/admin')->group(function (): void {
         Route::post('/confirm', ConfirmProviderAdministrationController::class)->middleware('throttle:5,1');

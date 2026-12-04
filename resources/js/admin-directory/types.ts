@@ -12,6 +12,10 @@ export interface DirectoryUser {
   email: string;
   /** The person proved they receive mail at this address; applications that need proof require it. */
   email_verified: boolean;
+  /** Mail about this account hard-bounced at its current address; cleared by a new address, proof or a later delivery. */
+  email_bounced_at: string | null;
+  /** The mail service's sanitized reason for that bounce: plain text, rendered escaped. */
+  email_bounce_reason: string | null;
   status: 'active' | 'disabled';
   roles: string[];
   administration_revision: string;

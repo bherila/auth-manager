@@ -16,6 +16,7 @@
                 You are signed in as <span class="text-foreground font-medium">{{ auth()->user()->email }}</span>.
             </p>
             @if (auth()->user()->canLogin())
+                <x-mail-delivery-alert class="mt-6" />
                 @if (request()->boolean('access_denied'))
                     <p role="status" class="border-border text-muted-foreground mt-6 rounded-xl border px-4 py-3 text-sm">
                         That application is not available to this account. Choose another application, or try again after your access is updated.

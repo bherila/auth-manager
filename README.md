@@ -49,6 +49,11 @@ group grants sign-in only; a person keeps an application while a direct grant or
 of their groups still grants it. A group can also be [default access](docs/default-access.md):
 every new account joins it automatically, and taking someone out of it is remembered.
 
+Every email the provider sends is recorded by its Message-ID. On a standalone instance sending
+through Brevo, Brevo's delivery webhook reports bounces back: a bounced invitation shows on its
+application's access page, an account whose address hard-bounced is flagged in the directory, and
+provider administrators see an in-app alert. See [mail delivery and bounces](docs/mail-delivery.md).
+
 The relying-application contract for deletion feeds, acknowledgements, and the
 30-day provider retention rule is documented in
 [`docs/identity-deletion.md`](docs/identity-deletion.md). What a subject is, and how one

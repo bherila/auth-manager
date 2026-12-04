@@ -8,6 +8,7 @@ use BWH\Auth\OAuth\DelegatedAccess\DelegatedContract;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Mail\AccessInvitationMail;
 use BWH\AuthManager\Models\AccessInvitation;
+use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
@@ -854,6 +855,30 @@ class AccessInvitationTest extends TestCase
         $this->grant($stranger, 'example-app');
         $this->signIn($stranger);
         $this->get('/applications/example-app/access')->assertForbidden();
+    }
+
+    public function test_the_list_shows_a_bounce_on_the_invitations_latest_email(): void
+    {
+        $this->confirm();
+        $this->inviteAndGetLink('bounced@example.test');
+        $invitation = AccessInvitation::query()->sole();
+        $mail = fn (string $state, ?string $type = null, ?string $reason = null): OutboundMailMessage => OutboundMailMessage::query()->create([
+            'kind' => OutboundMailMessage::KIND_ACCESS_INVITATION, 'message_id' => Str::uuid().'@relay.example.test',
+            'recipient_hash' => OutboundMailMessage::recipientHash('bounced@example.test'), 'access_invitation_id' => $invitation->id,
+            'state' => $state, 'bounce_type' => $type, 'bounce_reason' => $reason, 'state_changed_at' => now(),
+        ]);
+        $mail(OutboundMailMessage::STATE_BOUNCED, OutboundMailMessage::BOUNCE_HARD, '<i>550 no such user</i>');
+
+        $this->get('/applications/example-app/access')->assertOk()
+            ->assertSee('Bounced')->assertSee('hard bounce: the address does not accept mail')
+            ->assertSee('&lt;i&gt;550 no such user&lt;/i&gt;', false)->assertDontSee('<i>550 no such user</i>', false);
+
+        // A newer message replaces it: nothing is known about that one yet.
+        $mail(OutboundMailMessage::STATE_SENT_TO_PROVIDER);
+        $this->get('/applications/example-app/access')->assertOk()->assertDontSee('data-test="invitation-bounced"', false);
+
+        $mail(OutboundMailMessage::STATE_COMPLAINED);
+        $this->get('/applications/example-app/access')->assertOk()->assertSee('Reported as spam');
     }
 
     public function test_invitation_visibility_follows_the_access_page_not_the_invite_role(): void

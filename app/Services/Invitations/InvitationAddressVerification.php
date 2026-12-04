@@ -5,10 +5,11 @@ namespace BWH\AuthManager\Services\Invitations;
 use BWH\AuthManager\Mail\InvitationCodeMail;
 use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\InvitationAcceptanceCode;
+use BWH\AuthManager\Models\OutboundMailMessage;
+use BWH\AuthManager\Services\Mail\OutboundMail;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use RuntimeException;
 use SensitiveParameter;
@@ -44,7 +45,7 @@ final class InvitationAddressVerification
 
     public const VERIFIED = 'verified';
 
-    public function __construct(private readonly InvitationAudit $audit) {}
+    public function __construct(private readonly InvitationAudit $audit, private readonly OutboundMail $mail) {}
 
     /**
      * Email a new code for this invitation. Earlier codes stay usable until they expire.
@@ -91,7 +92,8 @@ final class InvitationAddressVerification
         }
 
         try {
-            Mail::to($invitation->email)->send(new InvitationCodeMail($applicationName, $code, $this->expiresMinutes()));
+            $this->mail->send(OutboundMailMessage::KIND_INVITATION_CODE, $invitation->email,
+                new InvitationCodeMail($applicationName, $code, $this->expiresMinutes()), $invitation);
         } catch (Throwable $failure) {
             // Never the message or the transport's text: either could carry the code.
             Log::warning('An invitation code email could not be sent.', ['invitation_id' => $invitation->getKey(), 'exception' => $failure::class]);

@@ -47,7 +47,8 @@ final class EmailProof
             ->whereKey($user->getKey())
             ->where('email', $email)
             ->whereNull('email_verified_at')
-            ->update(['email_verified_at' => now()]);
+            // Mail reached this address, so an earlier bounce no longer describes it.
+            ->update(['email_verified_at' => now(), 'email_bounced_at' => null]);
     }
 
     /**

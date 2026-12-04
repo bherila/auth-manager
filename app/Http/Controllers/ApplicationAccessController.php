@@ -496,7 +496,7 @@ class ApplicationAccessController extends Controller
         // Invitations the application requested for itself are its own to list and manage; a sign-up
         // link belongs to the person who asked for it, and is nobody's to list.
         $scoped = fn () => AccessInvitation::query()->where('application', $application)->whereNull('requesting_client_id')->where('registration', false)
-            ->visibleTo($actor, $capabilities)->with('inviter')->latest('id');
+            ->visibleTo($actor, $capabilities)->with(['inviter', 'latestMail'])->latest('id');
         $list = $scoped()->where($pending)->get()->concat($scoped()->whereNot($pending)->limit(50)->get());
 
         return [

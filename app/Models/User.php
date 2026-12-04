@@ -49,6 +49,12 @@ class User extends Authenticatable implements OAuthenticatable
             if ($user->exists && $user->isDirty('subject') && $user->getOriginal('subject') !== null) {
                 throw new RuntimeException('A provider subject never changes once issued.');
             }
+            // A bounce is about the address it went to: a new address, or proof that mail reaches
+            // this one, ends it (docs/mail-delivery.md).
+            if ($user->exists && $user->email_bounced_at !== null
+                && ($user->isDirty('email') || ($user->isDirty('email_verified_at') && $user->email_verified_at !== null))) {
+                $user->email_bounced_at = null;
+            }
         });
 
         // Reset tokens are found by address alone, so an outstanding link must not outlive the
@@ -156,6 +162,7 @@ class User extends Authenticatable implements OAuthenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'email_bounced_at' => 'datetime',
             'last_login_date' => 'datetime',
             'disabled_at' => 'datetime',
             'credential_version' => 'integer',
