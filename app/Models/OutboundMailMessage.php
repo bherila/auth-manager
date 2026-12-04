@@ -98,7 +98,11 @@ class OutboundMailMessage extends Model
         $text = mb_scrub($reason, 'UTF-8');
         $text = (string) preg_replace('/[\p{Cf}\p{Cs}]+/u', '', $text);
         $text = (string) preg_replace('/[\p{Cc}\p{Zl}\p{Zp}\s]+/u', ' ', $text);
-        $text = (string) preg_replace('/[^\s<>"\'()\[\],;:@]+@[^\s<>"\'()\[\],;:@]+/u', '[address]', $text);
+        // Quoted local parts first (`"person name"@example.test` may hold spaces), then any other
+        // run around an `@`, domain literals (`person@[192.0.2.1]`) included. Over-redacting a
+        // stray `@` costs a word of a diagnostic; under-redacting shows someone an address.
+        $text = (string) preg_replace('/"[^"]*"@[^\s<>(),;]+/u', '[address]', $text);
+        $text = (string) preg_replace('/[^\s<>(),;]*@[^\s<>(),;]+/u', '[address]', $text);
         $text = trim(mb_substr(trim($text), 0, self::REASON_MAX_LENGTH));
 
         return $text === '' ? null : $text;

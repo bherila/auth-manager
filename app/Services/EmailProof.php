@@ -34,7 +34,8 @@ final class EmailProof
 
     /**
      * A secret mailed to `$user->email` was presented. Mark that address proven, unless the
-     * account's address has changed since `$user` was loaded or it is already proven.
+     * account's address has changed since `$user` was loaded or it is already proven, and clear
+     * any bounce flag on it either way: mail just reached it.
      */
     public function proveCurrentAddress(User $user): void
     {
@@ -47,8 +48,15 @@ final class EmailProof
             ->whereKey($user->getKey())
             ->where('email', $email)
             ->whereNull('email_verified_at')
-            // Mail reached this address, so an earlier bounce no longer describes it.
-            ->update(['email_verified_at' => now(), 'email_bounced_at' => null]);
+            ->update(['email_verified_at' => now()]);
+
+        // Separately, so an address proven long ago and flagged since (a password-reset mail can
+        // hard-bounce on a verified address) is cleared too. The first proof keeps its timestamp.
+        User::query()
+            ->whereKey($user->getKey())
+            ->where('email', $email)
+            ->whereNotNull('email_bounced_at')
+            ->update(['email_bounced_at' => null]);
     }
 
     /**

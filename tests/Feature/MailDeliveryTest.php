@@ -249,6 +249,9 @@ final class MailDeliveryTest extends TestCase
         $this->assertNull(OutboundMailMessage::sanitizeReason(" \u{200B}\n\t\u{2028} "));
         $this->assertSame('550 rejected: <[address]> unknown', OutboundMailMessage::sanitizeReason("550\nrejected:\u{202E} <Person@Example.test>\u{0007} unknown"));
         $this->assertSame('<script>alert(1)</script>', OutboundMailMessage::sanitizeReason('<script>alert(1)</script>'));
+        // Quoted local parts and domain literals are addresses too.
+        $this->assertSame('550 [address] unknown', OutboundMailMessage::sanitizeReason('550 "person name"@example.test unknown'));
+        $this->assertSame('550 <[address]> unknown', OutboundMailMessage::sanitizeReason('550 <person@[192.0.2.1]> unknown'));
         $this->assertSame('bad ? byte', OutboundMailMessage::sanitizeReason("bad \xFF byte"));
         $long = OutboundMailMessage::sanitizeReason(str_repeat('é', 600));
         $this->assertSame(OutboundMailMessage::REASON_MAX_LENGTH, mb_strlen((string) $long));
@@ -293,6 +296,17 @@ final class MailDeliveryTest extends TestCase
         $this->assertNotNull($person->fresh()->email_bounced_at);
     }
 
+    public function test_an_older_message_bouncing_late_does_not_flag_an_address_a_newer_message_reached(): void
+    {
+        $person = User::factory()->create(['email' => 'person@example.test']);
+        $this->sent(user: $person, kind: OutboundMailMessage::KIND_PASSWORD_RESET_CONFIRMATION);
+        $this->sent(user: $person, kind: OutboundMailMessage::KIND_PASSWORD_RESET_CONFIRMATION);
+
+        $this->feedback([$this->event('delivered', 2), $this->event('hard_bounce', 1)]);
+
+        $this->assertNull($person->fresh()->email_bounced_at);
+    }
+
     public function test_a_bounce_for_an_address_the_account_has_left_does_not_flag_it_and_a_new_address_clears_the_flag(): void
     {
         $admin = $this->administrator();
@@ -318,6 +332,20 @@ final class MailDeliveryTest extends TestCase
         app(EmailProof::class)->proveCurrentAddress($person->fresh());
 
         $this->assertNull($person->fresh()->email_bounced_at);
+    }
+
+    public function test_proving_an_already_verified_address_again_clears_the_flag_and_keeps_the_first_proof(): void
+    {
+        $verifiedAt = now()->subYear()->startOfSecond();
+        $person = User::factory()->create(['email' => 'person@example.test', 'email_verified_at' => $verifiedAt]);
+        $this->sent(user: $person, kind: OutboundMailMessage::KIND_PASSWORD_RESET_CONFIRMATION);
+        $this->feedback([$this->event('hard_bounce', 1)]);
+        $this->assertNotNull($person->fresh()->email_bounced_at);
+
+        app(EmailProof::class)->proveCurrentAddress($person->fresh());
+
+        $this->assertNull($person->fresh()->email_bounced_at);
+        $this->assertTrue($verifiedAt->equalTo($person->fresh()->email_verified_at));
     }
 
     public function test_invitation_mail_never_flags_an_account_with_the_same_address(): void

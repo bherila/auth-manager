@@ -86,7 +86,18 @@ final class MailFeedback
             return;
         }
         $user = $this->accountAtSameAddress($message);
-        if ($user instanceof User && $user->email_bounced_at === null) {
+        if (! $user instanceof User || $user->email_bounced_at !== null) {
+            return;
+        }
+        // A message sent later to the same address and already delivered says the address works,
+        // whichever report arrived first. Read with a lock so a delivery being recorded at the
+        // same moment is seen rather than a snapshot from before it (the account row above
+        // serializes the two).
+        $laterDelivery = OutboundMailMessage::query()->where('user_id', $user->getKey())
+            ->where('recipient_hash', $message->recipient_hash)->where('id', '>', $message->getKey())
+            ->where('state', OutboundMailMessage::STATE_DELIVERED)
+            ->sharedLock()->exists();
+        if (! $laterDelivery) {
             // Not through save(): a flag is not an edit of the account, and must not look like one.
             User::query()->toBase()->where('id', $user->getKey())->update(['email_bounced_at' => now()]);
         }
@@ -102,7 +113,7 @@ final class MailFeedback
         $laterBounce = OutboundMailMessage::query()->where('user_id', $user->getKey())
             ->where('recipient_hash', $message->recipient_hash)->where('id', '>', $message->getKey())
             ->where('state', OutboundMailMessage::STATE_BOUNCED)->where('bounce_type', OutboundMailMessage::BOUNCE_HARD)
-            ->exists();
+            ->sharedLock()->exists();
         if (! $laterBounce) {
             User::query()->toBase()->where('id', $user->getKey())->update(['email_bounced_at' => null]);
         }
