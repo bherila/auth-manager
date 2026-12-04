@@ -85,6 +85,7 @@ class InviteCodes
                     'label' => $label,
                     'owner' => $owner,
                     'max_uses' => $maxUses,
+                    'uses' => 0,
                     'expires_at' => $expiresAt,
                     'created_by' => $actor->getKey(),
                     'payload' => $payload,

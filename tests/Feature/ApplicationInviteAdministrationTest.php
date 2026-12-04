@@ -92,6 +92,7 @@ class ApplicationInviteAdministrationTest extends TestCase
             ->assertJsonPath('plaintext', 'season-2027')
             ->assertJsonPath('code.hint', 'SEAS')
             ->assertJsonPath('code.status', 'active')
+            ->assertJsonPath('code.uses', 0)
             ->assertJsonPath('code.payload', ['season_id' => 7]);
         $id = (int) $created->json('code.id');
         $code = ApplicationInviteCode::query()->findOrFail($id);
@@ -101,7 +102,7 @@ class ApplicationInviteAdministrationTest extends TestCase
         $this->assertSame('application', $audit->metadata['via']);
         $this->assertSame((string) $this->clients['example-app']->id, $audit->metadata['oauth_client_id']);
 
-        $this->send('/api/application-invite-codes', '{"max_uses":1}')->assertCreated()
+        $this->send('/api/application-invite-codes', '{"max_uses":1}')->assertCreated()->assertJsonPath('code.uses', 0)
             ->assertJson(fn ($json) => $json->where('plaintext', fn (string $plaintext): bool => preg_match('/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/', $plaintext) === 1)->etc());
         $this->send('/api/application-invite-codes', '{"code":"SEASON 2027","max_uses":1}')->assertUnprocessable()->assertJsonPath('error', 'invalid_code');
         $this->send('/api/application-invite-codes', '{"max_uses":0}')->assertUnprocessable()->assertJsonPath('error', 'invalid_request');
