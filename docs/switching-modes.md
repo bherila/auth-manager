@@ -70,8 +70,8 @@ every person their passkeys, or every application its bindings.
    change the URL and issuer:
    - `OAUTH_PROVIDER_URL=https://id.example.test`, plus the issuer settings the host
      uses;
-   - the host's own sign-in mode. In vora, `AUTH_SIGN_IN` changes from `embedded` to
-     `provider`.
+   - the host's own sign-in mode. A host that selects it with an environment setting
+     changes that setting from `embedded` to `provider`.
 
    Rebuild the host's configuration cache. The OAuth client keeps its ID and secret.
 6. Check the move ([what to check](#what-to-check)), then retire the embedded
@@ -98,8 +98,8 @@ every person their passkeys, or every application its bindings.
 5. Point the host at its embedded provider:
    - keep `OAUTH_PROVIDER`;
    - `OAUTH_PROVIDER_URL=https://app.example.test/auth`;
-   - the host's own sign-in mode. In vora, `AUTH_SIGN_IN` changes from `provider` to
-     `embedded`.
+   - the host's own sign-in mode. A host that selects it with an environment setting
+     changes that setting from `provider` to `embedded`.
 
    Rebuild the configuration cache. If other applications also used the standalone
    provider, point them at the new issuer too, or leave this host on the standalone

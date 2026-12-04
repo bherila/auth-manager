@@ -52,7 +52,6 @@ Every account created live joins each default group, in the same transaction tha
 | An administrator creates the account in Directory administration | `DirectoryAdminService::create` |
 | A new person accepts an access invitation | `AccessInvitationService::accept` |
 | A new person accepts a sign-up link from the provider's [sign-up page](application-registration.md#sign-up-page) | `AccessInvitationService::accept` |
-| An application registers a new identity through the registration API | `ApplicationIdentityRegistrationService::register` |
 
 This happens whether or not the account starts enabled: a disabled account cannot sign in,
 and it keeps its memberships if it is enabled later.
@@ -67,12 +66,12 @@ Joining locks each default group row before adding the member. That serializes i
 to the group's applications (`addClient` and `removeClient` lock the same row). It then reads the
 group's applications, the opt-out and each grant's group sources with locking reads, so it sees
 the latest commit even when the creating transaction took its repeatable-read snapshot earlier
-(registration checks the address first). A new member therefore always ends up with exactly the
-applications the group grants when it commits. `DefaultAccessMariaDbTest` reproduces that
-ordering on MariaDB. Each join is audited as
+(accepting an invitation or sign-up link checks the address first). A new member therefore always
+ends up with exactly the applications the group grants when it commits. `DefaultAccessMariaDbTest`
+reproduces that ordering on MariaDB. Each join is audited as
 `access_group_member_added`, with `auth_method` `default_access` and `joined_by` naming the path
-(`directory_admin`, `invitation`, `application_registration` or `backfill`; a sign-up link records
-`application_registration`).
+(`directory_admin`, `invitation`, `application_registration` for a sign-up link, or `backfill`).
+Rows written by the removed identity registration API also record `application_registration`.
 
 ### Opt-outs
 

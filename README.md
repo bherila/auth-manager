@@ -21,9 +21,7 @@ does not model any application's feature vocabulary.
 An application that takes sign-ups sends people to the provider's sign-up page,
 `/sign-up/{application}`: the provider collects the password, proves the address and
 records the admission, and the application creates its own account at first sign-in.
-The older identity registration API, where an application sends a password hash it
-collected, has no current consumer. Both are in
-[application sign-up and identity registration](docs/application-registration.md).
+See [application sign-up](docs/application-registration.md).
 
 Each application can have an [access list](docs/application-access-lists.md) deciding who
 may sign in and who may invite. The same document covers admissions, invite allowances,

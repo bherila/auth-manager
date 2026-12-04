@@ -78,9 +78,8 @@ Applications without an access list behave exactly as before: direct grants plus
 Sign-up ([application sign-up](application-registration.md)) needs the operator to list the
 application in `AUTH_MANAGER_APPLICATION_REGISTRATION`. Once the application's list is active, it
 also needs the list to allow **Everyone**: without that entry the provider's
-[sign-up page](application-registration.md#sign-up-page) answers 404, and the identity registration
-API (which no connected application calls at present) refuses the application's requests. A person
-who signs up gets a person entry with source `registration`.
+[sign-up page](application-registration.md#sign-up-page) answers 404. A person who signs up gets a
+person entry with source `registration`.
 
 ## Activation, one application at a time
 
