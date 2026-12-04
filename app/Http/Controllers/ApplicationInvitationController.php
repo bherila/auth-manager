@@ -5,17 +5,19 @@ namespace BWH\AuthManager\Http\Controllers;
 use BWH\AuthManager\Http\Controllers\Concerns\ReadsApplicationRequests;
 use BWH\AuthManager\Http\Middleware\AuthenticateApplicationInvitationRequest;
 use BWH\AuthManager\Models\AccessInvitation;
+use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Services\AccessLists\InviteAuthority;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
 use BWH\AuthManager\Services\Invitations\ApplicationInvitationRefused;
 use BWH\AuthManager\Services\Invitations\IssuedInvitation;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
 /**
- * Admission invitations an application requests for itself: create, resend and revoke.
+ * Admission invitations an application requests for itself: create, read, resend and revoke.
  *
  * The caller is authenticated by {@see AuthenticateApplicationInvitationRequest}. Everything here
  * acts only on the calling client's own invitations, and the answer to a create is the same whether
@@ -76,6 +78,24 @@ class ApplicationInvitationController extends Controller
         return $this->issued($this->invitations->resend($request, $this->actor($request), $found, $this->application($request), $this->via($request)), 200);
     }
 
+    /**
+     * One of the calling client's own invitations as it stands now, with what the mail provider
+     * last said about its newest email. Changes nothing.
+     */
+    public function show(Request $request, string $invitation): JsonResponse
+    {
+        $this->body($request, []);
+        $found = $this->find($request, $invitation);
+        $found->loadMissing('latestMail');
+
+        return response()->json(['invitation' => [
+            'id' => $found->getKey(),
+            'status' => $found->status(),
+            'expires_at' => self::time($found->expires_at),
+            'delivery' => self::delivery($found->latestMail),
+        ]]);
+    }
+
     public function revoke(Request $request, string $invitation): JsonResponse
     {
         $this->body($request, []);
@@ -112,6 +132,34 @@ class ApplicationInvitationController extends Controller
         }
     }
 
+    /**
+     * The newest email's delivery state (docs/mail-delivery.md), or null when none was recorded.
+     * Never the recipient hash, the message's own ids, or the mail service's free-form bounce text:
+     * that text can name the recipient's mailbox or domain in forms the sanitizer cannot recognise,
+     * and the bounce type is what an application acts on. The reason stays on the provider's own
+     * access page.
+     *
+     * @return array{state: string, bounce_type: string|null, at: string}|null
+     */
+    private static function delivery(?OutboundMailMessage $mail): ?array
+    {
+        if (! $mail instanceof OutboundMailMessage) {
+            return null;
+        }
+        $bounced = $mail->bounced();
+
+        return [
+            'state' => $mail->state,
+            'bounce_type' => $bounced ? $mail->bounce_type : null,
+            'at' => self::time($mail->state_changed_at),
+        ];
+    }
+
+    private static function time(CarbonInterface $time): string
+    {
+        return $time->copy()->utc()->format('Y-m-d\TH:i:s\Z');
+    }
+
     private function issued(IssuedInvitation $issued, int $status): JsonResponse
     {
         $invitation = $issued->invitation;
@@ -119,7 +167,7 @@ class ApplicationInvitationController extends Controller
         return response()->json(['invitation' => [
             'id' => $invitation->getKey(),
             'status' => $invitation->status(),
-            'expires_at' => $invitation->expires_at->copy()->utc()->format('Y-m-d\TH:i:s\Z'),
+            'expires_at' => self::time($invitation->expires_at),
             'link' => $issued->link,
             'email_sent' => $issued->sent,
         ]], $status);

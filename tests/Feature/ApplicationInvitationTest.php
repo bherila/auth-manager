@@ -11,6 +11,7 @@ use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\ApplicationInviteAllowance;
 use BWH\AuthManager\Models\InvitationAcceptanceCode;
+use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
@@ -385,6 +386,63 @@ class ApplicationInvitationTest extends TestCase
         $this->action($created['id'], 'resend')->assertStatus(409)->assertJsonPath('error', 'invitation_not_pending');
     }
 
+    public function test_an_application_reads_its_invitation_and_the_delivery_of_its_newest_email(): void
+    {
+        $created = $this->create('person@example.test')->assertCreated()->json('invitation');
+
+        // Nothing recorded yet (the fake mailer has no transport to report a Message-ID).
+        $this->action($created['id'], 'status')->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+            ->assertExactJson(['invitation' => ['id' => $created['id'], 'status' => 'pending', 'expires_at' => $created['expires_at'], 'delivery' => null]]);
+
+        $this->travelTo('2026-11-02 03:04:05');
+        $this->mail($created['id'], ['state' => OutboundMailMessage::STATE_DELIVERED]);
+        $this->travelBack();
+        $this->action($created['id'], 'status')->assertOk()->assertJsonPath('invitation.delivery',
+            ['state' => 'delivered', 'bounce_type' => null, 'at' => '2026-11-02T03:04:05Z']);
+
+        // A later email to the same invitation is its state now. The bounce's free-form text, which can
+        // name the mailbox without an `@`, is never passed on.
+        $this->travelTo('2026-11-03 04:05:06');
+        $this->mail($created['id'], ['state' => OutboundMailMessage::STATE_BOUNCED, 'bounce_type' => OutboundMailMessage::BOUNCE_HARD,
+            'bounce_reason' => '550 No such user: person on domain example.test']);
+        $this->travelBack();
+        $response = $this->action($created['id'], 'status')->assertOk();
+        $this->assertSame(['id', 'status', 'expires_at', 'delivery'], array_keys($response->json('invitation')));
+        $response->assertJsonPath('invitation.delivery', ['state' => 'bounced', 'bounce_type' => 'hard', 'at' => '2026-11-03T04:05:06Z']);
+        foreach (['recipient_hash', 'message_id', 'synthetic-', str_repeat('a', 64), 'bounce_reason', 'No such user', 'example.test'] as $hidden) {
+            $this->assertStringNotContainsString($hidden, $response->getContent());
+        }
+
+        // A complaint after a bounce reports no bounce details; the status follows the invitation.
+        $this->mail($created['id'], ['state' => OutboundMailMessage::STATE_COMPLAINED, 'bounce_type' => OutboundMailMessage::BOUNCE_HARD,
+            'bounce_reason' => 'left over']);
+        $this->action($created['id'], 'revoke')->assertOk();
+        $this->action($created['id'], 'status')->assertOk()->assertJsonPath('invitation.status', 'revoked')
+            ->assertJsonPath('invitation.delivery.state', 'complained')
+            ->assertJsonPath('invitation.delivery.bounce_type', null);
+
+        // A read changes nothing and writes no audit row.
+        $audited = AuthAuditLog::query()->count();
+        $this->action($created['id'], 'status')->assertOk();
+        $this->assertSame($audited, AuthAuditLog::query()->count());
+        $this->send("/api/application-invitations/{$created['id']}/status", '{"email":"x@example.test"}')->assertUnprocessable()
+            ->assertJsonPath('error', 'invalid_request');
+    }
+
+    public function test_reading_an_invitation_needs_the_same_credentials_as_every_other_call(): void
+    {
+        $created = $this->create('person@example.test')->json('invitation');
+        $path = "/api/application-invitations/{$created['id']}/status";
+
+        $this->send($path, '{}', token: '')->assertUnauthorized()->assertJsonPath('error', 'invalid_token');
+        $this->send($path, '{}', assertion: '')->assertUnauthorized()->assertJsonPath('error', 'invalid_actor_assertion');
+        // An assertion signed for another invitation's URL does not read this one.
+        $this->send($path, '{}', assertion: $this->assertion(['aud' => self::ISSUER.'/api/application-invitations/999999/status']))
+            ->assertUnauthorized()->assertJsonPath('error', 'invalid_actor_assertion');
+        // Not a GET: the assertion names the method and covers a body.
+        $this->getJson($path, ['Authorization' => 'Bearer '.$this->token('example-app')])->assertStatus(405);
+    }
+
     public function test_revoke_stops_the_link_and_is_idempotent_but_an_accepted_invitation_stays(): void
     {
         $created = $this->create('person@example.test')->json('invitation');
@@ -404,11 +462,11 @@ class ApplicationInvitationTest extends TestCase
         $fromPages = $this->pagesInvitation('person@example.test');
 
         foreach ([$mine['id'], $fromPages->id, 999999] as $id) {
-            foreach (['resend', 'revoke'] as $action) {
+            foreach (['status', 'resend', 'revoke'] as $action) {
                 $this->action($id, $action, application: 'other-app')->assertNotFound()->assertJsonPath('error', 'invitation_not_found');
             }
         }
-        foreach (['resend', 'revoke'] as $action) {
+        foreach (['status', 'resend', 'revoke'] as $action) {
             $this->action($fromPages->id, $action)->assertNotFound()->assertJsonPath('error', 'invitation_not_found');
         }
         $this->assertSame(AccessInvitation::STATUS_PENDING, AccessInvitation::query()->find($mine['id'])->status());
@@ -955,6 +1013,18 @@ class ApplicationInvitationTest extends TestCase
     private function action(int $id, string $action, string $application = 'example-app'): TestResponse
     {
         return $this->send("/api/application-invitations/{$id}/{$action}", '{}', $application);
+    }
+
+    /** @param  array<string, mixed>  $attributes */
+    private function mail(int $invitationId, array $attributes): OutboundMailMessage
+    {
+        static $sequence = 0;
+        $sequence++;
+
+        return OutboundMailMessage::query()->create([
+            'kind' => OutboundMailMessage::KIND_ACCESS_INVITATION, 'message_id' => "synthetic-{$sequence}@relay.example.test",
+            'recipient_hash' => str_repeat('a', 64), 'access_invitation_id' => $invitationId, 'state_changed_at' => now(), ...$attributes,
+        ]);
     }
 
     private function pagesInvitation(string $email, ?string $token = null): AccessInvitation

@@ -14,6 +14,9 @@ Route::prefix('/api/application-invitations')
         Route::post('/', [ApplicationInvitationController::class, 'store'])->name('application-invitations.store');
         // A read, but a POST: the actor assertion covers a body.
         Route::post('/authority', [ApplicationInvitationController::class, 'authority'])->name('application-invitations.authority');
+        // A read, but a POST, like the authority: the actor assertion covers a body.
+        Route::post('/{invitation}/status', [ApplicationInvitationController::class, 'show'])
+            ->whereNumber('invitation')->name('application-invitations.show');
         Route::post('/{invitation}/resend', [ApplicationInvitationController::class, 'resend'])
             ->whereNumber('invitation')->name('application-invitations.resend');
         Route::post('/{invitation}/revoke', [ApplicationInvitationController::class, 'revoke'])
