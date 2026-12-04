@@ -9,12 +9,13 @@ use BWH\AuthManager\Mail\EmailProofMail;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\IdentityTombstone;
 use BWH\AuthManager\Models\IdentityTombstoneClient;
+use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Mail\OutboundMail;
 use BWH\AuthManager\Support\Mount;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
@@ -54,6 +55,7 @@ class DirectoryAdminService
         private readonly ProviderAdministrators $administrators,
         private readonly IdentityRetirement $retirement,
         private readonly EmailProof $emailProof,
+        private readonly OutboundMail $mail,
     ) {}
 
     /**
@@ -274,7 +276,8 @@ class DirectoryAdminService
                     '{email}' => rawurlencode($user->email),
                 ]);
                 try {
-                    Mail::to($user->email)->send(new PasswordResetConfirmationMail($user, $url, (string) config('app.name')));
+                    $this->mail->send(OutboundMailMessage::KIND_PASSWORD_RESET_CONFIRMATION, $user->email,
+                        new PasswordResetConfirmationMail($user, $url, (string) config('app.name')), user: $user);
                 } catch (Throwable $exception) {
                     report($exception);
                     $failed = true;
@@ -315,7 +318,8 @@ class DirectoryAdminService
         }
 
         try {
-            Mail::to($locked->email)->send(new EmailProofMail($this->emailProof->link($locked), EmailProof::LINK_DAYS));
+            $this->mail->send(OutboundMailMessage::KIND_EMAIL_PROOF, $locked->email,
+                new EmailProofMail($this->emailProof->link($locked), EmailProof::LINK_DAYS), user: $locked);
         } catch (Throwable $exception) {
             report($exception);
             RateLimiter::clear('directory-email-proof:'.$locked->getKey());

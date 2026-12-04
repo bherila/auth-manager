@@ -7,8 +7,10 @@ use BWH\Auth\Contracts\LocalCredentialPolicy;
 use BWH\Auth\Mail\PasswordResetConfirmationMail;
 use BWH\Auth\Mail\PasswordResetNoticeMail;
 use BWH\Auth\Models\TwoFactorAttempt;
+use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\EmailProof;
+use BWH\AuthManager\Services\Mail\OutboundMail;
 use BWH\AuthManager\Services\OAuthTokenRevocationService;
 use BWH\AuthManager\Support\ApplicationSignInReturn;
 use BWH\AuthManager\Support\Mount;
@@ -16,6 +18,7 @@ use Closure;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Auth\Events\PasswordResetLinkSent;
 use Illuminate\Contracts\Auth\PasswordBroker;
+use Illuminate\Contracts\Mail\Mailable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -51,6 +54,7 @@ final class PasswordResetController
         private readonly OAuthTokenRevocationService $tokens,
         private readonly EmailProof $emailProof,
         private readonly ApplicationSignInReturn $returns,
+        private readonly OutboundMail $mail,
     ) {}
 
     public function request(Request $request): View
@@ -83,7 +87,7 @@ final class PasswordResetController
                 }
 
                 // A failed send must look like every other answer.
-                $this->sendQuietly($user, new PasswordResetConfirmationMail($user, $url, (string) config('app.name')));
+                $this->sendQuietly($user, new PasswordResetConfirmationMail($user, $url, (string) config('app.name')), OutboundMailMessage::KIND_PASSWORD_RESET_CONFIRMATION);
                 $this->audit->passwordResetRequested($request, $user);
                 event(new PasswordResetLinkSent($user));
             });
@@ -183,10 +187,18 @@ final class PasswordResetController
         abort_unless(config('auth-manager.sign_in.password_reset'), 404);
     }
 
-    private function sendQuietly(User $user, object $mail): void
+    /**
+     * @param  OutboundMailMessage::KIND_*|null  $kind  recorded for delivery feedback when given
+     *                                                  (docs/mail-delivery.md)
+     */
+    private function sendQuietly(User $user, Mailable $mail, ?string $kind = null): void
     {
         try {
-            Mail::to($user->email)->send($mail);
+            if ($kind !== null) {
+                $this->mail->send($kind, (string) $user->email, $mail, user: $user);
+            } else {
+                Mail::to($user->email)->send($mail);
+            }
         } catch (Throwable $exception) {
             report($exception);
         }

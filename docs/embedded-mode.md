@@ -241,7 +241,8 @@ path from `<meta name="auth-manager-base">`, so a single build serves either mod
 The following belong to the standalone deployment and are not registered when embedded:
 - `bootstrap/app.php`, including trusted proxies and the global middleware stack
 - the `/up` health check and its signing-key probe
-- the Brevo mailer transport
+- the Brevo mailer transport and its delivery feedback endpoint ([mail delivery](mail-delivery.md)):
+  embedded mail is still recorded, but stays at `sent_to_provider`
 - the deployment and release workflows
 - the theme-cookie defaults
 

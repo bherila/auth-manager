@@ -100,6 +100,9 @@
                                 @endif
                         @endswitch
                     </p>
+                    @if(in_array($status, ['pending', 'expired'], true) && $invitation->latestMail !== null)
+                        @include('applications.invitation-delivery', ['mail' => $invitation->latestMail])
+                    @endif
                     @if($invitations['can_invite'] && in_array($status, ['pending', 'expired'], true))
                         <div class="flex flex-wrap gap-3">
                             <form method="post" action="{{ route('auth-manager.applications.access.invitations.resend', [$application->key, $invitation->id]) }}">

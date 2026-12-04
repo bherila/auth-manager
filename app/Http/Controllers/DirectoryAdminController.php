@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Http\Controllers;
 
 use BWH\Auth\Models\PasskeyCredential;
+use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\DirectoryAdminService;
@@ -338,6 +339,8 @@ class DirectoryAdminController extends Controller
      *     name:string,
      *     email:string,
      *     email_verified:bool,
+     *     email_bounced_at:?string,
+     *     email_bounce_reason:?string,
      *     status:'active'|'disabled',
      *     roles:list<string>,
      *     administration_revision:string,
@@ -365,6 +368,8 @@ class DirectoryAdminController extends Controller
      *     name:string,
      *     email:string,
      *     email_verified:bool,
+     *     email_bounced_at:?string,
+     *     email_bounce_reason:?string,
      *     status:'active'|'disabled',
      *     roles:list<string>,
      *     administration_revision:string,
@@ -407,8 +412,9 @@ class DirectoryAdminController extends Controller
             ->selectRaw('user_id, count(*) as aggregate')
             ->pluck('aggregate', 'user_id');
         $administrators = app(ProviderAdministrators::class);
+        $bounces = self::bounceReasons($users);
 
-        return array_map(static function (User $user) use ($grants, $groups, $optOuts, $passkeys, $administrators): array {
+        return array_map(static function (User $user) use ($grants, $groups, $optOuts, $passkeys, $administrators, $bounces): array {
             $id = (int) $user->getKey();
             $own = $grants->get($id, collect());
 
@@ -420,6 +426,10 @@ class DirectoryAdminController extends Controller
                 // Whether the person proved they receive mail at this address (EmailProof), the
                 // same fact the identity response reports to applications as `email_verified`.
                 'email_verified' => $user->email_verified_at !== null,
+                // The address hard-bounced mail sent about this account (docs/mail-delivery.md), and
+                // the provider's sanitized reason: plain text, for the page to escape.
+                'email_bounced_at' => $user->email_bounced_at?->toISOString(),
+                'email_bounce_reason' => $bounces[$id] ?? null,
                 'status' => $user->canLogin() ? 'active' : 'disabled',
                 'roles' => $user->roleNames(),
                 'administration_revision' => $administrators->revision($user),
@@ -441,5 +451,31 @@ class DirectoryAdminController extends Controller
                     ->all(),
             ];
         }, $users);
+    }
+
+    /**
+     * The reason of the newest hard bounce for each flagged account on the page.
+     *
+     * @param  list<User>  $users
+     * @return array<int, string|null>
+     */
+    private static function bounceReasons(array $users): array
+    {
+        $flagged = array_values(array_map(static fn (User $user): int => (int) $user->getKey(),
+            array_filter($users, static fn (User $user): bool => $user->email_bounced_at !== null)));
+        if ($flagged === []) {
+            return [];
+        }
+
+        $reasons = [];
+        foreach (OutboundMailMessage::query()->whereIn('user_id', $flagged)
+            ->where('state', OutboundMailMessage::STATE_BOUNCED)->where('bounce_type', OutboundMailMessage::BOUNCE_HARD)
+            ->orderByDesc('id')->get(['user_id', 'bounce_reason']) as $message) {
+            if (! array_key_exists((int) $message->user_id, $reasons)) {
+                $reasons[(int) $message->user_id] = $message->bounce_reason;
+            }
+        }
+
+        return $reasons;
     }
 }

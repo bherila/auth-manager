@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Services;
 use BWH\Auth\OAuth\Session\RememberedProviderLogins;
 use BWH\AuthManager\Models\IdentityTombstone;
 use BWH\AuthManager\Models\IdentityTombstoneClient;
+use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Support\ReconciliationClientRegistry;
 use Illuminate\Support\Facades\DB;
@@ -43,6 +44,9 @@ final class IdentityRetirement
         $locked->disabled_at ??= $now;
         $this->administrators->invalidateAuthority($locked);
         app(RememberedProviderLogins::class)->forgetUser((string) $locked->getAuthIdentifier());
+        // Delivery records of mail about the account go with it (docs/mail-delivery.md); those
+        // about invitations to its address go with the invitations at purge.
+        OutboundMailMessage::query()->where('user_id', $locked->getKey())->delete();
         $locked->delete();
 
         return $tombstone->load('clients');

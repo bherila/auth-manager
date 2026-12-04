@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * An invitation to one application, for one email address, with the access to apply on acceptance.
@@ -162,6 +163,23 @@ class AccessInvitation extends Model
     private static function applicationWide(array $capabilities): bool
     {
         return ($capabilities['controls']['application_admin'] ?? false) === true;
+    }
+
+    /** @return HasMany<OutboundMailMessage, $this> */
+    public function mailMessages(): HasMany
+    {
+        return $this->hasMany(OutboundMailMessage::class);
+    }
+
+    /**
+     * The newest message sent about this invitation, of any kind: what its delivery state is now. A
+     * resend replaces it, so an earlier bounce stops counting once the invitation is sent again.
+     *
+     * @return HasOne<OutboundMailMessage, $this>
+     */
+    public function latestMail(): HasOne
+    {
+        return $this->hasOne(OutboundMailMessage::class)->latestOfMany();
     }
 
     /** @return BelongsTo<User, $this> */

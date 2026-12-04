@@ -126,6 +126,13 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
           </div>
           <Button className="self-end" type="submit" variant="outline" disabled={busy || email === user.email}>Save email</Button>
         </form>
+        {user.email_bounced_at ? (
+          <p className="border-destructive bg-destructive/10 text-destructive rounded-md border p-3 text-xs" data-test="admin-user-email-bounced">
+            Mail to this address bounced on {new Date(user.email_bounced_at).toLocaleString()}
+            {user.email_bounce_reason ? <>: <span dir="auto">{user.email_bounce_reason}</span></> : null}.
+            {' '}Check the address with {user.name} and correct it above. This clears when the address changes, when they confirm it, or when a later email to it is delivered.
+          </p>
+        ) : null}
         {user.email_verified ? (
           <p className="text-muted-foreground text-xs">{user.name} confirmed they receive mail at this address. Changing it clears the confirmation.</p>
         ) : (

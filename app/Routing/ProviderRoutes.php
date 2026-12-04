@@ -24,5 +24,8 @@ final class ProviderRoutes
         Route::name(Mount::ROUTE_NAME_PREFIX)->group(Mount::packagePath('routes/reconciliation.php'));
         Route::name(Mount::ROUTE_NAME_PREFIX)->group(Mount::packagePath('routes/application-invitations.php'));
         Route::name(Mount::ROUTE_NAME_PREFIX)->group(Mount::packagePath('routes/test-login-tickets.php'));
+        if (! Mount::embedded()) {
+            Route::name(Mount::ROUTE_NAME_PREFIX)->group(Mount::packagePath('routes/mail-feedback.php'));
+        }
     }
 }

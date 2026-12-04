@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Services;
 use BWH\Auth\OAuth\Session\RememberedProviderLogins;
 use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\IdentityTombstone;
+use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -84,11 +85,17 @@ class IdentityTombstonePurger
                 DB::table('sessions')->where('user_id', $subject)->delete();
                 DB::table('password_reset_tokens')->where('email', $user->email)->delete();
                 // Invitations to this person hold their address; invitations they sent keep only
-                // a null inviter once the account row goes.
-                DB::table('access_invitations')
+                // a null inviter once the account row goes. Delivery records of mail to them or
+                // about those invitations go too, whether or not the database cascades.
+                $invitations = DB::table('access_invitations')
                     ->where('email_normalized', AccessInvitation::normalizeEmail((string) $user->email))
-                    ->orWhere('accepted_user_id', $subject)
+                    ->orWhere('accepted_user_id', $subject);
+                OutboundMailMessage::query()
+                    ->whereIn('access_invitation_id', (clone $invitations)->select('id'))
+                    ->orWhere('user_id', $subject)
+                    ->orWhere('recipient_hash', OutboundMailMessage::recipientHash((string) $user->email))
                     ->delete();
+                $invitations->delete();
                 DB::table(config('bherila-auth.audit.table', 'auth_audit_log'))
                     ->where('user_id', $subject)
                     ->update(['email' => null]);

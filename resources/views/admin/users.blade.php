@@ -7,6 +7,7 @@
 @section('title', 'Directory administration')
 
 @section('content')
+    <div class="mx-auto max-w-7xl px-4"><x-mail-delivery-alert class="mt-6" /></div>
     <div id="directory-admin-mount" data-password-min-length="{{ config('auth-manager.password_min_length') }}">
         <main class="mx-auto max-w-6xl px-4 py-10">
             <p class="sr-only">

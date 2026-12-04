@@ -230,6 +230,11 @@ or `delivery_failed`) and `access_invitation_code_rejected` (`reason`: `missing`
 
 Rows name the invitation by id, never the address, and never hold a code.
 
+The invitation and code emails are recorded for [delivery feedback](mail-delivery.md): a bounce or
+spam report writes `outbound_mail_bounced` or `outbound_mail_complained` with the invitation's id.
+This API does not report delivery state yet; the provider keeps each invitation's latest message
+(`AccessInvitation::latestMail()`) so a later contract version can.
+
 ## Invitation life
 
 - One pending invitation per application client and address (case-insensitive). A new create for the

@@ -12,7 +12,8 @@ transaction, the service:
 2. snapshots every expected relying application;
 3. disables the account, advances its credential generation, and revokes its
    authorization codes, device codes, access tokens, and refresh tokens;
-4. invalidates provider sessions and password-reset tokens; and
+4. invalidates provider sessions and password-reset tokens, and deletes the delivery records of
+   mail about the account ([mail delivery](mail-delivery.md)); and
 5. soft-deletes the provider user row.
 
 The person cannot sign in or obtain another token once that transaction commits.
@@ -102,6 +103,9 @@ hard-deletes the provider user row when either:
 
 The window is configurable with `IDENTITY_TOMBSTONE_RETENTION_DAYS` and never
 falls below one day.
+
+Purging also deletes invitations to the person's address, and the delivery records of mail sent to
+that address or about those invitations ([mail delivery](mail-delivery.md)).
 
 An unavailable application therefore cannot block provider deletion forever,
 but its absence is not treated as success. At retention expiry the provider

@@ -31,6 +31,8 @@ return [
     'brevo' => [
         // Symfony mailer DSN for the Brevo API transport, e.g. brevo+api://KEY@default.
         'dsn' => env('MAILER_DSN'),
+        // Shared token Brevo's delivery webhook presents (docs/mail-delivery.md). Unset: no endpoint.
+        'webhook_token' => env('BREVO_WEBHOOK_TOKEN'),
     ],
 
     'slack' => [

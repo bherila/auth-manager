@@ -6,12 +6,14 @@ use BWH\AuthManager\Mail\AccessInvitationMail;
 use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\ApplicationInviteCode;
+use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessGroupService;
 use BWH\AuthManager\Services\AccessLists\InviteAuthority;
 use BWH\AuthManager\Services\AccessLists\InviteRefused;
+use BWH\AuthManager\Services\Mail\OutboundMail;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Support\ApplicationInvitations;
 use BWH\AuthManager\Support\ApplicationRegistration;
@@ -21,7 +23,6 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
@@ -52,6 +53,7 @@ final class AccessInvitationService
         private readonly OAuthClientGrantService $grants,
         private readonly InvitationAudit $audit,
         private readonly InvitationAddressVerification $verification,
+        private readonly OutboundMail $mail,
         private readonly StaticApplicationClients $clients = new StaticApplicationClients,
         private readonly ApplicationInvitations $applicationInvitations = new ApplicationInvitations,
         private readonly ?InviteAuthority $invites = null,
@@ -650,7 +652,8 @@ final class AccessInvitationService
     private function deliver(Request $request, ?User $actor, AccessInvitation $invitation, RegisteredApplication $application, #[SensitiveParameter] string $token, ?RequestingClient $via = null): bool
     {
         try {
-            Mail::to($invitation->email)->send(new AccessInvitationMail($application->name, $this->link($token), $this->expiresAfterDays(), $invitation->forRegistration()));
+            $this->mail->send(OutboundMailMessage::KIND_ACCESS_INVITATION, $invitation->email,
+                new AccessInvitationMail($application->name, $this->link($token), $this->expiresAfterDays(), $invitation->forRegistration()), $invitation);
             $sent = true;
         } catch (Throwable $failure) {
             // Never the message or the transport's text: either could carry the link or a credential.
