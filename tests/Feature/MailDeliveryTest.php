@@ -307,6 +307,25 @@ final class MailDeliveryTest extends TestCase
         $this->assertNull($person->fresh()->email_bounced_at);
     }
 
+    public function test_a_bounce_reported_after_the_person_proved_the_address_does_not_flag_it(): void
+    {
+        $person = User::factory()->create(['email' => 'person@example.test']);
+        $this->sent(user: $person);
+
+        // They sign in with an emailed code before the provider reports the earlier bounce.
+        $this->travel(1)->minutes();
+        app(EmailProof::class)->proveCurrentAddress($person);
+        $this->travel(1)->minutes();
+        $this->feedback([$this->event('hard_bounce', 1)]);
+        $this->assertNull($person->fresh()->email_bounced_at);
+
+        // A message sent after the proof that bounces is news, and flags it.
+        $this->travel(1)->minutes();
+        $this->sent(user: $person);
+        $this->feedback([$this->event('hard_bounce', 2)]);
+        $this->assertNotNull($person->fresh()->email_bounced_at);
+    }
+
     public function test_a_bounce_for_an_address_the_account_has_left_does_not_flag_it_and_a_new_address_clears_the_flag(): void
     {
         $admin = $this->administrator();

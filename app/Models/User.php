@@ -55,6 +55,10 @@ class User extends Authenticatable implements OAuthenticatable
                 && ($user->isDirty('email') || ($user->isDirty('email_verified_at') && $user->email_verified_at !== null))) {
                 $user->email_bounced_at = null;
             }
+            // Proof is of one address; a new one has none yet.
+            if ($user->exists && $user->isDirty('email')) {
+                $user->email_proven_at = null;
+            }
         });
 
         // Reset tokens are found by address alone, so an outstanding link must not outlive the
@@ -163,6 +167,7 @@ class User extends Authenticatable implements OAuthenticatable
         return [
             'email_verified_at' => 'datetime',
             'email_bounced_at' => 'datetime',
+            'email_proven_at' => 'datetime',
             'last_login_date' => 'datetime',
             'disabled_at' => 'datetime',
             'credential_version' => 'integer',

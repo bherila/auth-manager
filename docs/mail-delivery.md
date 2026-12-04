@@ -123,6 +123,8 @@ Brevo spells event names both ways (`hardBounce`, `hard_bounce`); both are accep
   administration shows **Mail bounced** on the person, with the reason. The flag clears when the
   address changes, when the person proves the address (a confirmation link, an emailed sign-in code,
   a completed reset), or when a message sent to the address after every hard bounce is delivered.
+  A bounce reported for a message sent before the person last proved the address
+  (`users.email_proven_at`) is stale and flags nothing, however late the report arrives.
   Invitation mail never flags an account, and a soft bounce never does.
 
 ### Provider administrators' alert
@@ -152,7 +154,7 @@ those of the invitations purged with it, and any others sent to its address
 
 ## Enabling, per instance
 
-1. Migrate (`outbound_mail_messages`, `users.email_bounced_at`). Recording starts with the release;
+1. Migrate (`outbound_mail_messages`, `users.email_bounced_at`, `users.email_proven_at`). Recording starts with the release;
    it needs no setting.
 2. On a standalone instance sending through `MAIL_MAILER=brevo` or `hybrid`, configure Brevo as
    above.

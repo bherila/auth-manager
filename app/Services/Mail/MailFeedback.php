@@ -101,6 +101,10 @@ final class MailFeedback
         if (! $user instanceof User || $user->email_bounced_at !== null) {
             return;
         }
+        // The person proved the address after this message was sent: the report is stale.
+        if ($user->email_proven_at !== null && $message->created_at !== null && $message->created_at->lessThanOrEqualTo($user->email_proven_at)) {
+            return;
+        }
         // A message sent later to the same address and already delivered says the address works,
         // whichever report arrived first. Read with a lock so a delivery being recorded at the
         // same moment is seen rather than a snapshot from before it (the account row, locked before

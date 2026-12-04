@@ -39,13 +39,16 @@ return new class extends Migration
 
         Schema::table('users', function (Blueprint $table): void {
             $table->dateTime('email_bounced_at')->nullable()->after('email_verified_at');
+            // The latest proof that mail reaches the current address. A bounce report about a
+            // message sent before it is stale and flags nothing.
+            $table->dateTime('email_proven_at')->nullable()->after('email_bounced_at');
         });
     }
 
     public function down(): void
     {
         Schema::table('users', function (Blueprint $table): void {
-            $table->dropColumn('email_bounced_at');
+            $table->dropColumn(['email_bounced_at', 'email_proven_at']);
         });
         Schema::dropIfExists('outbound_mail_messages');
     }

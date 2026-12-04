@@ -51,12 +51,13 @@ final class EmailProof
             ->update(['email_verified_at' => now()]);
 
         // Separately, so an address proven long ago and flagged since (a password-reset mail can
-        // hard-bounce on a verified address) is cleared too. The first proof keeps its timestamp.
+        // hard-bounce on a verified address) is cleared too. The first proof keeps its timestamp;
+        // `email_proven_at` keeps the latest, so a bounce report arriving late about a message
+        // sent before this moment cannot flag the address again (MailFeedback).
         User::query()
             ->whereKey($user->getKey())
             ->where('email', $email)
-            ->whereNotNull('email_bounced_at')
-            ->update(['email_bounced_at' => null]);
+            ->update(['email_bounced_at' => null, 'email_proven_at' => now()]);
     }
 
     /**
