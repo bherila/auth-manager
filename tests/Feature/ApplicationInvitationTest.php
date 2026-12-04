@@ -398,18 +398,18 @@ class ApplicationInvitationTest extends TestCase
         $this->mail($created['id'], ['state' => OutboundMailMessage::STATE_DELIVERED]);
         $this->travelBack();
         $this->action($created['id'], 'status')->assertOk()->assertJsonPath('invitation.delivery',
-            ['state' => 'delivered', 'bounce_type' => null, 'bounce_reason' => null, 'at' => '2026-11-02T03:04:05Z']);
+            ['state' => 'delivered', 'bounce_type' => null, 'at' => '2026-11-02T03:04:05Z']);
 
-        // A later email to the same invitation is its state now; a bounce reason is passed on as stored.
+        // A later email to the same invitation is its state now. The bounce's free-form text, which can
+        // name the mailbox without an `@`, is never passed on.
         $this->travelTo('2026-11-03 04:05:06');
         $this->mail($created['id'], ['state' => OutboundMailMessage::STATE_BOUNCED, 'bounce_type' => OutboundMailMessage::BOUNCE_HARD,
-            'bounce_reason' => '550 5.1.1 <b>mailbox</b> unknown [address]']);
+            'bounce_reason' => '550 No such user: person on domain example.test']);
         $this->travelBack();
         $response = $this->action($created['id'], 'status')->assertOk();
         $this->assertSame(['id', 'status', 'expires_at', 'delivery'], array_keys($response->json('invitation')));
-        $response->assertJsonPath('invitation.delivery', ['state' => 'bounced', 'bounce_type' => 'hard',
-            'bounce_reason' => '550 5.1.1 <b>mailbox</b> unknown [address]', 'at' => '2026-11-03T04:05:06Z']);
-        foreach (['recipient_hash', 'message_id', 'synthetic-', str_repeat('a', 64)] as $hidden) {
+        $response->assertJsonPath('invitation.delivery', ['state' => 'bounced', 'bounce_type' => 'hard', 'at' => '2026-11-03T04:05:06Z']);
+        foreach (['recipient_hash', 'message_id', 'synthetic-', str_repeat('a', 64), 'bounce_reason', 'No such user', 'example.test'] as $hidden) {
             $this->assertStringNotContainsString($hidden, $response->getContent());
         }
 
@@ -419,7 +419,7 @@ class ApplicationInvitationTest extends TestCase
         $this->action($created['id'], 'revoke')->assertOk();
         $this->action($created['id'], 'status')->assertOk()->assertJsonPath('invitation.status', 'revoked')
             ->assertJsonPath('invitation.delivery.state', 'complained')
-            ->assertJsonPath('invitation.delivery.bounce_type', null)->assertJsonPath('invitation.delivery.bounce_reason', null);
+            ->assertJsonPath('invitation.delivery.bounce_type', null);
 
         // A read changes nothing and writes no audit row.
         $audited = AuthAuditLog::query()->count();

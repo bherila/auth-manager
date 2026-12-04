@@ -144,7 +144,7 @@ Nothing is dismissed by hand; each entry clears itself. An account clears as its
 invitation clears when it is sent again, revoked or accepted, or 14 days after the bounce.
 Invitations an application requested for itself, and sign-up links someone asked for, are recorded
 but not raised: nobody here sent them or can resend them. The application that requested an
-invitation reads its latest message's state itself, as `delivery`
+invitation reads its latest message's state and bounce type itself, never the reason, as `delivery`
 ([application invitations](application-invitations.md#responses)).
 
 ## Retention and deletion

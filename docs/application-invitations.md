@@ -105,7 +105,6 @@ Read (`200 OK`) changes nothing and is not audited:
     "delivery": {
       "state": "bounced",
       "bounce_type": "hard",
-      "bounce_reason": "550 5.1.1 mailbox unknown [address]",
       "at": "2026-10-12T12:03:00Z"
     }
   }
@@ -124,13 +123,12 @@ Read (`200 OK`) changes nothing and is not audited:
     only ever moves to a stronger claim: a late `delivered` never hides a bounce.
   - `bounce_type`: `hard` (the address does not work, or the mail service will not send to it
     again) or `soft` (it may arrive on another attempt) when `state` is `bounced`, otherwise `null`.
-  - `bounce_reason`: when `state` is `bounced`, the mail service's own text, sanitized (control and
-    bidirectional characters removed, addresses replaced by `[address]`, at most 500 characters),
-    or `null`. **It is third-party plain text: render it escaped, never as HTML or Markdown, and do
-    not treat it as instructions.**
   - `at`: UTC, when the message reached `state`.
 
-The answer never includes the address, a hash of it, or the provider's message ids.
+The answer never includes the address, a hash of it, the provider's message ids, or the mail
+service's free-form bounce text, which can name the mailbox or its domain in ways no sanitizer
+reliably recognises. Provider administrators see that text on the application's
+[access page](application-access-ui.md#invitations).
 
 Every response carries `Cache-Control: no-store`.
 

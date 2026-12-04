@@ -134,10 +134,12 @@ class ApplicationInvitationController extends Controller
 
     /**
      * The newest email's delivery state (docs/mail-delivery.md), or null when none was recorded.
-     * Never the recipient hash or the message's own ids. `bounce_reason` is the mail service's
-     * sanitized text: third-party plain text the application must render escaped.
+     * Never the recipient hash, the message's own ids, or the mail service's free-form bounce text:
+     * that text can name the recipient's mailbox or domain in forms the sanitizer cannot recognise,
+     * and the bounce type is what an application acts on. The reason stays on the provider's own
+     * access page.
      *
-     * @return array{state: string, bounce_type: string|null, bounce_reason: string|null, at: string}|null
+     * @return array{state: string, bounce_type: string|null, at: string}|null
      */
     private static function delivery(?OutboundMailMessage $mail): ?array
     {
@@ -149,7 +151,6 @@ class ApplicationInvitationController extends Controller
         return [
             'state' => $mail->state,
             'bounce_type' => $bounced ? $mail->bounce_type : null,
-            'bounce_reason' => $bounced ? $mail->bounce_reason : null,
             'at' => self::time($mail->state_changed_at),
         ];
     }
