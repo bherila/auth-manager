@@ -1,10 +1,24 @@
-# Application-owned identity registration
+# Application sign-up and identity registration
 
-An application that keeps its registration and onboarding can create a new provider identity
-for the account it has just committed. This is a separate authority from human-initiated
-admission invitations. It is off by default. An operator must list the enabled registry key
-in `AUTH_MANAGER_APPLICATION_REGISTRATION`; only that registration's confidential, static
-authorization-code clients qualify.
+An application that takes sign-ups has two ways to create provider identities. Both are off by
+default and share one switch: an operator lists the enabled registry key in
+`AUTH_MANAGER_APPLICATION_REGISTRATION`, and once the application's access list is active, the list
+must allow **Everyone**.
+
+- **The provider's [sign-up page](#sign-up-page)**, where the provider collects the password and
+  proves the address. This is the path connected applications use: an application that wants
+  sign-ups links people to `/sign-up/{application-key}` and collects no password itself.
+- **The identity registration API** (`POST /api/application-identities`), where the application
+  sends a password hash it collected for an account it already committed. **No connected
+  application calls it at present**; the last one moved to the sign-up page. It stays in the code,
+  and listing a key for the sign-up page also lets that application's confidential clients call
+  it: there is no separate switch. Receipts it already issued stay in
+  `application_identity_registrations`; keep them with database backups.
+
+## Identity registration API
+
+This is a separate authority from human-initiated admission invitations. Only the listed
+registration's confidential, static authorization-code clients qualify.
 
 The application's server sends `POST /api/application-identities` over HTTPS with its own
 OAuth client id/secret as HTTP Basic credentials, as on the reconciliation endpoints.

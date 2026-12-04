@@ -16,12 +16,19 @@ business data and authorization rules.
 Applications resolve their own fine-grained permissions locally. This service
 does not model any application's feature vocabulary.
 
-## Application-owned registration
+## Sign-up and admission
 
-An explicitly enabled application can create a new identity for a committed local account,
-preserving its password hash and recording an idempotent provider-subject receipt. Existing
-addresses are never adopted. The protocol and operator controls are in
-[application-owned identity registration](docs/application-registration.md).
+An application that takes sign-ups sends people to the provider's sign-up page,
+`/sign-up/{application}`: the provider collects the password, proves the address and
+records the admission, and the application creates its own account at first sign-in.
+The older identity registration API, where an application sends a password hash it
+collected, has no current consumer. Both are in
+[application sign-up and identity registration](docs/application-registration.md).
+
+Each application can have an [access list](docs/application-access-lists.md) deciding who
+may sign in and who may invite. The same document covers admissions, invite allowances,
+invite codes (provider-owned or created by the application, with an optional payload)
+and the redemption ledger applications read with their client credentials.
 
 ## Directory administration
 
