@@ -1,7 +1,8 @@
 # Application access lists
 
 **Status: implemented.** Access lists, activation per application, admissions, the `invite` verb
-with allowances, and invite codes.
+with allowances, invite codes (provider-owned and application-managed), the redemption ledger and
+the provider's sign-up page.
 
 Each registered application has an access list, like a file's ACL: entries that allow or deny
 a built-in principal (**Everyone**, **All users**, **Administrators**), a group or one person. The list decides one thing, whether a person may sign in to
@@ -32,7 +33,7 @@ An access list puts the answer on the application:
 | Principal | `everyone`, `all_users`, `administrators`, a group, or a person |
 | Verb | `access` (sign in and receive tokens) or `invite` (invite people; see [Inviting](#inviting)). |
 | Effect | `allow` or `deny` |
-| Source | How the entry was made: `administrator`, `invitation`, `registration`, `import`, `migration`, `test_login`, and later `code` |
+| Source | How the entry was made: `administrator`, `invitation`, `code`, `registration`, `import`, `migration` or `test_login` |
 | Created by | The acting provider account, when there is one |
 
 One entry per application, principal and verb.
@@ -74,12 +75,12 @@ Applications without an access list behave exactly as before: direct grants plus
 
 ## Sign-up
 
-Sign-up through an application ([application registration](application-registration.md)) still
-needs the operator to list the application in `AUTH_MANAGER_APPLICATION_REGISTRATION`. Once the
-application's list is active, it also needs the list to allow **Everyone**: without that entry the
-registration endpoint refuses the application's requests, and the provider's own
-[sign-up page](application-registration.md#sign-up-page) answers 404. A person who signs up gets a
-person entry with source `registration`.
+Sign-up ([application sign-up](application-registration.md)) needs the operator to list the
+application in `AUTH_MANAGER_APPLICATION_REGISTRATION`. Once the application's list is active, it
+also needs the list to allow **Everyone**: without that entry the provider's
+[sign-up page](application-registration.md#sign-up-page) answers 404, and the identity registration
+API (which no connected application calls at present) refuses the application's requests. A person
+who signs up gets a person entry with source `registration`.
 
 ## Activation, one application at a time
 

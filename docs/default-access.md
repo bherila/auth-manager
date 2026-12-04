@@ -25,7 +25,9 @@ administrator say "everyone gets these, except the people I take out".
    an opt-out. A later backfill never puts them back, and adding them again clears it. Access
    stays allow-only, so "why can this person sign in here?" always has one answer: a direct
    grant or a group membership. To keep someone away from an application entirely, take them out
-   of every group that grants it and remove any direct grant.
+   of every group that grants it and remove any direct grant. (An application with an active
+   [access list](application-access-lists.md) can deny a person or group outright; default
+   groups still reach it through the list's group entries.)
 4. **Existing accounts join only through an explicit, previewed backfill.** Turning `auto_join` on
    changes nobody who already has an account.
 
@@ -49,7 +51,8 @@ Every account created live joins each default group, in the same transaction tha
 | --- | --- |
 | An administrator creates the account in Directory administration | `DirectoryAdminService::create` |
 | A new person accepts an access invitation | `AccessInvitationService::accept` |
-| An application registers a new identity | `ApplicationIdentityRegistrationService::register` |
+| A new person accepts a sign-up link from the provider's [sign-up page](application-registration.md#sign-up-page) | `AccessInvitationService::accept` |
+| An application registers a new identity through the registration API | `ApplicationIdentityRegistrationService::register` |
 
 This happens whether or not the account starts enabled: a disabled account cannot sign in,
 and it keeps its memberships if it is enabled later.
@@ -68,7 +71,8 @@ the latest commit even when the creating transaction took its repeatable-read sn
 applications the group grants when it commits. `DefaultAccessMariaDbTest` reproduces that
 ordering on MariaDB. Each join is audited as
 `access_group_member_added`, with `auth_method` `default_access` and `joined_by` naming the path
-(`directory_admin`, `invitation`, `application_registration` or `backfill`).
+(`directory_admin`, `invitation`, `application_registration` or `backfill`; a sign-up link records
+`application_registration`).
 
 ### Opt-outs
 
