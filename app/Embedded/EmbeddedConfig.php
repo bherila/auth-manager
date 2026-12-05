@@ -110,6 +110,14 @@ final class EmbeddedConfig
     {
         $name = 'database.connections.'.Mount::EMBEDDED_CONNECTION;
         if ($config->has($name)) {
+            // A connection the host declares itself gets the same SQLite default; a host that
+            // sets `prefix_indexes` explicitly keeps its choice.
+            $declared = (array) $config->get($name);
+            if (($declared['driver'] ?? null) === 'sqlite' && ($declared['prefix'] ?? '') !== ''
+                && ! array_key_exists('prefix_indexes', $declared)) {
+                $config->set($name.'.prefix_indexes', true);
+            }
+
             return;
         }
 

@@ -2,8 +2,10 @@
 
 namespace Tests\Embedded;
 
+use BWH\AuthManager\Embedded\EmbeddedConfig;
 use BWH\AuthManager\Support\Mount;
 use BWH\AuthManager\Support\ProviderSchema;
+use Illuminate\Config\Repository;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -116,6 +118,36 @@ class EmbeddedIndexNamesTest extends EmbeddedTestCase
         DB::connection(Mount::EMBEDDED_CONNECTION)->table('migrations')->where('migration', '2026_12_06_000000_prefix_provider_index_names')->delete();
         $this->artisan('auth-manager:migrate')->assertSuccessful();
         $this->assertSame($before, $this->indexNames());
+    }
+
+    public function test_a_host_declared_sqlite_connection_prefixes_generated_names_unless_it_chose_otherwise(): void
+    {
+        $declared = fn (array $connection): Repository => new Repository(['database' => [
+            'default' => 'host',
+            'connections' => ['host' => ['driver' => 'sqlite', 'database' => ':memory:'], Mount::EMBEDDED_CONNECTION => $connection],
+        ]]);
+
+        $config = $declared(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => self::PREFIX]);
+        EmbeddedConfig::apply($config);
+        $this->assertTrue($config->get('database.connections.'.Mount::EMBEDDED_CONNECTION.'.prefix_indexes'));
+
+        $config = $declared(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => self::PREFIX, 'prefix_indexes' => false]);
+        EmbeddedConfig::apply($config);
+        $this->assertFalse($config->get('database.connections.'.Mount::EMBEDDED_CONNECTION.'.prefix_indexes'));
+    }
+
+    public function test_generated_names_stay_where_the_connection_does_not_prefix_them(): void
+    {
+        $this->useNewDatabase();
+        config(['database.connections.'.Mount::EMBEDDED_CONNECTION.'.prefix_indexes' => false]);
+        DB::purge(Mount::EMBEDDED_CONNECTION);
+
+        $this->artisan('auth-manager:migrate')->assertSuccessful();
+        $names = $this->indexNames();
+        // What a later dropIndex([...columns]) derives on this connection is what is there.
+        $this->assertContains('users_email_unique', $names);
+        $this->assertContains('access_invitations_requesting_client_id_created_at_index', $names);
+        $this->assertContains(self::PREFIX.'provider_remembered_logins_guard_user', $names);
     }
 
     public function test_earlier_down_migrations_drop_either_name(): void

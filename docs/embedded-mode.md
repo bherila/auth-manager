@@ -114,7 +114,8 @@ the duration of the request, and restores them afterwards:
   ones. Index and foreign key names carry the prefix too, since SQLite index names and
   MySQL foreign key names are shared with the host's: names a migration spells out go
   through `ProviderSchema::name()`, and on SQLite the connection sets `prefix_indexes`
-  for the names Laravel generates. An installation migrated before the
+  for the names Laravel generates (also on an `auth-manager` connection the host declares
+  itself, unless it sets `prefix_indexes` explicitly). An installation migrated before the
   `2026_12_06_000000_prefix_provider_index_names` migration has its SQLite index names renamed by it; on
   MySQL and MariaDB, where index names belong to their table, existing names stay.
 - **Users and guard:**

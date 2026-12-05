@@ -51,6 +51,9 @@ return new class extends Migration
         }
         // Laravel lowercases the names it generates, prefix included; explicit names keep the prefix as configured.
         $generatedPrefix = str_replace(['-', '.'], '_', strtolower($prefix));
+        // Generated names are renamed only where the connection now generates prefixed ones, so a
+        // later migration's dropIndex([...columns]) derives the name that is actually there.
+        $prefixesGenerated = (bool) $connection->getConfig('prefix_indexes');
 
         foreach (Schema::getTables() as $table) {
             if (($table['schema'] ?? 'main') !== 'main' || ! str_starts_with($table['name'], $prefix)) {
@@ -66,7 +69,11 @@ return new class extends Migration
                     continue;
                 }
 
-                $to = in_array($from, self::EXPLICIT, true)
+                $explicit = in_array($from, self::EXPLICIT, true);
+                if (! $explicit && ! $prefixesGenerated) {
+                    continue;
+                }
+                $to = $explicit
                     ? ProviderSchema::prefixed($prefix, $from)
                     : $generatedPrefix.str_replace(['-', '.'], '_', strtolower($from));
                 if ($to === $from || Schema::hasIndex($name, $to)) {
