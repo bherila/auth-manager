@@ -13,6 +13,11 @@ return [
     // The provider's display name; the host's APP_NAME when unset.
     'name' => env('AUTH_MANAGER_EMBEDDED_NAME'),
 
+    // Where the provider's home sends a signed-in member who is not an administrator, when
+    // no default application applies: a root-relative path on the host, such as '/login'.
+    // null keeps the provider's own launcher.
+    'home' => env('AUTH_MANAGER_EMBEDDED_HOME'),
+
     // The issuer is AUTH_MANAGER_OAUTH_ISSUER, or APP_URL followed by the prefix.
 
     'database' => [

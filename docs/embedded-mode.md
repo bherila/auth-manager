@@ -60,6 +60,7 @@ routes. Standalone two-factor routes keep the shared library's default names;
 | `prefix` | `AUTH_MANAGER_EMBEDDED_PREFIX` | `auth` |
 | `issuer` | `AUTH_MANAGER_OAUTH_ISSUER` | `APP_URL` + `/` + prefix |
 | `name` | `AUTH_MANAGER_EMBEDDED_NAME` | `APP_NAME` |
+| `home` | `AUTH_MANAGER_EMBEDDED_HOME` | none: the provider's own launcher |
 | `database.connection` | `AUTH_MANAGER_EMBEDDED_DB_CONNECTION` | the host's default connection |
 | `database.table_prefix` | `AUTH_MANAGER_EMBEDDED_TABLE_PREFIX` | `auth_manager_` |
 | `session.cookie` | `AUTH_MANAGER_EMBEDDED_SESSION_COOKIE` | `auth_manager_session` |
@@ -87,7 +88,25 @@ changes these defaults, so nothing defaults to a bherila value:
 - The login URLs are under the prefix.
 
 Branding, the provider's name and its URLs all come from this configuration. Branding
-asset paths are root-relative under the prefix (`/auth/branding/…`).
+asset paths are root-relative under the prefix (`/auth/branding/…`). A host that serves
+no files there can still set the provider's colours with `branding.colors` in `config`
+([deployment branding](deployment-branding.md#colours-without-a-stylesheet)).
+
+### Signing in at the mount
+
+Someone can open the provider directly, for example `/auth/login` from a bookmark.
+After signing in they land on the provider's home. A member there goes to the
+default application when one is registered and granted
+([application registry](application-registry.md)). Otherwise, with `home` set to a
+root-relative path on the host such as `/login`, the provider sends them there, and
+the host starts its own sign-in, which the provider session completes at once.
+Without either, they see the provider's launcher.
+
+`home` takes only plain path segments: a value with a scheme, host, query or a
+leading `//` is ignored. The redirect grants nothing by itself: the host's sign-in
+still goes through authorization, so a member without access is refused there.
+Administrators keep the provider's home, and `/applications` always shows the
+launcher.
 
 ## Routing under the prefix
 

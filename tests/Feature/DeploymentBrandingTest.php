@@ -112,6 +112,38 @@ class DeploymentBrandingTest extends TestCase
         $this->get('/')->assertOk()->assertDontSee('<script>example</script>', false);
     }
 
+    public function test_configured_colors_render_only_known_tokens_with_bounded_hsl_values(): void
+    {
+        $this->get('/login')->assertOk()->assertDontSee('--primary: 240', false);
+
+        $this->branding();
+        config(['branding.colors' => [
+            'light' => ['primary' => '240 5.9% 10%', 'border' => ' 0  0%  85% ', 'navbar' => '0 0% 0%',
+                'ring' => '361 0% 0%', 'input' => '0 0% 101%', 'card' => '0 0% 0%; } body { display: none',
+                'muted' => 'red', 'background' => ['0 0% 99%']],
+            'dark' => ['primary' => '0 0% 98%', 'accent' => '.5 3.7% 15.9%'],
+        ]]);
+
+        $this->assertSame(
+            ":root:not(.dark) { --primary: 240 5.9% 10%; --border: 0 0% 85%; }\n:root.dark { --primary: 0 0% 98%; --accent: .5 3.7% 15.9%; }",
+            app(DeploymentBranding::class)->colorStyles(),
+        );
+        // After the application bundle, so the colours apply, and before the stylesheet, so it still wins.
+        $page = $this->get('/login')->assertOk()->getContent();
+        $this->assertIsString($page);
+        $this->assertMatchesRegularExpression('~<style[^>]*>:root:not\(\.dark\) \{ --primary: 240 5\.9% 10%;~', $page);
+        $this->assertLessThan(strpos($page, '/branding/theme.css'), strpos($page, ':root:not(.dark)'));
+        $this->assertStringNotContainsString('display: none', $page);
+        $this->assertStringNotContainsString('--navbar: 0 0% 0%', $page);
+
+        // Nothing usable, or branding off: no style element at all.
+        config(['branding.colors' => ['light' => ['primary' => 'red'], 'dark' => 'not a list']]);
+        $this->assertNull(app(DeploymentBranding::class)->colorStyles());
+        config(['branding.colors' => ['light' => ['primary' => '240 5.9% 10%']], 'branding.enabled' => false]);
+        $this->assertNull(app(DeploymentBranding::class)->colorStyles());
+        $this->get('/login')->assertOk()->assertDontSee('--primary: 240', false);
+    }
+
     public function test_recovery_mail_uses_deployment_name_and_https_local_logo_without_request_host(): void
     {
         $this->branding();

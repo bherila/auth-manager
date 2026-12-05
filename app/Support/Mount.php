@@ -32,6 +32,20 @@ final class Mount
         return config('auth-manager-embedded.enabled') === true;
     }
 
+    /**
+     * Where the provider's home sends a signed-in member when embedded: a root-relative path
+     * on the host, such as '/login', from trusted configuration. Null standalone, when unset,
+     * or for anything but plain path segments (no scheme, host, query or protocol-relative //).
+     */
+    public static function hostHome(): ?string
+    {
+        $home = config('auth-manager-embedded.home');
+
+        return self::embedded() && is_string($home)
+            && preg_match('~\A/(?:[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*)?\z~D', $home) === 1
+            ? $home : null;
+    }
+
     /** The prefix without slashes: '' standalone, 'auth' by default when embedded. */
     public static function prefix(): string
     {
