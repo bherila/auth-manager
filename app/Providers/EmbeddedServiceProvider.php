@@ -97,7 +97,7 @@ final class EmbeddedServiceProvider extends ServiceProvider
         ], 'auth-manager-assets');
 
         // Provider subjects are opaque identifiers, not text fields to normalize.
-        TrimStrings::skipWhen(static fn (Request $request): bool => Mount::is($request, 'api/reconciliation/identity-status'));
+        TrimStrings::skipWhen(static fn (Request $request): bool => Mount::is($request, 'api/reconciliation/identity-status', 'api/reconciliation/identity-profile'));
     }
 
     private function registerMiddleware(): void
