@@ -343,6 +343,11 @@ exit($valid ? 0 : 1);
             raise
         if previous is not None:
             point_current(root, previous)
+            if require_safe_rollback:
+                # Reached only with the exact approved predecessor matched above under
+                # the lock. A prior guarded failure can have left shared maintenance
+                # set; the approved code clears it before its recovery health is checked.
+                run('php', 'artisan', 'up', '--no-interaction', cwd=previous)
             restart_queue()
             health(url, (previous / 'public/deployment-revision.txt').read_text().strip(), previous.name)
         else:

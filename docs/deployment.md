@@ -214,8 +214,11 @@ with the workflow's earlier read is unapproved. Otherwise a migration/cache or
 activation failure leaves shared maintenance enabled and stops the dedicated
 queue; if maintenance cannot be established, the active pointer is removed.
 The next guarded activation clears prior shared maintenance after switching to
-its new candidate and before checking public health. Failure still records a
-failed deployment; no database rollback occurs.
+its new candidate and before checking public health. If that activation fails and
+restores its exact approved predecessor, the predecessor clears the inherited
+maintenance before its queue restarts and its health is checked; an unapproved
+predecessor stays in maintenance. Failure still records a failed deployment; no
+database rollback occurs.
 
 Source ancestry is a security-floor check, not proof of schema compatibility.
 Review additive/nullable migration compatibility separately and distinguish static

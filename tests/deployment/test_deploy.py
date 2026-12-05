@@ -63,22 +63,61 @@ class IdentityDeployTest(unittest.TestCase):
         engine = patch.object(MODULE, '__file__', str(self.engine_path))
         engine.start()
         self.addCleanup(engine.stop)
-        self.archive = self.root / 'incoming' / (self.release_id + '.tar.gz')
-        with tarfile.open(self.archive, 'w:gz') as bundle:
+        self.archive = self.bundle(self.sha, self.release_id)
+
+    def bundle(self, sha, release_id):
+        archive = self.root / 'incoming' / (release_id + '.tar.gz')
+        with tarfile.open(archive, 'w:gz') as bundle:
             entry = tarfile.TarInfo('public/deployment-revision.txt')
-            payload = self.sha.encode()
+            payload = sha.encode()
             entry.size = len(payload)
             bundle.addfile(entry, io.BytesIO(payload))
             entry = tarfile.TarInfo('public/deployment-release.txt')
-            entry.size = len(self.release_id)
-            bundle.addfile(entry, io.BytesIO(self.release_id.encode()))
+            entry.size = len(release_id)
+            bundle.addfile(entry, io.BytesIO(release_id.encode()))
             for name in ('logo-light.svg', 'logo-dark.svg', 'favicon.ico', 'theme.css'):
                 entry = tarfile.TarInfo('public/branding/' + name)
                 entry.size = 9
                 bundle.addfile(entry, io.BytesIO(b'synthetic'))
+        return archive
 
     def deploy(self, **options):
         MODULE.deploy(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, **options)
+
+    def inherit_guarded_maintenance(self):
+        """A first guarded activation fails before switching with an unapproved predecessor."""
+        maintenance = self.root / 'shared/storage/framework/down'
+        def runner(*args, cwd=None):
+            if 'migrate' in args:
+                raise RuntimeError('synthetic first migration failure')
+            if 'down' in args:
+                maintenance.write_text('synthetic inherited maintenance')
+        with patch.object(MODULE, 'run', runner), patch.object(MODULE, 'health') as health:
+            with self.assertRaises(RuntimeError):
+                self.deploy(require_safe_rollback=True)
+        health.assert_not_called()
+        self.assertEqual((self.root / 'current').resolve(), self.previous)
+        self.assertTrue(maintenance.exists())
+        return maintenance
+
+    def second_release(self):
+        sha = 'e' * 40
+        release_id = sha + '-124-1'
+        self.bundle(sha, release_id)
+        return sha, release_id
+
+    def recovery_runner(self, maintenance, failing, commands, fail_up=False):
+        def runner(*args, cwd=None):
+            commands.append((args, cwd))
+            if failing in args:
+                raise RuntimeError('synthetic second preparation failure')
+            if 'up' in args:
+                if fail_up:
+                    raise RuntimeError('synthetic up failure')
+                maintenance.unlink()
+            if 'down' in args:
+                maintenance.write_text('synthetic maintenance')
+        return runner
 
     def test_guarded_stop_permission_is_proved_without_stopping_before_any_schema_or_pointer_change(self):
         commands = []
@@ -192,6 +231,106 @@ class IdentityDeployTest(unittest.TestCase):
         with patch.object(MODULE, 'run', runner), patch.object(MODULE, 'health', health):
             self.deploy(require_safe_rollback=True)
         self.assertEqual((self.root / 'current').resolve().name, self.release_id)
+
+    def test_inherited_maintenance_is_cleared_when_an_approved_predecessor_is_restored(self):
+        maintenance = self.inherit_guarded_maintenance()
+        sha, release_id = self.second_release()
+        for failing in ('migrate', 'config:cache', 'route:cache', 'view:cache'):
+            with self.subTest(failing=failing):
+                if not maintenance.exists():
+                    maintenance.write_text('synthetic inherited maintenance')
+                shutil.rmtree(self.root / 'releases' / release_id, ignore_errors=True)
+                commands = []
+                observed = []
+                def health(url, expected_sha, expected_release):
+                    observed.append((expected_sha, expected_release, maintenance.exists(), (self.root / 'current').resolve()))
+                with patch.object(MODULE, 'run', self.recovery_runner(maintenance, failing, commands)), \
+                        patch.object(MODULE, 'health', health):
+                    with self.assertRaisesRegex(RuntimeError, 'synthetic second preparation failure'):
+                        MODULE.deploy(self.root, 'staging', release_id, sha, self.url, 'auth_manager_staging', self.engine_sha,
+                                      require_safe_rollback=True, safe_rollback_revisions=[self.old_sha])
+                self.assertEqual((self.root / 'current').resolve(), self.previous)
+                self.assertFalse(maintenance.exists())
+                # Health is checked once, for the restored predecessor, after maintenance cleared.
+                self.assertEqual(observed, [(self.old_sha, self.previous.name, False, self.previous)])
+                calls = [args for args, _cwd in commands]
+                up = calls.index(('php', 'artisan', 'up', '--no-interaction'))
+                # The approved predecessor's own code clears it, before its queue restarts.
+                self.assertEqual(commands[up][1], self.previous)
+                self.assertLess(up, calls.index(('sudo', '-n', '/usr/bin/systemctl', 'restart', 'auth-manager-queue.service')))
+                self.assertIn(('sudo', '-n', '/usr/bin/systemctl', 'is-active', '--quiet', 'auth-manager-queue.service'), calls)
+                self.assertFalse(any('down' in args for args in calls))
+
+    def test_inherited_maintenance_stays_when_the_actual_predecessor_is_not_approved(self):
+        maintenance = self.inherit_guarded_maintenance()
+        sha, release_id = self.second_release()
+        for approved in ([], ['d' * 40]):
+            with self.subTest(approved=approved):
+                shutil.rmtree(self.root / 'releases' / release_id, ignore_errors=True)
+                commands = []
+                with patch.object(MODULE, 'run', self.recovery_runner(maintenance, 'migrate', commands)), \
+                        patch.object(MODULE, 'health') as health:
+                    with self.assertRaises(RuntimeError):
+                        MODULE.deploy(self.root, 'staging', release_id, sha, self.url, 'auth_manager_staging', self.engine_sha,
+                                      require_safe_rollback=True, safe_rollback_revisions=approved)
+                health.assert_not_called()
+                self.assertTrue(maintenance.exists())
+                calls = [args for args, _cwd in commands]
+                self.assertNotIn(('php', 'artisan', 'up', '--no-interaction'), calls)
+                self.assertIn(('sudo', '-n', '/usr/bin/systemctl', 'stop', 'auth-manager-queue.service'), calls)
+                self.assertNotIn(('sudo', '-n', '/usr/bin/systemctl', 'restart', 'auth-manager-queue.service'), calls)
+
+    def test_inherited_maintenance_stays_with_a_raced_predecessor(self):
+        maintenance = self.inherit_guarded_maintenance()
+        raced = self.root / 'releases' / ('d' * 40 + '-122-2')
+        (raced / 'public').mkdir(parents=True)
+        (raced / 'public/deployment-revision.txt').write_text('d' * 40)
+        MODULE.point_current(self.root, raced)
+        sha, release_id = self.second_release()
+        commands = []
+        with patch.object(MODULE, 'run', self.recovery_runner(maintenance, 'migrate', commands)), \
+                patch.object(MODULE, 'health') as health:
+            with self.assertRaises(RuntimeError):
+                MODULE.deploy(self.root, 'staging', release_id, sha, self.url, 'auth_manager_staging', self.engine_sha,
+                              require_safe_rollback=True, safe_rollback_revisions=[self.old_sha])
+        health.assert_not_called()
+        self.assertTrue(maintenance.exists())
+        self.assertEqual((self.root / 'current').resolve(), raced)
+        self.assertNotIn(('php', 'artisan', 'up', '--no-interaction'), [args for args, _cwd in commands])
+
+    def test_approved_recovery_keeps_the_queue_stopped_if_maintenance_cannot_be_cleared(self):
+        maintenance = self.inherit_guarded_maintenance()
+        sha, release_id = self.second_release()
+        commands = []
+        with patch.object(MODULE, 'run', self.recovery_runner(maintenance, 'migrate', commands, fail_up=True)), \
+                patch.object(MODULE, 'health') as health:
+            with self.assertRaisesRegex(RuntimeError, 'synthetic up failure'):
+                MODULE.deploy(self.root, 'staging', release_id, sha, self.url, 'auth_manager_staging', self.engine_sha,
+                              require_safe_rollback=True, safe_rollback_revisions=[self.old_sha])
+        health.assert_not_called()
+        self.assertTrue(maintenance.exists())
+        self.assertEqual((self.root / 'current').resolve(), self.previous)
+        self.assertNotIn(('sudo', '-n', '/usr/bin/systemctl', 'restart', 'auth-manager-queue.service'), [args for args, _cwd in commands])
+
+    def test_approved_recovery_from_inherited_maintenance_still_publishes_failure(self):
+        maintenance = self.inherit_guarded_maintenance()
+        sha, release_id = self.second_release()
+        engine = self.root / 'incoming' / (release_id + '.engine-' + self.engine_sha + '.py')
+        engine.write_text('# synthetic engine fixture')
+        engine.chmod(0o400)
+        MODULE.reserve_status(self.root, release_id, sha, self.engine_sha)
+        commands = []
+        with patch.object(MODULE, '__file__', str(engine)), patch.object(MODULE.signal, 'signal'), \
+                patch.object(MODULE, 'run', self.recovery_runner(maintenance, 'config:cache', commands)), \
+                patch.object(MODULE, 'health') as health:
+            with self.assertRaises(RuntimeError):
+                MODULE.worker(self.root, 'staging', release_id, sha, self.url, 'auth_manager_staging', self.engine_sha,
+                              require_safe_rollback=True, safe_rollback_revisions=[self.old_sha])
+        health.assert_called_once_with(self.url, self.old_sha, self.previous.name)
+        self.assertFalse(maintenance.exists())
+        self.assertEqual((self.root / 'current').resolve(), self.previous)
+        status = json.loads(MODULE.status_path(self.root, release_id).read_text())
+        self.assertEqual(status['state'], 'failed')
 
     def test_guarded_detached_worker_enforces_the_source_guard_and_publishes_failure(self):
         MODULE.reserve_status(self.root, self.release_id, self.sha, self.engine_sha)
