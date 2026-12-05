@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -22,19 +23,19 @@ return new class extends Migration
             $table->string('message_id', 191)->nullable();
             $table->char('recipient_hash', 64);
             $table->foreignId('access_invitation_id')->nullable()
-                ->constrained('access_invitations', indexName: 'outbound_mail_invitation_fk')->cascadeOnDelete();
+                ->constrained('access_invitations', indexName: ProviderSchema::name('outbound_mail_invitation_fk'))->cascadeOnDelete();
             $table->foreignId('user_id')->nullable()
-                ->constrained('users', indexName: 'outbound_mail_user_fk')->cascadeOnDelete();
+                ->constrained('users', indexName: ProviderSchema::name('outbound_mail_user_fk'))->cascadeOnDelete();
             $table->string('state', 24);
             $table->string('bounce_type', 8)->nullable();
             $table->string('bounce_reason', 500)->nullable();
             $table->dateTime('state_changed_at');
             $table->timestamps();
 
-            $table->index('message_id', 'outbound_mail_message_id');
-            $table->index(['access_invitation_id', 'id'], 'outbound_mail_invitation_latest');
-            $table->index(['user_id', 'id'], 'outbound_mail_user_latest');
-            $table->index(['state', 'state_changed_at'], 'outbound_mail_state');
+            $table->index('message_id', ProviderSchema::name('outbound_mail_message_id'));
+            $table->index(['access_invitation_id', 'id'], ProviderSchema::name('outbound_mail_invitation_latest'));
+            $table->index(['user_id', 'id'], ProviderSchema::name('outbound_mail_user_latest'));
+            $table->index(['state', 'state_changed_at'], ProviderSchema::name('outbound_mail_state'));
         });
 
         Schema::table('users', function (Blueprint $table): void {

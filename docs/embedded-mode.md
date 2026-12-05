@@ -111,7 +111,12 @@ the duration of the request, and restores them afterwards:
   of the configured connection with the table prefix appended. Eloquent, the query
   builder, auth-laravel's models and Passport (`passport.connection`) all use it. Auth
   Manager never reads the host's tables, and the host has no models over the prefixed
-  ones.
+  ones. Index and foreign key names carry the prefix too, since SQLite index names and
+  MySQL foreign key names are shared with the host's: names a migration spells out go
+  through `ProviderSchema::name()`, and on SQLite the connection sets `prefix_indexes`
+  for the names Laravel generates. An installation migrated before the
+  `2026_12_06_000000_prefix_provider_index_names` migration has its SQLite index names renamed by it; on
+  MySQL and MariaDB, where index names belong to their table, existing names stay.
 - **Users and guard:**
   - guard `auth-manager` (session) and guard `auth-manager-api` (Passport)
   - provider `auth-manager-users`, which uses Auth Manager's own `User` model

@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -29,7 +30,7 @@ return new class extends Migration
             $table->unsignedBigInteger('generation');
             $table->char('token_hash', 64);
             $table->dateTime('recorded_at');
-            $table->unique(['guard', 'user_id'], 'provider_remembered_logins_guard_user');
+            $table->unique(['guard', 'user_id'], ProviderSchema::name('provider_remembered_logins_guard_user'));
         });
     }
 

@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -30,8 +31,8 @@ return new class extends Migration
             $table->foreignId('access_group_id')->constrained('access_groups')->cascadeOnDelete();
             $table->foreignId('subject')->constrained('users')->cascadeOnDelete();
             $table->timestamps();
-            $table->unique(['access_group_id', 'subject'], 'access_group_members_unique');
-            $table->index('subject', 'access_group_members_subject');
+            $table->unique(['access_group_id', 'subject'], ProviderSchema::name('access_group_members_unique'));
+            $table->index('subject', ProviderSchema::name('access_group_members_subject'));
         });
 
         Schema::create('access_group_clients', function (Blueprint $table): void {
@@ -39,8 +40,8 @@ return new class extends Migration
             $table->foreignId('access_group_id')->constrained('access_groups')->cascadeOnDelete();
             $table->foreignUuid('oauth_client_id')->constrained('oauth_clients')->cascadeOnDelete();
             $table->timestamps();
-            $table->unique(['access_group_id', 'oauth_client_id'], 'access_group_clients_unique');
-            $table->index('oauth_client_id', 'access_group_clients_client');
+            $table->unique(['access_group_id', 'oauth_client_id'], ProviderSchema::name('access_group_clients_unique'));
+            $table->index('oauth_client_id', ProviderSchema::name('access_group_clients_client'));
         });
     }
 

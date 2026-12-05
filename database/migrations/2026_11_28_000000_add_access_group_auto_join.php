@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -23,8 +24,8 @@ return new class extends Migration
             $table->foreignId('access_group_id')->constrained('access_groups')->cascadeOnDelete();
             $table->foreignId('subject')->constrained('users')->cascadeOnDelete();
             $table->timestamps();
-            $table->unique(['access_group_id', 'subject'], 'access_group_opt_outs_unique');
-            $table->index('subject', 'access_group_opt_outs_subject');
+            $table->unique(['access_group_id', 'subject'], ProviderSchema::name('access_group_opt_outs_unique'));
+            $table->index('subject', ProviderSchema::name('access_group_opt_outs_subject'));
         });
     }
 
