@@ -15,7 +15,7 @@ use PHPUnit\Framework\TestCase;
  * The names Laravel generates cannot be read from the source. EmbeddedIndexNamesTest records
  * every name a fresh embedded install asks for, behind the default prefix with `prefix_indexes`,
  * and fails on one longer than MySQL's 64 characters: spell that one out as
- * ProviderSchema::name('<the generated name>'), which keeps it unchanged standalone.
+ * ProviderSchema::generated('<the generated name>'), which keeps it unchanged standalone.
  */
 class MigrationIndexNamesTest extends TestCase
 {

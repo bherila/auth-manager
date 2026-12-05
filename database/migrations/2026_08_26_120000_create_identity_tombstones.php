@@ -46,7 +46,7 @@ return new class extends Migration
                 $table->json('unacknowledged_clients')->nullable();
                 $table->timestamps();
 
-                $table->index(['provider_purged_at', 'purge_after'], ProviderSchema::name('identity_tombstones_provider_purged_at_purge_after_index'));
+                $table->index(['provider_purged_at', 'purge_after'], ProviderSchema::generated('identity_tombstones_provider_purged_at_purge_after_index'));
             });
         }
 
@@ -54,7 +54,7 @@ return new class extends Migration
             Schema::create('identity_tombstone_clients', function (Blueprint $table): void {
                 $table->id();
                 $table->foreignId('identity_tombstone_id')
-                    ->constrained('identity_tombstones', indexName: ProviderSchema::name('identity_tombstone_clients_identity_tombstone_id_foreign'))
+                    ->constrained('identity_tombstones', indexName: ProviderSchema::generated('identity_tombstone_clients_identity_tombstone_id_foreign'))
                     ->cascadeOnDelete();
                 // These are snapshots rather than foreign keys. Removing an OAuth client
                 // must not erase evidence that it failed to acknowledge a deletion.

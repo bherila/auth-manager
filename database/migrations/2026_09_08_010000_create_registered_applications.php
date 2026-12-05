@@ -28,9 +28,9 @@ return new class extends Migration
         if (! Schema::connection($this->getConnection())->hasTable('registered_application_clients')) {
             Schema::connection($this->getConnection())->create('registered_application_clients', function (Blueprint $table): void {
                 $table->id();
-                $table->foreignId('registered_application_id')->constrained(indexName: ProviderSchema::name('registered_application_clients_registered_application_id_foreign', $this->getConnection()))->cascadeOnDelete();
-                $table->uuid('oauth_client_id')->unique(ProviderSchema::name('registered_application_clients_oauth_client_id_unique', $this->getConnection()));
-                $table->foreign('oauth_client_id', ProviderSchema::name('registered_application_clients_oauth_client_id_foreign', $this->getConnection()))
+                $table->foreignId('registered_application_id')->constrained(indexName: ProviderSchema::generated('registered_application_clients_registered_application_id_foreign', $this->getConnection()))->cascadeOnDelete();
+                $table->uuid('oauth_client_id')->unique(ProviderSchema::generated('registered_application_clients_oauth_client_id_unique', $this->getConnection()));
+                $table->foreign('oauth_client_id', ProviderSchema::generated('registered_application_clients_oauth_client_id_foreign', $this->getConnection()))
                     ->references('id')->on('oauth_clients')->cascadeOnDelete();
             });
         }

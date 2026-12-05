@@ -20,7 +20,7 @@ return new class extends Migration
         Schema::create('application_invite_codes', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('registered_application_id')
-                ->constrained('registered_applications', indexName: ProviderSchema::name('application_invite_codes_registered_application_id_foreign'))->cascadeOnDelete();
+                ->constrained('registered_applications', indexName: ProviderSchema::generated('application_invite_codes_registered_application_id_foreign'))->cascadeOnDelete();
             $table->char('code_hash', 64)->unique(ProviderSchema::name('app_invite_codes_hash_unique'));
             $table->string('hint', 8);
             $table->string('label', 120)->nullable();

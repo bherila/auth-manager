@@ -17,7 +17,7 @@ return new class extends Migration
     {
         Schema::table('access_invitations', function (Blueprint $table): void {
             $table->uuid('requesting_client_id')->nullable()->after('application');
-            $table->index(['requesting_client_id', 'created_at'], ProviderSchema::name('access_invitations_requesting_client_id_created_at_index'));
+            $table->index(['requesting_client_id', 'created_at'], ProviderSchema::generated('access_invitations_requesting_client_id_created_at_index'));
         });
     }
 

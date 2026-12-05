@@ -23,7 +23,7 @@ return new class extends Migration
         Schema::create('application_invite_allowances', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('registered_application_id')
-                ->constrained('registered_applications', indexName: ProviderSchema::name('application_invite_allowances_registered_application_id_foreign'))->cascadeOnDelete();
+                ->constrained('registered_applications', indexName: ProviderSchema::generated('application_invite_allowances_registered_application_id_foreign'))->cascadeOnDelete();
             $table->foreignId('subject')->constrained('users')->cascadeOnDelete();
             $table->unsignedInteger('remaining');
             $table->timestamp('expires_at')->nullable();

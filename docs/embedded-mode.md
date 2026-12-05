@@ -120,8 +120,10 @@ the duration of the request, and restores them afterwards:
   MySQL and MariaDB, where index names belong to their table, existing names stay.
   MySQL and MariaDB also refuse a name longer than 64 characters. A name Laravel would
   generate that `prefix_indexes` and the default prefix take past that is spelled out as
-  `ProviderSchema::name('<the generated name>')`: unchanged standalone, shortened
-  deterministically embedded. `EmbeddedIndexNamesTest` fails a migration that adds one more.
+  `ProviderSchema::generated('<the generated name>')`: unchanged standalone, and embedded
+  what `prefix_indexes` generates (behind the lowercased prefix, even when the table name
+  starts like the prefix), shortened deterministically past 64 characters.
+  `EmbeddedIndexNamesTest` fails a migration that adds one more.
   A longer custom prefix can still take another generated name past the limit on MySQL;
   such a host declares the `auth-manager` connection itself with `prefix_indexes` off. An
   embedded MySQL installation whose `auth-manager:migrate` stopped on such a name before

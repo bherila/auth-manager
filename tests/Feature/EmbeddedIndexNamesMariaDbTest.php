@@ -71,11 +71,11 @@ class EmbeddedIndexNamesMariaDbTest extends TestCase
         $unfit = static fn (string $name): bool => ! str_starts_with($name, self::PREFIX) || strlen($name) > ProviderSchema::MAX_IDENTIFIER_LENGTH;
         $this->assertSame([], array_values(array_filter($names, $unfit)));
         $this->assertContains(
-            ProviderSchema::prefixed(self::PREFIX, 'registered_application_clients_registered_application_id_foreign'),
+            ProviderSchema::prefixedGenerated(self::PREFIX, 'registered_application_clients_registered_application_id_foreign'),
             array_column(Schema::getForeignKeys(self::PREFIX.'registered_application_clients'), 'name'),
         );
         $this->assertContains(
-            ProviderSchema::prefixed(self::PREFIX, 'access_invitations_requesting_client_id_created_at_index'),
+            ProviderSchema::prefixedGenerated(self::PREFIX, 'access_invitations_requesting_client_id_created_at_index'),
             array_column(Schema::getIndexes(self::PREFIX.'access_invitations'), 'name'),
         );
         // The host's own tables are untouched.
@@ -120,11 +120,11 @@ class EmbeddedIndexNamesMariaDbTest extends TestCase
 
         $this->artisan('migrate', ['--database' => self::CONNECTION, '--force' => true])->assertSuccessful();
 
-        $this->assertTrue($schema->hasIndex('identity_tombstones', ProviderSchema::prefixed(self::PREFIX, 'identity_tombstones_provider_purged_at_purge_after_index')));
+        $this->assertTrue($schema->hasIndex('identity_tombstones', ProviderSchema::prefixedGenerated(self::PREFIX, 'identity_tombstones_provider_purged_at_purge_after_index')));
         $this->assertTrue($schema->hasIndex('identity_tombstones', ['subject'], 'unique'));
         $this->assertTrue($schema->hasIndex('identity_tombstones', ['public_id'], 'unique'));
         $this->assertContains(
-            ProviderSchema::prefixed(self::PREFIX, 'identity_tombstone_clients_identity_tombstone_id_foreign'),
+            ProviderSchema::prefixedGenerated(self::PREFIX, 'identity_tombstone_clients_identity_tombstone_id_foreign'),
             array_column($schema->getForeignKeys('identity_tombstone_clients'), 'name'),
         );
     }

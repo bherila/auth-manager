@@ -27,7 +27,7 @@ return new class extends Migration
         Schema::create('application_access_entries', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('registered_application_id')
-                ->constrained('registered_applications', indexName: ProviderSchema::name('application_access_entries_registered_application_id_foreign'))->cascadeOnDelete();
+                ->constrained('registered_applications', indexName: ProviderSchema::generated('application_access_entries_registered_application_id_foreign'))->cascadeOnDelete();
             $table->string('verb', 16)->default('access');
             $table->string('principal', 16);
             $table->string('principal_key', 40);

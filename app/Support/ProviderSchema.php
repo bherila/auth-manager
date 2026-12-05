@@ -19,8 +19,8 @@ use Illuminate\Support\Facades\Schema;
  * `down()` that drops one by name resolves whichever is there.
  *
  * A name Laravel would generate that `prefix_indexes` and the default prefix take past
- * MySQL's 64 characters is spelled out instead, as the generated name through name(): it
- * stays exactly what Laravel generates standalone, and embedded it is shortened.
+ * MySQL's 64 characters is spelled out instead, through generated(): exactly what Laravel
+ * generates standalone, and embedded what `prefix_indexes` generated, shortened past 64.
  */
 final class ProviderSchema
 {
@@ -40,14 +40,40 @@ final class ProviderSchema
             return $name;
         }
 
-        $prefixed = $prefix.$name;
-        if (strlen($prefixed) <= self::MAX_IDENTIFIER_LENGTH) {
-            return $prefixed;
+        return self::shortened($prefix.$name);
+    }
+
+    /**
+     * `$name`, a name Laravel generates (`<table>_<columns>_<type>`), as `prefix_indexes` generates
+     * it on the current migration connection: behind the lowercased prefix, whatever the table
+     * name starts with, and shortened past MySQL's identifier limit. Unchanged with no prefix.
+     */
+    public static function generated(string $name, ?string $connection = null): string
+    {
+        return self::prefixedGenerated(DB::connection($connection)->getTablePrefix(), $name);
+    }
+
+    /** generated() for `$prefix`. */
+    public static function prefixedGenerated(string $prefix, string $name): string
+    {
+        return $prefix === '' ? $name : self::shortened(self::generatedPrefix($prefix).$name);
+    }
+
+    /** The prefix as Laravel writes it into the names it generates. */
+    private static function generatedPrefix(string $prefix): string
+    {
+        return str_replace(['-', '.'], '_', strtolower($prefix));
+    }
+
+    private static function shortened(string $name): string
+    {
+        if (strlen($name) <= self::MAX_IDENTIFIER_LENGTH) {
+            return $name;
         }
 
-        $hash = substr(hash('sha256', $prefixed), 0, 8);
+        $hash = substr(hash('sha256', $name), 0, 8);
 
-        return substr($prefixed, 0, self::MAX_IDENTIFIER_LENGTH - strlen($hash) - 1).'_'.$hash;
+        return substr($name, 0, self::MAX_IDENTIFIER_LENGTH - strlen($hash) - 1).'_'.$hash;
     }
 
     /** The index on `$table` named `$name`, prefixed or as an older release created it. */
@@ -63,17 +89,18 @@ final class ProviderSchema
     }
 
     /**
-     * Whichever of `$name`'s forms `$present` holds, else the current one. An older release
-     * created the bare name, or for a name Laravel used to generate, the name `prefix_indexes`
-     * gave it: lowercased, and not shortened past 64 characters.
+     * Whichever of `$name`'s forms `$present` holds, else name(). The provider names it name(),
+     * or generated() for a name Laravel used to generate; an older release created the bare
+     * name, or the name `prefix_indexes` generated, not shortened past 64 characters.
      *
      * @param  array<int, string|null>  $present
      */
     private static function existing(string $name, array $present): string
     {
+        $prefix = DB::connection()->getTablePrefix();
         $prefixed = self::name($name);
-        $generated = str_replace(['-', '.'], '_', strtolower(DB::connection()->getTablePrefix())).$name;
-        foreach ([$prefixed, $generated, $name] as $candidate) {
+        $generated = $prefix === '' ? $name : self::generatedPrefix($prefix).$name;
+        foreach ([$prefixed, self::generated($name), $generated, $name] as $candidate) {
             if (in_array($candidate, $present, true)) {
                 return $candidate;
             }
