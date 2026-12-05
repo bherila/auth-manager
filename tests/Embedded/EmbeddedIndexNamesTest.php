@@ -238,8 +238,12 @@ class EmbeddedIndexNamesTest extends EmbeddedTestCase
         });
 
         $this->assertGreaterThan(100, count($names));
-        $this->assertSame([], array_values(array_filter($names, static fn (string $name): bool => strlen($name) > ProviderSchema::MAX_IDENTIFIER_LENGTH)),
-            'Spell out a generated name too long for MySQL behind the default prefix: ProviderSchema::name(<the generated name>).');
+        $tooLong = array_filter($names, static fn (string $name): bool => strlen($name) > ProviderSchema::MAX_IDENTIFIER_LENGTH);
+        $this->assertSame(
+            [],
+            array_values($tooLong),
+            'Spell out a generated name too long for MySQL behind the default prefix: ProviderSchema::name(<the generated name>).',
+        );
     }
 
     /** The guard itself: a generated name too long behind the prefix is caught, a spelled-out one is not. */
@@ -289,8 +293,8 @@ class EmbeddedIndexNamesTest extends EmbeddedTestCase
         $this->assertTrue($schema->hasTable('identity_tombstone_clients'));
 
         // A table in use is never dropped.
-        $schema->table('identity_tombstones', fn (Blueprint $table) => $table->dropIndex(
-            ProviderSchema::prefixed(self::PREFIX, 'identity_tombstones_provider_purged_at_purge_after_index')));
+        $index = ProviderSchema::prefixed(self::PREFIX, 'identity_tombstones_provider_purged_at_purge_after_index');
+        $schema->table('identity_tombstones', fn (Blueprint $table) => $table->dropIndex($index));
         $migrations->clone()->where('migration', '2026_08_26_120000_create_identity_tombstones')->delete();
         $this->expectExceptionMessage('identity_tombstones exists without its indexes and is in use');
         $this->artisan('auth-manager:migrate')->run();

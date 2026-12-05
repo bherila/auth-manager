@@ -68,8 +68,8 @@ class EmbeddedIndexNamesMariaDbTest extends TestCase
             }
         }
         $this->assertGreaterThan(50, count($names));
-        $this->assertSame([], array_values(array_filter($names, static fn (string $name): bool => ! str_starts_with($name, self::PREFIX)
-            || strlen($name) > ProviderSchema::MAX_IDENTIFIER_LENGTH)));
+        $unfit = static fn (string $name): bool => ! str_starts_with($name, self::PREFIX) || strlen($name) > ProviderSchema::MAX_IDENTIFIER_LENGTH;
+        $this->assertSame([], array_values(array_filter($names, $unfit)));
         $this->assertContains(
             ProviderSchema::prefixed(self::PREFIX, 'registered_application_clients_registered_application_id_foreign'),
             array_column(Schema::getForeignKeys(self::PREFIX.'registered_application_clients'), 'name'),
