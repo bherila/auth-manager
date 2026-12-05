@@ -16,7 +16,8 @@ return new class extends Migration
     {
         Schema::create('application_admissions', function (Blueprint $table): void {
             $table->id();
-            $table->foreignId('registered_application_id')->constrained('registered_applications')->cascadeOnDelete();
+            $table->foreignId('registered_application_id')
+                ->constrained('registered_applications', indexName: ProviderSchema::generated('application_admissions_registered_application_id_foreign'))->cascadeOnDelete();
             $table->foreignId('subject')->constrained('users')->cascadeOnDelete();
             $table->string('source', 32);
             $table->string('source_id', 64)->nullable();

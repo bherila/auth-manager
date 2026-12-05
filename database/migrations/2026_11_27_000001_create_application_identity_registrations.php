@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -15,7 +16,7 @@ return new class extends Migration
             $table->string('subject', 191);
             $table->string('request_digest', 64);
             $table->timestamps();
-            $table->unique(['client_id', 'external_id']);
+            $table->unique(['client_id', 'external_id'], ProviderSchema::generated('application_identity_registrations_client_id_external_id_unique'));
         });
     }
 

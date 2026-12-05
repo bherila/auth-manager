@@ -43,6 +43,16 @@ return new class extends Migration
         'outbound_mail_message_id', 'outbound_mail_invitation_latest', 'outbound_mail_user_latest', 'outbound_mail_state',
     ];
 
+    /**
+     * Index names an earlier release let Laravel generate, spelled out since through
+     * ProviderSchema::generated() because the default prefix takes them past MySQL's 64
+     * characters. They take that name: the generated one, shortened past 64 characters.
+     */
+    private const GENERATED = [
+        'identity_tombstones_provider_purged_at_purge_after_index', 'registered_application_clients_oauth_client_id_unique',
+        'access_invitations_requesting_client_id_created_at_index',
+    ];
+
     public function up(): void
     {
         $connection = Schema::getConnection();
@@ -74,6 +84,9 @@ return new class extends Migration
 
                 if (in_array($from, self::EXPLICIT, true)) {
                     $to = ProviderSchema::prefixed($prefix, $from);
+                } elseif (in_array($from, self::GENERATED, true) && str_starts_with($from, $generatedStem)) {
+                    // Its own table's: a host table can start like the prefix too (`access_invitations`).
+                    $to = ProviderSchema::prefixedGenerated($prefix, $from);
                 } elseif ($prefixesGenerated && str_starts_with($from, $generatedStem)
                     // Already `<prefix><table>_...`; a table name that itself starts like the prefix is not.
                     && ! str_starts_with($from, $generatedPrefix.$generatedStem)) {

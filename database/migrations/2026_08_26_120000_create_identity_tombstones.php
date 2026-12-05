@@ -3,6 +3,7 @@
 use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -15,6 +16,18 @@ return new class extends Migration
             Schema::table('users', function (Blueprint $table): void {
                 $table->softDeletes()->after('credential_version');
             });
+        }
+
+        // Embedded on MySQL or MariaDB with `prefix_indexes`, an earlier release created this table
+        // and then failed on its generated index name, 69 characters behind the default prefix:
+        // MariaDB does not roll back DDL, so the table stayed, without its indexes or unique keys,
+        // and with no migration record. Still empty, it is that leftover and is rebuilt; anything
+        // else stops the migration instead of guessing.
+        if (Schema::hasTable('identity_tombstones') && ! Schema::hasIndex('identity_tombstones', ['provider_purged_at', 'purge_after'])) {
+            if (DB::table('identity_tombstones')->exists() || Schema::hasTable('identity_tombstone_clients')) {
+                throw new RuntimeException('identity_tombstones exists without its indexes and is in use; refusing to rebuild it.');
+            }
+            Schema::drop('identity_tombstones');
         }
 
         if (! Schema::hasTable('identity_tombstones')) {
@@ -33,7 +46,7 @@ return new class extends Migration
                 $table->json('unacknowledged_clients')->nullable();
                 $table->timestamps();
 
-                $table->index(['provider_purged_at', 'purge_after']);
+                $table->index(['provider_purged_at', 'purge_after'], ProviderSchema::generated('identity_tombstones_provider_purged_at_purge_after_index'));
             });
         }
 
@@ -41,7 +54,7 @@ return new class extends Migration
             Schema::create('identity_tombstone_clients', function (Blueprint $table): void {
                 $table->id();
                 $table->foreignId('identity_tombstone_id')
-                    ->constrained('identity_tombstones')
+                    ->constrained('identity_tombstones', indexName: ProviderSchema::generated('identity_tombstone_clients_identity_tombstone_id_foreign'))
                     ->cascadeOnDelete();
                 // These are snapshots rather than foreign keys. Removing an OAuth client
                 // must not erase evidence that it failed to acknowledge a deletion.

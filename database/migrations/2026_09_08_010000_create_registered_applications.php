@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -27,9 +28,10 @@ return new class extends Migration
         if (! Schema::connection($this->getConnection())->hasTable('registered_application_clients')) {
             Schema::connection($this->getConnection())->create('registered_application_clients', function (Blueprint $table): void {
                 $table->id();
-                $table->foreignId('registered_application_id')->constrained()->cascadeOnDelete();
-                $table->uuid('oauth_client_id')->unique();
-                $table->foreign('oauth_client_id')->references('id')->on('oauth_clients')->cascadeOnDelete();
+                $table->foreignId('registered_application_id')->constrained(indexName: ProviderSchema::generated('registered_application_clients_registered_application_id_foreign', $this->getConnection()))->cascadeOnDelete();
+                $table->uuid('oauth_client_id')->unique(ProviderSchema::generated('registered_application_clients_oauth_client_id_unique', $this->getConnection()));
+                $table->foreign('oauth_client_id', ProviderSchema::generated('registered_application_clients_oauth_client_id_foreign', $this->getConnection()))
+                    ->references('id')->on('oauth_clients')->cascadeOnDelete();
             });
         }
     }

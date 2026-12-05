@@ -39,7 +39,7 @@ return new class extends Migration
 
         Schema::create('invitation_acceptance_codes', function (Blueprint $table): void {
             $table->id();
-            $table->foreignId('access_invitation_id')->constrained('access_invitations')->cascadeOnDelete();
+            $table->foreignId('access_invitation_id')->constrained('access_invitations', indexName: ProviderSchema::generated('invitation_acceptance_codes_access_invitation_id_foreign'))->cascadeOnDelete();
             $table->char('address_hash', 64);
             $table->char('code_hash', 64);
             $table->timestamp('expires_at')->index();
