@@ -25,10 +25,11 @@ class AuthenticateReconciliationClient
         'status' => 'status_per_client_per_minute',
         'tombstones' => 'tombstones_per_client_per_minute',
         'admissions' => 'admissions_per_client_per_minute',
+        'profile' => 'profile_per_client_per_minute',
     ];
 
     /**
-     * @param  string|null  $operation  `status`, `tombstones` or `admissions`: which per-client budget the request
+     * @param  string|null  $operation  `status`, `tombstones`, `admissions` or `profile`: which per-client budget the request
      *                                  spends once the client is authenticated
      */
     public function handle(Request $request, Closure $next, ?string $operation = null): Response

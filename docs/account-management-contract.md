@@ -350,7 +350,10 @@ at least every five minutes; privileged writes require a fresh status check.
 Inactive status or a generation mismatch invalidates the bound local session.
 Name/email projections refresh from the login identity response at sign-in,
 according to the consumer's explicit alias mapping; a status check never changes
-them. Existing local authorization checks still run.
+them. A consumer that needs them sooner may opt in to
+[profile refresh](identity-profile-refresh.md), which releases name/email only
+with a credential bound to that person's own sign-in and never extends the
+sign-in's generation. Existing local authorization checks still run.
 
 Network failures, invalid credentials and malformed responses do not mean
 "active". Once the freshness window expires, return a retryable unavailable

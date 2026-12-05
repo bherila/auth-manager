@@ -13,6 +13,7 @@ It is what leaves the provider, everywhere an application sees an account:
 | --- | --- |
 | Sign-in identity, `GET /api/oauth/user` | `sub` |
 | Identity status, `POST /api/reconciliation/identity-status` | request `subject`, response `subject` |
+| Profile refresh, `POST /api/reconciliation/identity-profile` | request `subject`, response `subject` |
 | Tombstone feed, `GET /api/reconciliation/identity-tombstones` | `data[].subject` (`identity_tombstones.provider_subject`) |
 | Delegated access, provider to application | actor assertion `sub`, and every `subject` in a request |
 | Invitation roles at acceptance | `subject` in the delegated read and update |

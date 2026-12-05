@@ -142,6 +142,11 @@ return [
         'status_per_client_per_minute' => max(1, (int) env('AUTH_MANAGER_RECONCILIATION_STATUS_PER_CLIENT_PER_MINUTE', 300)),
         'tombstones_per_client_per_minute' => max(1, (int) env('AUTH_MANAGER_RECONCILIATION_TOMBSTONES_PER_CLIENT_PER_MINUTE', 120)),
         'admissions_per_client_per_minute' => max(1, (int) env('AUTH_MANAGER_RECONCILIATION_ADMISSIONS_PER_CLIENT_PER_MINUTE', 60)),
+        // Profile refresh between sign-ins (docs/identity-profile-refresh.md): reads per client a
+        // minute, and how long after the sign-in a login's credential still works. 0 days turns
+        // the credential off: none is issued and any presented is refused.
+        'profile_per_client_per_minute' => max(1, (int) env('AUTH_MANAGER_RECONCILIATION_PROFILE_PER_CLIENT_PER_MINUTE', 120)),
+        'profile_refresh_days' => min(90, max(0, (int) env('AUTH_MANAGER_PROFILE_REFRESH_DAYS', 30))),
     ],
     // Entering invite codes at /codes (docs/application-access-lists.md): attempts per client IP
     // per hour, on top of five a minute.
