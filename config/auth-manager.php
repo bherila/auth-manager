@@ -92,6 +92,14 @@ if (! is_string($auditExportState) || $auditExportState === '' || preg_match('#^
     throw new InvalidArgumentException('AUTH_MANAGER_AUDIT_EXPORT_STATE_PATH must be an absolute file path.');
 }
 
+// Provider-issued "view as" (docs/impersonation.md). Off for every application unless listed.
+$impersonationMinutes = filter_var(env('AUTH_MANAGER_IMPERSONATION_MINUTES', 15), FILTER_VALIDATE_INT, [
+    'options' => ['min_range' => 1, 'max_range' => 60],
+]);
+if ($impersonationMinutes === false) {
+    throw new InvalidArgumentException('AUTH_MANAGER_IMPERSONATION_MINUTES must be an integer from 1 to 60.');
+}
+
 return [
     'password_min_length' => $passwordMinLength,
     // New accounts get a random ULID as their subject instead of their id (docs/identity-subjects.md).
@@ -150,6 +158,15 @@ return [
     ],
     'sign_up' => [
         'per_ip_per_hour' => max(1, (int) env('AUTH_MANAGER_SIGN_UP_PER_IP_PER_HOUR', 20)),
+    ],
+    // Provider-issued "view as" sign-ins for relying applications (docs/impersonation.md). An
+    // application is reachable only when its registry key is listed; the actor also needs the
+    // `impersonate:<key>` role, which nothing else implies.
+    'impersonation' => [
+        'applications' => array_values(array_filter(array_map('trim', explode(',', (string) env('AUTH_MANAGER_IMPERSONATION_APPLICATIONS', ''))))),
+        'minutes' => $impersonationMinutes,
+        'allow_admin_targets' => $signInSetting('AUTH_MANAGER_IMPERSONATION_ALLOW_ADMIN_TARGETS', false),
+        'notify_target' => $signInSetting('AUTH_MANAGER_IMPERSONATION_NOTIFY_TARGET', true),
     ],
     'profile' => $profile->value,
     'application_registration' => [

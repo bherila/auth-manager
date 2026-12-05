@@ -4,8 +4,11 @@ namespace BWH\AuthManager\OAuth;
 
 use BWH\Auth\OAuth\Server\ResourceAuthCodeRepository;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
+use BWH\AuthManager\Models\ProviderImpersonation;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
+use BWH\AuthManager\Services\Impersonation\Impersonations;
+use BWH\AuthManager\Services\Impersonation\ImpersonationTokenContext;
 use BWH\AuthManager\Services\OAuthAuthenticationContextCarrier;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Services\OAuthCredentialGenerationContext;
@@ -39,6 +42,13 @@ class GrantAwareAuthCodeRepository extends ResourceAuthCodeRepository
 
         if ($subject === null) {
             throw OAuthServerException::accessDenied('A provider account is required.');
+        }
+
+        $impersonation = app(ImpersonationTokenContext::class)->authorizationFor((string) $subject);
+        if ($impersonation !== null) {
+            $this->persistImpersonationAuthCode($authCodeEntity, $hasResourceColumn, $resource, $scopeIdentifiers, $impersonation);
+
+            return;
         }
 
         DB::transaction(function () use ($authCodeEntity, $hasResourceColumn, $resource, $scopeIdentifiers, $subject): void {
@@ -78,6 +88,19 @@ class GrantAwareAuthCodeRepository extends ResourceAuthCodeRepository
             return true;
         }
 
+        // A code issued for an impersonation is exchanged once, while the impersonation may
+        // still be used, for the client it was launched for (docs/impersonation.md).
+        $impersonation = app(Impersonations::class)->forAuthCode($codeId);
+        if ($impersonation !== null) {
+            if ($impersonation->access_token_id !== null
+                || (string) $impersonation->target_id !== $subject
+                || $impersonation->oauth_client_id !== (string) $code->getAttribute('client_id')
+                || app(Impersonations::class)->refusal($impersonation) !== null) {
+                return true;
+            }
+            app(ImpersonationTokenContext::class)->exchanging($subject, $impersonation);
+        }
+
         $this->credentialGeneration->expect($subject, $currentVersion);
         app(OAuthAuthenticationContextCarrier::class)->carry($subject, [
             'auth_time' => $code->getAttribute('auth_time'),
@@ -86,6 +109,48 @@ class GrantAwareAuthCodeRepository extends ResourceAuthCodeRepository
         ]);
 
         return false;
+    }
+
+    /**
+     * The code for an impersonation is the target's: their current credential generation, so a
+     * reset of the target refuses its exchange. The session that asked for it is the actor's, so
+     * it must still be the actor's current generation, and its authentication context, the
+     * actor's, is what the code carries: it is how the person at the keyboard authenticated.
+     *
+     * @param  list<string>  $scopeIdentifiers
+     */
+    private function persistImpersonationAuthCode(AuthCodeEntityInterface $authCodeEntity, bool $hasResourceColumn, ?string $resource, array $scopeIdentifiers, ProviderImpersonation $impersonation): void
+    {
+        if ($scopeIdentifiers !== [Impersonations::SCOPE]) {
+            throw OAuthServerException::accessDenied('An impersonation allows only reading the identity.');
+        }
+
+        DB::transaction(function () use ($authCodeEntity, $hasResourceColumn, $resource, $scopeIdentifiers, $impersonation): void {
+            $target = User::query()->whereKey($impersonation->target_id)->lockForUpdate()->first();
+            $actor = User::query()->whereKey($impersonation->actor_id)->lockForUpdate()->first();
+            $sessionVersion = request()->hasSession()
+                ? request()->session()->get(EnsureCredentialVersion::SESSION_KEY)
+                : null;
+
+            if (! $target instanceof User || ! $target->canLogin()
+                || (int) $target->credential_version !== $impersonation->target_credential_version
+                || ! $actor instanceof User || ! $actor->canLogin()
+                || ! is_int($sessionVersion) || $sessionVersion !== (int) $actor->credential_version
+                || $sessionVersion !== $impersonation->actor_credential_version) {
+                throw OAuthServerException::accessDenied('The authenticated session is no longer valid.');
+            }
+
+            parent::persistResourceAuthCode($authCodeEntity, $resource, $hasResourceColumn, $scopeIdentifiers);
+            DB::table('oauth_auth_codes')
+                ->where('id', $authCodeEntity->getIdentifier())
+                ->update(['credential_version' => (int) $target->credential_version, ...$this->sessionAuthenticationColumns($actor)]);
+            $bound = ProviderImpersonation::query()->whereKey($impersonation->getKey())
+                ->whereNull('auth_code_id')->whereNull('ended_at')
+                ->update(['auth_code_id' => $authCodeEntity->getIdentifier(), 'updated_at' => now()]);
+            if ($bound !== 1) {
+                throw OAuthServerException::accessDenied('The impersonation already issued its code.');
+            }
+        });
     }
 
     /** @return array{auth_time: int|null, amr: string|null, acr: string|null} */

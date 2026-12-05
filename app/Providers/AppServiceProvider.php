@@ -7,6 +7,7 @@ use BWH\Auth\Events\TwoFactorLoginSucceeded;
 use BWH\Auth\OAuth\AuthenticationRequirement;
 use BWH\Auth\OAuth\Server\ResourceAccessToken;
 use BWH\AuthManager\Http\Controllers\LoginController;
+use BWH\AuthManager\Http\Controllers\OAuthAuthorizationController;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\User;
@@ -16,6 +17,7 @@ use BWH\AuthManager\OAuth\GrantAwareAuthCodeRepository;
 use BWH\AuthManager\OAuth\GrantAwareRefreshTokenRepository;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\EmailProof;
+use BWH\AuthManager\Services\Impersonation\ImpersonationTokenContext;
 use BWH\AuthManager\Services\OAuthAuthenticationContextCarrier;
 use BWH\AuthManager\Services\OAuthCredentialGenerationContext;
 use BWH\AuthManager\Services\TrustedDevices;
@@ -26,7 +28,9 @@ use BWH\AuthManager\Support\DelegatedAccessKeys;
 use BWH\AuthManager\Support\Mount;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -58,6 +62,11 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ScopeRepository::class, ApplicationInvitationScopeRepository::class);
         $this->app->scoped(OAuthCredentialGenerationContext::class);
         $this->app->scoped(OAuthAuthenticationContextCarrier::class);
+        $this->app->scoped(ImpersonationTokenContext::class);
+        // Passport gives its own authorization controller the session guard; ours extends it.
+        $this->app->when(OAuthAuthorizationController::class)
+            ->needs(StatefulGuard::class)
+            ->give(static fn () => Auth::guard(config('passport.guard', null)));
         // Resolved and, when malformed, reported once per request.
         $this->app->scoped(DelegatedAccessApplications::class);
         $this->app->scoped(DelegatedAccessKeys::class);

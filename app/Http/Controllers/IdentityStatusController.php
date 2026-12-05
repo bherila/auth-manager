@@ -4,7 +4,9 @@ namespace BWH\AuthManager\Http\Controllers;
 
 use BWH\AuthManager\Http\Middleware\AuthenticateReconciliationClient;
 use BWH\AuthManager\Models\PassportClient;
+use BWH\AuthManager\Models\ProviderImpersonation;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Impersonation\Impersonations;
 use BWH\AuthManager\Services\RecoveryHighWater;
 use BWH\AuthManager\Support\ProviderSubjects;
 use Illuminate\Http\JsonResponse;
@@ -25,7 +27,11 @@ final class IdentityStatusController extends Controller
                 ->header('Cache-Control', 'private, no-store');
         }
 
-        $data = $request->validate(['subject' => ['required', 'string', 'max:255']]);
+        $data = $request->validate([
+            'subject' => ['required', 'string', 'max:255'],
+            // An impersonated session (docs/impersonation.md) asks about both people at once.
+            'impersonation' => ['sometimes', 'string', 'max:64'],
+        ]);
         // After a restore the database may say a person is active, or name a credential generation,
         // that was true only before the backup. Refuse to answer until the operator has raised the
         // recovery epoch, so no consumer adopts rolled-back state (docs/recovery.md).
@@ -60,6 +66,13 @@ final class IdentityStatusController extends Controller
         if (! $granted) {
             return response()->json($inactive);
         }
+        $impersonation = null;
+        if (array_key_exists('impersonation', $data)) {
+            $impersonation = $this->impersonation($data['impersonation'], $user, $client);
+            if ($impersonation === null) {
+                return response()->json($inactive);
+            }
+        }
 
         // A client credential plus a caller-chosen subject proves nothing about the
         // person: grants are coarse, were backfilled to every client, and subjects are
@@ -76,6 +89,37 @@ final class IdentityStatusController extends Controller
             ...(in_array((string) $client->getKey(), (array) config('auth-manager.reconciliation.provider_authority_clients', []), true)
                 ? ['provider_administrator' => $user->hasRole('admin')]
                 : []),
+            ...($impersonation === null ? [] : ['impersonation' => $impersonation]),
         ]);
+    }
+
+    /**
+     * The impersonation this client's session runs under, when it may still be used: for this
+     * target, in the application this client serves. Null answers the whole request inactive.
+     *
+     * @return array{id: string, expires_at: string, actor: array{subject: string, credential_version: int}}|null
+     */
+    private function impersonation(string $publicId, User $target, PassportClient $client): ?array
+    {
+        $impersonations = app(Impersonations::class);
+        $impersonation = preg_match('/^[A-Za-z0-9]{1,64}$/D', $publicId) === 1
+            ? ProviderImpersonation::query()->where('public_id', $publicId)->first()
+            : null;
+        if (! $impersonation instanceof ProviderImpersonation || ! hash_equals($impersonation->public_id, $publicId)
+            || (string) $impersonation->target_id !== (string) $target->getKey()
+            || $impersonation->oauth_client_id !== (string) $client->getKey()
+            || $impersonations->refusal($impersonation) !== null) {
+            return null;
+        }
+        $actor = User::query()->find($impersonation->actor_id);
+        if (! $actor instanceof User) {
+            return null;
+        }
+
+        return [
+            'id' => $impersonation->public_id,
+            'expires_at' => $impersonation->expiresAtIso(),
+            'actor' => ['subject' => $actor->providerSubject(), 'credential_version' => (int) $actor->credential_version],
+        ];
     }
 }

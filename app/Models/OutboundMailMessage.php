@@ -38,8 +38,11 @@ class OutboundMailMessage extends Model
 
     public const KIND_PASSWORD_RESET_CONFIRMATION = 'password_reset_confirmation';
 
+    /** Telling a person an administrator viewed an application as them (docs/impersonation.md). */
+    public const KIND_IMPERSONATION_NOTICE = 'impersonation_notice';
+
     /** Mail about the account's own address: a hard bounce of one flags the account. */
-    public const ACCOUNT_KINDS = [self::KIND_EMAIL_PROOF, self::KIND_PASSWORD_RESET_CONFIRMATION];
+    public const ACCOUNT_KINDS = [self::KIND_EMAIL_PROOF, self::KIND_PASSWORD_RESET_CONFIRMATION, self::KIND_IMPERSONATION_NOTICE];
 
     public const STATE_SENT_TO_PROVIDER = 'sent_to_provider';
 
