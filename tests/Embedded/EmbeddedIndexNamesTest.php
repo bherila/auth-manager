@@ -2,10 +2,10 @@
 
 namespace Tests\Embedded;
 
+use ArrayObject;
 use BWH\AuthManager\Embedded\EmbeddedConfig;
 use BWH\AuthManager\Support\Mount;
 use BWH\AuthManager\Support\ProviderSchema;
-use ArrayObject;
 use Illuminate\Config\Repository;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
