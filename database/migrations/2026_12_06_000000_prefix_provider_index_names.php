@@ -32,7 +32,8 @@ return new class extends Migration
         'passkey_credential_id_hash_unique', 'passkey_credential_id_hash_index',
         'users_user_role_index', 'invitation_codes_invitation_consumed_idx', 'users_test_login_expiry_index',
         'access_group_members_unique', 'access_group_members_subject', 'access_group_clients_unique', 'access_group_clients_client',
-        'users_subject_unique', 'identity_tombstones_provider_subject_unique', 'provider_remembered_logins_guard_user',
+        'users_subject_unique', 'identity_tombstones_provider_subject_unique',
+        'identity_tombstone_client_unique', 'identity_tombstone_client_pending_index', 'provider_remembered_logins_guard_user',
         'access_group_opt_outs_unique', 'access_group_opt_outs_subject',
         'app_access_entries_unique', 'app_access_entries_subject', 'app_access_entries_group',
         'app_admissions_unique', 'app_admissions_subject', 'app_admissions_invited_by',
@@ -61,21 +62,25 @@ return new class extends Migration
             }
             $name = substr($table['name'], strlen($prefix));
 
+            // Laravel generates `<table>_<columns>_<type>`, behind the prefix where the connection adds it.
+            $generatedStem = str_replace(['-', '.'], '_', strtolower($name)).'_';
+
             foreach (Schema::getIndexes($name) as $index) {
                 $from = $index['name'];
                 // SQLite's own indexes back a table's PRIMARY KEY or UNIQUE clause and cannot be renamed.
-                if ($index['primary'] || str_starts_with($from, $prefix) || str_starts_with($from, $generatedPrefix)
-                    || str_starts_with($from, 'sqlite_')) {
+                if ($index['primary'] || str_starts_with($from, 'sqlite_')) {
                     continue;
                 }
 
-                $explicit = in_array($from, self::EXPLICIT, true);
-                if (! $explicit && ! $prefixesGenerated) {
+                if (in_array($from, self::EXPLICIT, true)) {
+                    $to = ProviderSchema::prefixed($prefix, $from);
+                } elseif ($prefixesGenerated && str_starts_with($from, $generatedStem)
+                    // Already `<prefix><table>_...`; a table name that itself starts like the prefix is not.
+                    && ! str_starts_with($from, $generatedPrefix.$generatedStem)) {
+                    $to = $generatedPrefix.$from;
+                } else {
                     continue;
                 }
-                $to = $explicit
-                    ? ProviderSchema::prefixed($prefix, $from)
-                    : $generatedPrefix.str_replace(['-', '.'], '_', strtolower($from));
                 if ($to === $from || Schema::hasIndex($name, $to)) {
                     continue;
                 }

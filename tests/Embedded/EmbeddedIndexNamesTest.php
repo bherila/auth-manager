@@ -150,6 +150,26 @@ class EmbeddedIndexNamesTest extends EmbeddedTestCase
         $this->assertContains(self::PREFIX.'provider_remembered_logins_guard_user', $names);
     }
 
+    public function test_an_upgrade_with_a_prefix_a_table_name_starts_with_renames_its_generated_index(): void
+    {
+        $this->useNewDatabase();
+        config(['database.connections.'.Mount::EMBEDDED_CONNECTION.'.prefix' => 'access_']);
+        DB::purge(Mount::EMBEDDED_CONNECTION);
+        $this->artisan('auth-manager:migrate')->assertSuccessful();
+        $prefixed = 'access_access_invitations_requesting_client_id_created_at_index';
+        $this->assertContains($prefixed, $this->indexNames());
+
+        // As an earlier release left it, before generated names carried the prefix.
+        $natural = 'access_invitations_requesting_client_id_created_at_index';
+        Schema::connection(Mount::EMBEDDED_CONNECTION)->table('access_invitations', fn (Blueprint $table) => $table->renameIndex($prefixed, $natural));
+        DB::connection(Mount::EMBEDDED_CONNECTION)->table('migrations')->where('migration', '2026_12_06_000000_prefix_provider_index_names')->delete();
+        $this->artisan('auth-manager:migrate')->assertSuccessful();
+
+        // The name a later dropIndex(['requesting_client_id', 'created_at']) derives.
+        $this->assertContains($prefixed, $this->indexNames());
+        $this->assertNotContains($natural, $this->indexNames());
+    }
+
     public function test_earlier_down_migrations_drop_either_name(): void
     {
         $schema = Schema::connection(Mount::EMBEDDED_CONNECTION);

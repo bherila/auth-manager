@@ -29,11 +29,13 @@ class MigrationIndexNamesTest extends TestCase
 
         $found = [];
         foreach ($migrations as $migration) {
-            foreach (file($migration) as $number => $line) {
-                foreach (self::PATTERNS as $kind => $pattern) {
-                    if (preg_match($pattern, $line) === 1) {
-                        $found[] = basename($migration).':'.($number + 1)." ({$kind}): ".trim($line);
-                    }
+            // The whole file, so a call whose arguments span lines is caught too.
+            $source = (string) file_get_contents($migration);
+            foreach (self::PATTERNS as $kind => $pattern) {
+                preg_match_all($pattern, $source, $matches, PREG_OFFSET_CAPTURE);
+                foreach ($matches[0] as [$match, $offset]) {
+                    $line = substr_count($source, "\n", 0, $offset) + 1;
+                    $found[] = basename($migration).":{$line} ({$kind}): ".preg_replace('/\s+/', ' ', trim($match));
                 }
             }
         }
@@ -51,6 +53,7 @@ class MigrationIndexNamesTest extends TestCase
             'positional foreign key' => ["->constrained('users', 'id', 'outbound_mail_user_fk');"],
             'drop' => ["\$table->dropIndex('users_user_role_index');"],
             'rename' => ["\$table->renameIndex('old_name', 'new_name');"],
+            'arguments over several lines' => ["\$table->unique(\n    ['identity_tombstone_id', 'oauth_client_id'],\n    'identity_tombstone_client_unique',\n);"],
         ];
     }
 
