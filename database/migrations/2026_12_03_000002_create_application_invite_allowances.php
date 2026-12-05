@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -27,8 +28,8 @@ return new class extends Migration
             $table->timestamp('expires_at')->nullable();
             $table->foreignId('issued_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamps();
-            $table->unique(['registered_application_id', 'subject'], 'app_invite_allowances_unique');
-            $table->index('subject', 'app_invite_allowances_subject');
+            $table->unique(['registered_application_id', 'subject'], ProviderSchema::name('app_invite_allowances_unique'));
+            $table->index('subject', ProviderSchema::name('app_invite_allowances_subject'));
         });
     }
 

@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -32,7 +33,7 @@ return new class extends Migration
                 if ($binary) {
                     $column->charset('ascii')->collation('ascii_bin');
                 }
-                $table->unique('subject', 'users_subject_unique');
+                $table->unique('subject', ProviderSchema::name('users_subject_unique'));
             });
         }
         DB::table('users')->whereNull('subject')->update(['subject' => DB::raw('CAST(id AS CHAR)')]);
@@ -43,7 +44,7 @@ return new class extends Migration
                 if ($binary) {
                     $column->charset('ascii')->collation('ascii_bin');
                 }
-                $table->unique('provider_subject', 'identity_tombstones_provider_subject_unique');
+                $table->unique('provider_subject', ProviderSchema::name('identity_tombstones_provider_subject_unique'));
             });
         }
         DB::table('identity_tombstones')->whereNull('provider_subject')
@@ -54,13 +55,13 @@ return new class extends Migration
     {
         if (Schema::hasColumn('identity_tombstones', 'provider_subject')) {
             Schema::table('identity_tombstones', function (Blueprint $table): void {
-                $table->dropUnique('identity_tombstones_provider_subject_unique');
+                $table->dropUnique(ProviderSchema::existingIndex($table->getTable(), 'identity_tombstones_provider_subject_unique'));
                 $table->dropColumn('provider_subject');
             });
         }
         if (Schema::hasColumn('users', 'subject')) {
             Schema::table('users', function (Blueprint $table): void {
-                $table->dropUnique('users_subject_unique');
+                $table->dropUnique(ProviderSchema::existingIndex($table->getTable(), 'users_subject_unique'));
                 $table->dropColumn('subject');
             });
         }

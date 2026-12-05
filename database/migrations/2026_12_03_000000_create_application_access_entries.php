@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -36,9 +37,9 @@ return new class extends Migration
             $table->string('source_id', 64)->nullable();
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamps();
-            $table->unique(['registered_application_id', 'verb', 'principal_key'], 'app_access_entries_unique');
-            $table->index('subject', 'app_access_entries_subject');
-            $table->index('access_group_id', 'app_access_entries_group');
+            $table->unique(['registered_application_id', 'verb', 'principal_key'], ProviderSchema::name('app_access_entries_unique'));
+            $table->index('subject', ProviderSchema::name('app_access_entries_subject'));
+            $table->index('access_group_id', ProviderSchema::name('app_access_entries_group'));
         });
     }
 
