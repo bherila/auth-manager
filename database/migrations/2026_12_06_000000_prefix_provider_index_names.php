@@ -49,6 +49,8 @@ return new class extends Migration
         if ($prefix === '' || $connection->getDriverName() !== 'sqlite') {
             return;
         }
+        // Laravel lowercases the names it generates, prefix included; explicit names keep the prefix as configured.
+        $generatedPrefix = str_replace(['-', '.'], '_', strtolower($prefix));
 
         foreach (Schema::getTables() as $table) {
             if (($table['schema'] ?? 'main') !== 'main' || ! str_starts_with($table['name'], $prefix)) {
@@ -59,13 +61,14 @@ return new class extends Migration
             foreach (Schema::getIndexes($name) as $index) {
                 $from = $index['name'];
                 // SQLite's own indexes back a table's PRIMARY KEY or UNIQUE clause and cannot be renamed.
-                if ($index['primary'] || str_starts_with($from, $prefix) || str_starts_with($from, 'sqlite_')) {
+                if ($index['primary'] || str_starts_with($from, $prefix) || str_starts_with($from, $generatedPrefix)
+                    || str_starts_with($from, 'sqlite_')) {
                     continue;
                 }
 
                 $to = in_array($from, self::EXPLICIT, true)
                     ? ProviderSchema::prefixed($prefix, $from)
-                    : str_replace(['-', '.'], '_', strtolower($prefix.$from));
+                    : $generatedPrefix.str_replace(['-', '.'], '_', strtolower($from));
                 if ($to === $from || Schema::hasIndex($name, $to)) {
                     continue;
                 }

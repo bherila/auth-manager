@@ -97,6 +97,27 @@ class EmbeddedIndexNamesTest extends EmbeddedTestCase
         DB::connection(Mount::EMBEDDED_CONNECTION)->table('provider_remembered_logins')->insert($row);
     }
 
+    public function test_a_mixed_case_prefix_is_applied_once_and_a_rerun_changes_nothing(): void
+    {
+        $this->useNewDatabase();
+        $prefix = 'Host_Auth_Manager_';
+        config(['database.connections.'.Mount::EMBEDDED_CONNECTION.'.prefix' => $prefix]);
+        DB::purge(Mount::EMBEDDED_CONNECTION);
+
+        $this->artisan('auth-manager:migrate')->assertSuccessful();
+        $before = $this->indexNames();
+        $generated = strtolower($prefix);
+        $this->assertContains($generated.'users_email_unique', $before);
+        $this->assertContains($prefix.'provider_remembered_logins_guard_user', $before);
+        foreach ($before as $name) {
+            $this->assertStringNotContainsString($generated.$generated, strtolower($name), "{$name} is prefixed twice.");
+        }
+
+        DB::connection(Mount::EMBEDDED_CONNECTION)->table('migrations')->where('migration', '2026_12_06_000000_prefix_provider_index_names')->delete();
+        $this->artisan('auth-manager:migrate')->assertSuccessful();
+        $this->assertSame($before, $this->indexNames());
+    }
+
     public function test_earlier_down_migrations_drop_either_name(): void
     {
         $schema = Schema::connection(Mount::EMBEDDED_CONNECTION);
