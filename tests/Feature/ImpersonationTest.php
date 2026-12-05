@@ -230,6 +230,10 @@ final class ImpersonationTest extends TestCase
             ->assertJsonPath('act', ['sub' => $this->actor->providerSubject(), 'name' => 'Synthetic Support'])
             ->assertJsonPath('impersonation', ['id' => $impersonation->public_id, 'expires_at' => $impersonation->expiresAtIso(), 'reason' => self::REASON])
             ->assertJsonPath('apps', []);
+        // Nothing that would outlive it, even when the application asks for a profile refresh.
+        Auth::forgetGuards();
+        $this->assertArrayNotHasKey('profile_refresh', $this->withToken($tokens->json('access_token'))
+            ->getJson('/api/oauth/user?profile_refresh=1')->assertOk()->json());
         // The actor did not sign in to the application as themself.
         $this->assertSame(0, AuthAuditLog::query()->where('event', AuthAuditLog::EVENT_LOGIN_SUCCEEDED)->where('user_id', $this->actor->id)->count());
     }

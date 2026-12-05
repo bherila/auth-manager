@@ -68,6 +68,9 @@ The relying-application contract for deletion feeds, acknowledgements, and the
 30-day provider retention rule is documented in
 [`docs/identity-deletion.md`](docs/identity-deletion.md). What a subject is, and how one
 is never issued twice, is in [`docs/identity-subjects.md`](docs/identity-subjects.md).
+A central name or email change can reach an application before the person's next sign-in
+through [profile refresh](docs/identity-profile-refresh.md), which needs a credential bound to
+that person's own sign-in.
 Restoring the provider database from a backup follows the
 [restore runbook](docs/recovery.md): raise the recovery epoch and reapply what the
 backup lost from the hourly off-box audit copy.

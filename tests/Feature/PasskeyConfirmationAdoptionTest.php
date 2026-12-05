@@ -107,6 +107,16 @@ final class PasskeyConfirmationAdoptionTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_a_rejected_browser_page_request_goes_to_the_provider_login(): void
+    {
+        $user = User::factory()->create(['user_role' => 'user', 'credential_version' => 3]);
+        $this->actingAs($user)->withSession([
+            EnsureCredentialVersion::SESSION_KEY => 3,
+            'password_hash_web' => str_repeat('0', 64),
+        ])->get('/settings')->assertRedirect(route('auth-manager.login'));
+        $this->assertGuest();
+    }
+
     public function test_a_downstream_bearer_guard_switch_cannot_rewrite_the_browser_password_hash(): void
     {
         $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);

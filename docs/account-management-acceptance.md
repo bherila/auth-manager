@@ -42,7 +42,8 @@ constitute a new full-browser account-hub usability or accessibility audit.
 | Local cascade commits before acknowledgement, historical attribution and app outage | Existing provider protocol and shared `IdentityTombstoneClientTest` validate transport; domain policies belong to consumers | Consumer evidence still required. Provider receipt of an acknowledgement cannot prove that a remote local transaction committed, nor can a provider purge prove an application cascade. |
 
 Profile projection refresh happens at sign-in, by issuer/provider plus subject;
-status never updates name/email. Consumers must explicitly retain their chosen
+status never updates name/email. Opt-in [profile refresh](identity-profile-refresh.md)
+can update them between sign-ins only with a credential bound to that person's sign-in. Consumers must explicitly retain their chosen
 nickname/projection policy and local authorization checks. No email-based linking
 or outage fallback to ordinary local credentials is approved by this audit.
 

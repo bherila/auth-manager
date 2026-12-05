@@ -2,10 +2,13 @@
 
 namespace Tests\Feature;
 
+use BWH\Auth\Http\Middleware\RequirePasswordConfirmation;
 use BWH\Auth\Models\AuthAuditLog;
+use BWH\Auth\Models\TwoFactorAttempt;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\DirectoryAdminService;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -66,6 +69,60 @@ class ProviderAdministratorsTest extends TestCase
         $this->postJson('/api/admin/confirm', ['password' => 'wrong'])->assertUnprocessable();
         $this->postJson('/api/admin/confirm', ['password' => 'synthetic-administrator-password'])->assertOk();
         $this->putJson($this->url($target), $this->change($target, true))->assertOk();
+    }
+
+    /**
+     * An administrator who signs in only by email (no usable password) finishes through the
+     * emailed link, which ends in a redirect rather than the JSON code response. The link
+     * is a sign-in, so it is the recent sign-in an authority change asks for.
+     */
+    public function test_a_secret_bearing_email_link_sign_in_is_recent_administrator_proof(): void
+    {
+        $this->freezeTime();
+        $admin = User::factory()->create(['user_role' => 'admin', 'password' => bin2hex(random_bytes(32))]);
+        $target = User::factory()->create();
+        $attempt = TwoFactorAttempt::createForUser($admin);
+        $this->assertIsString($attempt->linkSecret());
+        $signedInAt = now()->timestamp;
+
+        // The token alone, which the browser that started the attempt holds, finishes nothing.
+        $this->post("/api/auth/two-factor/confirm/{$attempt->token}")->assertRedirect();
+        $this->assertGuest();
+        $this->post("/api/auth/two-factor/confirm/{$attempt->token}?secret=".urlencode((string) $attempt->linkSecret()))->assertRedirect();
+        $this->assertAuthenticatedAs($admin);
+        $this->assertSame(['otp'], session(AuthenticationContext::SESSION_KEY.'.amr'));
+        $this->assertSame(['user_id' => (string) $admin->id, 'authenticated_at' => $signedInAt], session(RequireRecentPasskeyAuthentication::SESSION_KEY));
+        // A sign-in, not a confirmation of a password or a passkey.
+        $this->assertFalse(session()->has('auth.password_confirmed_at'));
+        $this->assertFalse(session()->has(RequirePasswordConfirmation::PASSKEY_SESSION_KEY));
+        $this->assertFalse(session()->has(ProviderAdministrators::CONFIRMATION_KEY));
+
+        // Later requests keep the original credential time rather than refreshing it.
+        $this->travel(120)->seconds();
+        $this->getJson('/api/admin/users')->assertOk();
+        $this->assertSame($signedInAt, session(RequireRecentPasskeyAuthentication::SESSION_KEY.'.authenticated_at'));
+        $this->putJson($this->url($target), $this->change($target, true))->assertOk();
+        $this->travel(181)->seconds();
+        $this->putJson($this->url($target), $this->change($target->fresh(), false))->assertForbidden();
+        $this->assertTrue($target->fresh()->hasRole('admin'));
+    }
+
+    public function test_an_email_link_sign_in_is_proof_only_for_the_account_it_signed_in(): void
+    {
+        $this->freezeTime();
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $other = User::factory()->create(['user_role' => 'admin']);
+        $target = User::factory()->create();
+        $attempt = TwoFactorAttempt::createForUser($other);
+        $this->post("/api/auth/two-factor/confirm/{$attempt->token}?secret=".urlencode((string) $attempt->linkSecret()))->assertRedirect();
+        $this->assertAuthenticatedAs($other);
+        $proof = session(RequireRecentPasskeyAuthentication::SESSION_KEY);
+        $this->assertSame((string) $other->id, $proof['user_id']);
+
+        // Another administrator's session carrying that proof is not recently signed in.
+        $this->actingAs($admin)->withSession([EnsureCredentialVersion::SESSION_KEY => 0, RequireRecentPasskeyAuthentication::SESSION_KEY => $proof])
+            ->putJson($this->url($target), $this->change($target, true))->assertForbidden();
+        $this->assertFalse($target->fresh()->hasRole('admin'));
     }
 
     public function test_self_demotion_keeps_ordinary_sign_in_and_ends_the_old_administrator_session(): void

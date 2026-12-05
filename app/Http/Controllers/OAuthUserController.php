@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Http\Controllers;
 use BWH\AuthManager\Models\ProviderImpersonation;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Impersonation\Impersonations;
+use BWH\AuthManager\Services\ProfileRefreshCredentials;
 use BWH\AuthManager\Services\RecoveryHighWater;
 use BWH\AuthManager\Support\RelyingApplications;
 use Illuminate\Database\Eloquent\Model;
@@ -15,7 +16,11 @@ use Laravel\Passport\Passport;
 
 class OAuthUserController extends Controller
 {
-    public function __construct(private readonly RelyingApplications $applications, private readonly RecoveryHighWater $recovery) {}
+    public function __construct(
+        private readonly RelyingApplications $applications,
+        private readonly RecoveryHighWater $recovery,
+        private readonly ProfileRefreshCredentials $profileRefresh,
+    ) {}
 
     public function __invoke(Request $request): JsonResponse
     {
@@ -60,6 +65,14 @@ class OAuthUserController extends Controller
             // For an impersonation, how the actor did.
             ...$this->authenticationContext($token),
             ...($impersonation === null ? [] : $this->impersonationClaims($impersonation)),
+            // Only when the relying application asks for it: a credential bound to this sign-in
+            // that, with the application's own client secret, reads this person's current name and
+            // email before their next sign-in (docs/identity-profile-refresh.md). Never for an
+            // impersonation, which must not outlive its own short deadline.
+            ...($impersonation === null && $request->boolean('profile_refresh')
+                && ($refresh = $this->profileRefresh->issue($token, $user)) !== null
+                ? ['profile_refresh' => $refresh]
+                : []),
         ])->header('Cache-Control', 'private, no-store');
     }
 

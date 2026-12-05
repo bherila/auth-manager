@@ -9,6 +9,7 @@ use BWH\Auth\OAuth\Server\ResourceAccessToken;
 use BWH\AuthManager\Http\Controllers\LoginController;
 use BWH\AuthManager\Http\Controllers\OAuthAuthorizationController;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
+use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\OAuth\ApplicationInvitationScopeRepository;
@@ -178,6 +179,14 @@ class AppServiceProvider extends ServiceProvider
                 $afterPassword ? ['pwd', 'otp', 'mfa'] : ['otp'],
                 $afterPassword ? AuthenticationRequirement::ACR_MFA : AuthenticationRequirement::ACR_SINGLE,
             );
+            // The emailed link finishes with a redirect, not the JSON response the passkey
+            // middleware recognizes, so the account-bound sign-in proof (the recent sign-in a
+            // provider administrator's authority change asks for) is recorded here for both,
+            // at the credential's own time. It is not a password or passkey confirmation.
+            $context = AuthenticationContext::for(request(), $event->user);
+            if ($context !== null) {
+                RequireRecentPasskeyAuthentication::recordCredentialVerificationAt(request(), $event->user, $context['auth_time']);
+            }
 
             // The stored destination and conditional write both have to name
             // the current address. Legacy attempts supply no such evidence.
