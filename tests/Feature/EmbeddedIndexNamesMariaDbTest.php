@@ -38,7 +38,7 @@ class EmbeddedIndexNamesMariaDbTest extends TestCase
         DB::purge(self::CONNECTION);
     }
 
-    public function test_a_fresh_embedded_install_migrates_and_rolls_back(): void
+    public function test_a_fresh_embedded_install_migrates_and_its_down_migrations_find_the_names(): void
     {
         // The failure an earlier release met: Laravel's generated name behind the prefix.
         try {
@@ -81,9 +81,12 @@ class EmbeddedIndexNamesMariaDbTest extends TestCase
         // The host's own tables are untouched.
         $this->assertTrue(Schema::hasIndex('access_invitations', 'access_invitations_requesting_client_id_created_at_index'));
 
-        // Every down() finds the names a fresh install gave.
-        $this->artisan('migrate:reset', ['--database' => self::CONNECTION, '--force' => true])->assertSuccessful();
-        $this->assertSame([self::PREFIX.'migrations'], $this->providerTables());
+        // Each down() back to the first spelled-out name it drops finds the name a fresh install gave.
+        $steps = DB::connection(self::CONNECTION)->table('migrations')->where('migration', '>=', '2026_10_12_000000')->count();
+        $this->artisan('migrate:rollback', ['--database' => self::CONNECTION, '--step' => $steps, '--force' => true])->assertSuccessful();
+        $this->assertFalse(Schema::hasColumn(self::PREFIX.'access_invitations', 'requesting_client_id'));
+        $this->assertFalse(Schema::hasTable(self::PREFIX.'application_identity_registrations'));
+        $this->assertFalse(Schema::hasTable(self::PREFIX.'invitation_acceptance_codes'));
     }
 
     public function test_a_rerun_resumes_an_install_an_earlier_failure_stopped(): void

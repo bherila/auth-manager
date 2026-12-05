@@ -317,28 +317,29 @@ class EmbeddedIndexNamesTest extends EmbeddedTestCase
     private function recordNames(callable $callback): array
     {
         $names = new ArrayObject;
-        $this->app->bind(Blueprint::class, static fn ($app, array $parameters): Blueprint => new class($names, $parameters['connection'], $parameters['table'], $parameters['callback'] ?? null) extends Blueprint
-        {
-            /** @param  ArrayObject<int, string>  $names */
-            public function __construct(private readonly ArrayObject $names, Connection $connection, string $table, ?Closure $callback = null)
+        $this->app->bind(Blueprint::class, static function ($app, array $parameters) use ($names): Blueprint {
+            return new class($names, $parameters['connection'], $parameters['table'], $parameters['callback'] ?? null) extends Blueprint
             {
-                parent::__construct($connection, $table, $callback);
-            }
-
-            /** @return list<string> */
-            public function toSql(): array
-            {
-                $statements = parent::toSql();
-                foreach ($this->commands as $command) {
-                    if ($command->name === 'renameIndex') {
-                        $this->names[] = $command->to;
-                    } elseif (is_string($command->index) && ! in_array($command->name, ['primary', 'dropPrimary'], true)) {
-                        $this->names[] = $command->index;
-                    }
+                /** @param  ArrayObject<int, string>  $names */
+                public function __construct(private readonly ArrayObject $names, Connection $connection, string $table, ?Closure $callback = null)
+                {
+                    parent::__construct($connection, $table, $callback);
                 }
 
-                return $statements;
-            }
+                /** @return list<string> */
+                public function toSql(): array
+                {
+                    $statements = parent::toSql();
+                    foreach ($this->commands as $command) {
+                        $name = $command->name === 'renameIndex' ? $command->to : $command->index;
+                        if (is_string($name) && $command->name !== 'primary' && $command->name !== 'dropPrimary') {
+                            $this->names[] = $name;
+                        }
+                    }
+
+                    return $statements;
+                }
+            };
         });
 
         try {
