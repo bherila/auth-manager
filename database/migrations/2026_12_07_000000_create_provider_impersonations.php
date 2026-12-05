@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -11,9 +12,9 @@ use Illuminate\Support\Facades\Schema;
  * bound to, and how and when it ended. Deadlines are Unix seconds, so neither a host's timezone
  * nor a connection's can move them.
  *
- * Index names are explicit and carry the provider's prefix: embedded in a SQLite host, an index
- * name is database-wide, and the table prefix does not reach explicit names. Additive: the
- * previous release never reads this table.
+ * Index names are explicit and pass through ProviderSchema::name(): embedded, an index name can
+ * be database-wide and shared with the host, so it carries the provider's table prefix. Additive:
+ * the previous release never reads this table.
  */
 return new class extends Migration
 {
@@ -21,16 +22,16 @@ return new class extends Migration
     {
         Schema::create('provider_impersonations', function (Blueprint $table): void {
             $table->id();
-            $table->string('public_id', 64)->unique('auth_mgr_impersonations_public_unique');
-            $table->foreignId('actor_id')->constrained('users', indexName: 'auth_mgr_impersonations_actor_fk')->cascadeOnDelete();
+            $table->string('public_id', 64)->unique(ProviderSchema::name('auth_mgr_impersonations_public_unique'));
+            $table->foreignId('actor_id')->constrained('users', indexName: ProviderSchema::name('auth_mgr_impersonations_actor_fk'))->cascadeOnDelete();
             $table->unsignedInteger('actor_credential_version');
-            $table->foreignId('target_id')->constrained('users', indexName: 'auth_mgr_impersonations_target_fk')->cascadeOnDelete();
+            $table->foreignId('target_id')->constrained('users', indexName: ProviderSchema::name('auth_mgr_impersonations_target_fk'))->cascadeOnDelete();
             $table->unsignedInteger('target_credential_version');
             $table->foreignId('registered_application_id')
-                ->constrained('registered_applications', indexName: 'auth_mgr_impersonations_application_fk')->cascadeOnDelete();
+                ->constrained('registered_applications', indexName: ProviderSchema::name('auth_mgr_impersonations_application_fk'))->cascadeOnDelete();
             $table->string('application', 64);
             $table->string('reason', 500);
-            $table->char('launch_handle_hash', 64)->unique('auth_mgr_impersonations_handle_unique');
+            $table->char('launch_handle_hash', 64)->unique(ProviderSchema::name('auth_mgr_impersonations_handle_unique'));
             $table->unsignedBigInteger('launch_expires_at');
             $table->dateTime('launched_at')->nullable();
             $table->string('oauth_client_id', 100)->nullable();
@@ -39,14 +40,14 @@ return new class extends Migration
             $table->unsignedBigInteger('expires_at');
             $table->dateTime('ended_at')->nullable();
             $table->string('end_reason', 16)->nullable();
-            $table->foreignId('ended_by')->nullable()->constrained('users', indexName: 'auth_mgr_impersonations_ended_by_fk')->nullOnDelete();
+            $table->foreignId('ended_by')->nullable()->constrained('users', indexName: ProviderSchema::name('auth_mgr_impersonations_ended_by_fk'))->nullOnDelete();
             $table->dateTime('target_notified_at')->nullable();
             $table->timestamps();
 
-            $table->index(['target_id', 'ended_at'], 'auth_mgr_impersonations_target');
-            $table->index('auth_code_id', 'auth_mgr_impersonations_code');
-            $table->index('access_token_id', 'auth_mgr_impersonations_token');
-            $table->index(['ended_at', 'expires_at'], 'auth_mgr_impersonations_running');
+            $table->index(['target_id', 'ended_at'], ProviderSchema::name('auth_mgr_impersonations_target'));
+            $table->index('auth_code_id', ProviderSchema::name('auth_mgr_impersonations_code'));
+            $table->index('access_token_id', ProviderSchema::name('auth_mgr_impersonations_token'));
+            $table->index(['ended_at', 'expires_at'], ProviderSchema::name('auth_mgr_impersonations_running'));
         });
     }
 
