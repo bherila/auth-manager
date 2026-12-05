@@ -26,6 +26,9 @@ final class TrustedDevices
     /** `__Host-` makes the browser refuse it unless it is Secure, host-only and on the root path. */
     public const string COOKIE = '__Host-auth_manager_trusted_device';
 
+    /** Browsers one person keeps; confirming another forgets the oldest beyond this. */
+    public const int MAX_PER_PERSON = 10;
+
     public static function enabled(): bool
     {
         return (bool) config('auth-manager.sign_in.trusted_devices')
@@ -65,8 +68,18 @@ final class TrustedDevices
             'user_agent' => mb_substr((string) $request->userAgent(), 0, 512),
             'expires_at' => $expires,
         ]);
+        $this->forgetBeyondLimit($user);
         Cookie::queue($this->cookie($token, $expires->getTimestamp()));
         $this->audit($request, $user, 'trusted_device_added');
+    }
+
+    /** Keep only the newest {@see self::MAX_PER_PERSON} rows, so the list stays one a person can review. */
+    private function forgetBeyondLimit(User $user): void
+    {
+        $newest = TrustedDevice::query()->where('user_id', $user->getKey())
+            ->latest('id')->limit(self::MAX_PER_PERSON)->pluck('id');
+
+        TrustedDevice::query()->where('user_id', $user->getKey())->whereNotIn('id', $newest)->delete();
     }
 
     /** @return Collection<int, TrustedDevice> */
