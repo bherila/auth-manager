@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -19,7 +20,7 @@ return new class extends Migration
         Schema::create('application_invite_codes', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('registered_application_id')->constrained('registered_applications')->cascadeOnDelete();
-            $table->char('code_hash', 64)->unique('app_invite_codes_hash_unique');
+            $table->char('code_hash', 64)->unique(ProviderSchema::name('app_invite_codes_hash_unique'));
             $table->string('hint', 8);
             $table->string('label', 120)->nullable();
             $table->foreignId('owner')->nullable()->constrained('users')->nullOnDelete();
@@ -31,28 +32,28 @@ return new class extends Migration
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
             $table->json('payload')->nullable();
             $table->timestamps();
-            $table->index('registered_application_id', 'app_invite_codes_application');
+            $table->index('registered_application_id', ProviderSchema::name('app_invite_codes_application'));
         });
 
         Schema::create('application_invite_code_redemptions', function (Blueprint $table): void {
             $table->id();
-            $table->foreignId('application_invite_code_id')->constrained('application_invite_codes', indexName: 'app_invite_code_redemptions_code_fk')->cascadeOnDelete();
-            $table->foreignId('user_id')->constrained('users', indexName: 'app_invite_code_redemptions_user_fk')->cascadeOnDelete();
+            $table->foreignId('application_invite_code_id')->constrained('application_invite_codes', indexName: ProviderSchema::name('app_invite_code_redemptions_code_fk'))->cascadeOnDelete();
+            $table->foreignId('user_id')->constrained('users', indexName: ProviderSchema::name('app_invite_code_redemptions_user_fk'))->cascadeOnDelete();
             $table->timestamp('redeemed_at');
-            $table->unique(['application_invite_code_id', 'user_id'], 'app_invite_code_redemptions_unique');
-            $table->index(['user_id', 'id'], 'app_invite_code_redemptions_user');
+            $table->unique(['application_invite_code_id', 'user_id'], ProviderSchema::name('app_invite_code_redemptions_unique'));
+            $table->index(['user_id', 'id'], ProviderSchema::name('app_invite_code_redemptions_user'));
         });
 
         Schema::table('access_invitations', function (Blueprint $table): void {
             $table->foreignId('invite_code_id')->nullable()->after('requesting_client_id')
-                ->constrained('application_invite_codes', indexName: 'access_invitations_invite_code_fk')->nullOnDelete();
+                ->constrained('application_invite_codes', indexName: ProviderSchema::name('access_invitations_invite_code_fk'))->nullOnDelete();
         });
     }
 
     public function down(): void
     {
         Schema::table('access_invitations', function (Blueprint $table): void {
-            $table->dropForeign('access_invitations_invite_code_fk');
+            $table->dropForeign(ProviderSchema::existingForeignKey($table->getTable(), 'access_invitations_invite_code_fk'));
             $table->dropColumn('invite_code_id');
         });
         Schema::dropIfExists('application_invite_code_redemptions');

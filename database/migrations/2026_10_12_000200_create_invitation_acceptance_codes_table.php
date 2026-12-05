@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -46,7 +47,7 @@ return new class extends Migration
             $table->timestamp('created_at')->nullable();
 
             // Explicit name: the generated one is 66 characters, over MariaDB's 64-character identifier limit.
-            $table->index(['access_invitation_id', 'consumed_at'], 'invitation_codes_invitation_consumed_idx');
+            $table->index(['access_invitation_id', 'consumed_at'], ProviderSchema::name('invitation_codes_invitation_consumed_idx'));
         });
 
         Schema::table('access_invitations', function (Blueprint $table): void {

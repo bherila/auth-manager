@@ -110,6 +110,14 @@ final class EmbeddedConfig
     {
         $name = 'database.connections.'.Mount::EMBEDDED_CONNECTION;
         if ($config->has($name)) {
+            // A connection the host declares itself gets the same SQLite default; a host that
+            // sets `prefix_indexes` explicitly keeps its choice.
+            $declared = (array) $config->get($name);
+            if (($declared['driver'] ?? null) === 'sqlite' && ($declared['prefix'] ?? '') !== ''
+                && ! array_key_exists('prefix_indexes', $declared)) {
+                $config->set($name.'.prefix_indexes', true);
+            }
+
             return;
         }
 
@@ -119,6 +127,14 @@ final class EmbeddedConfig
             throw new InvalidArgumentException("The embedded provider's database connection [{$base}] is not configured.");
         }
         $connection['prefix'] = ($connection['prefix'] ?? '').(string) $config->get('auth-manager-embedded.database.table_prefix', 'auth_manager_');
+        // SQLite index names are database-wide, so the index names Laravel generates carry the
+        // prefix too, whatever the host chose for its own connection: the provider's
+        // `users_email_unique` would otherwise collide with the host's. (MySQL and MariaDB name
+        // indexes per table and limit identifiers to 64 characters, so the host's choice stands.)
+        // Explicit names use ProviderSchema::name().
+        if (($connection['driver'] ?? null) === 'sqlite') {
+            $connection['prefix_indexes'] = true;
+        }
 
         $config->set($name, $connection);
     }

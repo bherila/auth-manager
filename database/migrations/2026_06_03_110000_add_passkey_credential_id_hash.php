@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -38,13 +39,16 @@ return new class extends Migration
                 }
             });
 
-        if (! $this->hasDuplicateHashes($tableName) && ! Schema::hasIndex($tableName, $this->uniqueIndex)) {
-            Schema::table($tableName, function (Blueprint $table) {
-                $table->unique('credential_id_hash', $this->uniqueIndex);
+        // Embedded, the host may have auth-laravel's own index of this name on its own table.
+        $uniqueIndex = ProviderSchema::name($this->uniqueIndex);
+        if (! $this->hasDuplicateHashes($tableName) && ! Schema::hasIndex($tableName, $uniqueIndex)
+            && ! Schema::hasIndex($tableName, $this->uniqueIndex)) {
+            Schema::table($tableName, function (Blueprint $table) use ($uniqueIndex) {
+                $table->unique('credential_id_hash', $uniqueIndex);
             });
         } elseif (! Schema::hasIndex($tableName, ['credential_id_hash'])) {
             Schema::table($tableName, function (Blueprint $table) {
-                $table->index('credential_id_hash', $this->regularIndex);
+                $table->index('credential_id_hash', ProviderSchema::name($this->regularIndex));
             });
         }
 

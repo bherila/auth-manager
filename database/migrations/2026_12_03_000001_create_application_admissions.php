@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -22,9 +23,9 @@ return new class extends Migration
             $table->foreignId('invited_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamp('admitted_at');
             $table->timestamps();
-            $table->unique(['registered_application_id', 'subject'], 'app_admissions_unique');
-            $table->index('subject', 'app_admissions_subject');
-            $table->index('invited_by', 'app_admissions_invited_by');
+            $table->unique(['registered_application_id', 'subject'], ProviderSchema::name('app_admissions_unique'));
+            $table->index('subject', ProviderSchema::name('app_admissions_subject'));
+            $table->index('invited_by', ProviderSchema::name('app_admissions_invited_by'));
         });
     }
 

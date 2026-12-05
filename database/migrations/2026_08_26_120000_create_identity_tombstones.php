@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -51,11 +52,11 @@ return new class extends Migration
 
                 $table->unique(
                     ['identity_tombstone_id', 'oauth_client_id'],
-                    'identity_tombstone_client_unique',
+                    ProviderSchema::name('identity_tombstone_client_unique'),
                 );
                 $table->index(
                     ['oauth_client_id', 'acknowledged_at'],
-                    'identity_tombstone_client_pending_index',
+                    ProviderSchema::name('identity_tombstone_client_pending_index'),
                 );
             });
         }
