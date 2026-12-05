@@ -9,4 +9,11 @@ return [
     // The logo artwork already spells out the application name (a wordmark), so the name is
     // carried as the logo's alt text instead of being printed again beside it.
     'logo_includes_name' => (bool) env('AUTH_BRANDING_LOGO_INCLUDES_NAME', false),
+    // Theme colours as raw HSL triples ('240 5.9% 10%'), keyed by theme token, for each
+    // colour scheme. Configuration only, for a host that sets the provider's colours without
+    // serving a stylesheet; the stylesheet, when set, still loads after them.
+    'colors' => [
+        'light' => [],
+        'dark' => [],
+    ],
 ];

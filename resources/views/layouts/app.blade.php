@@ -18,6 +18,10 @@
     @if ($favicon = $branding->asset('favicon'))
         <link rel="icon" href="{{ $favicon }}" />
     @endif
+    @if ($colors = $branding->colorStyles())
+        {{-- Validated custom property declarations only; see DeploymentBranding::colorStyles(). --}}
+        <style @cspNonce>{!! $colors !!}</style>
+    @endif
     @if ($stylesheet = $branding->asset('stylesheet'))
         <link rel="stylesheet" href="{{ $stylesheet }}" />
     @endif

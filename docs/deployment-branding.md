@@ -35,6 +35,34 @@ The common layout places a visible application name alongside decorative logo im
 
 The stylesheet loads after the application bundle and can override existing raw HSL CSS variables in `:root` and `.dark`, for example `--primary`, `--primary-foreground`, `--background`, `--foreground`, `--card`, `--card-foreground`, `--border` and `--ring`. Choose sufficient contrast in both themes; do not hide authentication controls or error messages. Prefer versioned filenames such as `/branding/theme-v2.css` to invalidate browser caches when replacing assets.
 
+## Colours without a stylesheet
+
+A deployment that only changes colours can set `branding.colors` instead of serving a
+stylesheet. This is configuration only, with no environment variables. It suits an
+embedded provider whose host would otherwise need a route for the file. Each scheme
+maps theme tokens to raw HSL triples:
+
+```php
+'branding' => [
+    'enabled' => true,
+    'colors' => [
+        'light' => ['primary' => '240 5.9% 10%', 'primary-foreground' => '0 0% 98%'],
+        'dark' => ['primary' => '0 0% 98%', 'primary-foreground' => '240 5.9% 10%'],
+    ],
+],
+```
+
+The tokens are the ones the packager emits: `background`, `foreground`, `card`,
+`card-foreground`, `popover`, `popover-foreground`, `primary`, `primary-foreground`,
+`secondary`, `secondary-foreground`, `muted`, `muted-foreground`, `accent`,
+`accent-foreground`, `destructive`, `destructive-foreground`, `border`, `input` and
+`ring`. Unknown tokens and values that are not bounded triples are left out. The
+page renders the rest as one nonced `<style>` element of custom properties after
+the application bundle and before any stylesheet, so a stylesheet still wins.
+
+Light colours apply only outside dark mode, so a token set for one scheme leaves the
+other scheme's default in place. Nothing is rendered while branding is disabled.
+
 Recovery/sign-in mail subjects and text already use `APP_NAME`; the shared mail header also displays that name and the light logo. Mail images use the configured HTTPS `APP_URL` origin, never an incoming request host. A non-HTTPS URL, URL with credentials/query/fragment, or non-root application path omits the email logo. Mail clients need not support external CSS or dark logos: messages keep readable text and the existing verification buttons. `MAIL_FROM_NAME` and `MAIL_FROM_ADDRESS` remain explicit deployment mail settings. Do not enable additional password-reset routes solely for branding; the recovery mechanism remains emailed sign-in codes and administrator assistance.
 
 Before enabling a deployment, check native password submission, passkeys, code requests, consent, the account page, light/dark modes and a rendered test email. Keep private marks, hostnames and deployment identifiers outside this public repository.

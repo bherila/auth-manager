@@ -4,6 +4,16 @@ namespace BWH\AuthManager\Support;
 
 final class DeploymentBranding
 {
+    /** The theme tokens a deployment may colour, as scripts/branding/package.py emits them. */
+    public const COLOR_TOKENS = [
+        'background', 'foreground', 'card', 'card-foreground', 'popover', 'popover-foreground',
+        'primary', 'primary-foreground', 'secondary', 'secondary-foreground', 'muted',
+        'muted-foreground', 'accent', 'accent-foreground', 'destructive',
+        'destructive-foreground', 'border', 'input', 'ring',
+    ];
+
+    private const NUMBER = '(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)';
+
     public function enabled(): bool
     {
         return config('branding.enabled') === true;
@@ -35,6 +45,47 @@ final class DeploymentBranding
         }
 
         return $path;
+    }
+
+    /**
+     * The configured theme colours as CSS, or null when there are none. Each scheme keeps only
+     * known tokens with a bounded raw HSL triple; anything else is left out, so the result
+     * holds nothing but custom property declarations. The light colours are scoped away from
+     * dark mode, so a token coloured for one scheme leaves the other scheme's default alone.
+     */
+    public function colorStyles(): ?string
+    {
+        if (! $this->enabled()) {
+            return null;
+        }
+
+        $rules = [];
+        foreach (['light' => ':root:not(.dark)', 'dark' => ':root.dark'] as $scheme => $selector) {
+            $colors = config('branding.colors.'.$scheme);
+            $declarations = [];
+            foreach (self::COLOR_TOKENS as $token) {
+                $value = is_array($colors) ? ($colors[$token] ?? null) : null;
+                if (is_string($value) && ($color = $this->color($value)) !== null) {
+                    $declarations[] = '--'.$token.': '.$color.';';
+                }
+            }
+            if ($declarations !== []) {
+                $rules[] = $selector.' { '.implode(' ', $declarations).' }';
+            }
+        }
+
+        return $rules === [] ? null : implode("\n", $rules);
+    }
+
+    /** A raw HSL triple: hue 0-360, saturation and lightness 0-100%. */
+    private function color(string $value): ?string
+    {
+        if (! preg_match('~\A\s*('.self::NUMBER.')\s+('.self::NUMBER.')%\s+('.self::NUMBER.')%\s*\z~D', $value, $parts)
+            || (float) $parts[1] > 360 || (float) $parts[2] > 100 || (float) $parts[3] > 100) {
+            return null;
+        }
+
+        return $parts[1].' '.$parts[2].'% '.$parts[3].'%';
     }
 
     public function emailLogo(): ?string
