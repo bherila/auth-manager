@@ -363,6 +363,13 @@ An application that manages its own sharing can ask the provider to invite someo
 client, with no roles. It is off by default for every application; the contract and the enabling
 steps are in [application-requested admission invitations](application-invitations.md).
 
+## Optional: provider-issued "view as"
+
+A provider administrator can open the application signed in as another person, read-only and for
+a few minutes, once the operator lists the application in `AUTH_MANAGER_IMPERSONATION_APPLICATIONS`
+and the application turns the feature on in its client. The launch URL, the identity claims and
+"Stop viewing as" are in [provider-issued "view as"](impersonation.md).
+
 ## 7. Verify
 
 1. On the provider, confirm the resolved map lists each intended application key, endpoint

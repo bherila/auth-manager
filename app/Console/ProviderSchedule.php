@@ -33,6 +33,11 @@ final class ProviderSchedule
         // credentials and marks a bounded batch disabled if the scheduler runs.
         $schedule->command('auth-manager:test-logins expire')->everyMinute()->withoutOverlapping();
 
+        // Impersonation deadlines are enforced on every use; this records each expiry once.
+        if ((array) config('auth-manager.impersonation.applications', []) !== []) {
+            $schedule->command('auth-manager:impersonations-expire')->everyMinute()->withoutOverlapping();
+        }
+
         $schedule->call(static fn () => $within(static fn () => TestLoginTicket::query()->where('expires_at', '<', now('UTC')->subDay())->delete()))
             ->name('test-login-tickets:prune')->hourly()->withoutOverlapping();
 

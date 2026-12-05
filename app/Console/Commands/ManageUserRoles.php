@@ -14,7 +14,9 @@ use Illuminate\Validation\ValidationException;
  *
  * The operator path for roles nothing else grants, such as the delegated-administration roles
  * `access-view:<application>`, `access-manage:<application>`, `access-directory:<application>` and
- * `access-invite:<application>`.
+ * `access-invite:<application>`, and `impersonate:<application>`, which lets a provider
+ * administrator view that application as someone else (docs/impersonation.md). That one names
+ * exactly one application: it has no `*` form.
  * Without --add or --remove it only shows the current roles.
  */
 class ManageUserRoles extends Command
@@ -32,12 +34,16 @@ class ManageUserRoles extends Command
     /** The delegated-administration roles name one permission and one application, or every application. */
     private const DELEGATED = '/^access-(view|manage|directory|invite):([a-z][a-z0-9-]*|\*)$/D';
 
+    /** Viewing as someone is granted one application at a time. */
+    private const IMPERSONATE = '/^impersonate:[a-z][a-z0-9-]*$/D';
+
     public function handle(ProviderAdministrators $administrators): int
     {
         $add = array_values(array_unique(array_map(static fn (string $role): string => strtolower(trim($role)), (array) $this->option('add'))));
         $remove = array_values(array_unique(array_map(static fn (string $role): string => strtolower(trim($role)), (array) $this->option('remove'))));
         foreach ([...$add, ...$remove] as $role) {
-            if (preg_match(self::ROLE, $role) !== 1 || (str_starts_with($role, 'access-') && preg_match(self::DELEGATED, $role) !== 1)) {
+            if (preg_match(self::ROLE, $role) !== 1 || (str_starts_with($role, 'access-') && preg_match(self::DELEGATED, $role) !== 1)
+                || (str_starts_with($role, 'impersonate') && preg_match(self::IMPERSONATE, $role) !== 1)) {
                 $this->components->error("Not a role: {$role}");
 
                 return self::INVALID;

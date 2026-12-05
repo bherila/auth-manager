@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 
+import { ImpersonationPanel } from './ImpersonationPanel';
 import { StatusPill } from './StatusPill';
 import type { AccessGroup, DirectoryUser, OAuthClient, Outcome } from './types';
 import { errorText, passwordMinLength } from './types';
@@ -260,6 +261,8 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
           </ul>
         )}
       </Section>
+
+      <ImpersonationPanel user={user} busy={busy} run={run} />
 
       <Section id={`${key}-administrator`} title="Provider administrator" description="Controls people and credentials in this provider. OAuth grants and application administrator permissions are separate.">
         <Button type="button" variant="outline" disabled={busy || (!isAdministrator && user.status !== 'active')}

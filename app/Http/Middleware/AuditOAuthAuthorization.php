@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Http\Middleware;
 
 use BWH\Auth\Contracts\AuthAuditLogger;
+use BWH\AuthManager\Http\Controllers\OAuthAuthorizationController;
 use Closure;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
@@ -17,7 +18,10 @@ class AuditOAuthAuthorization
         $response = $next($request);
         $user = $request->user();
 
-        if ($user instanceof Authenticatable && $this->issuedAuthorizationCode($response)) {
+        // A code issued for an impersonation is the target's, not a sign-in by the actor; the
+        // impersonation records its own audit events (docs/impersonation.md).
+        if ($user instanceof Authenticatable && $this->issuedAuthorizationCode($response)
+            && $request->attributes->get(OAuthAuthorizationController::IMPERSONATION_ATTRIBUTE) !== true) {
             $this->auditLogger->loginSucceeded($request, $user, 'oauth_authorize');
         }
 

@@ -59,6 +59,11 @@ through Brevo, Brevo's delivery webhook reports bounces back: a bounced invitati
 application's access page, an account whose address hard-bounced is flagged in the directory, and
 provider administrators see an in-app alert. See [mail delivery and bounces](docs/mail-delivery.md).
 
+A provider administrator holding an application's `impersonate:<key>` role can open that
+application read-only as another person, for a few minutes, after confirming their own credentials.
+It is off unless the operator lists the application; the person is emailed and every step is
+audited. See [provider-issued "view as"](docs/impersonation.md).
+
 The relying-application contract for deletion feeds, acknowledgements, and the
 30-day provider retention rule is documented in
 [`docs/identity-deletion.md`](docs/identity-deletion.md). What a subject is, and how one

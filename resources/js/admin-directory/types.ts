@@ -147,6 +147,30 @@ export interface Outcome {
   onError: (message: string) => void;
 }
 
+/** An application this administrator may "view as" this person in right now (docs/impersonation.md). */
+export interface ImpersonationOption {
+  key: string;
+  name: string;
+}
+
+/** A "view as" of this person that has not ended. */
+export interface RunningImpersonation {
+  id: string;
+  application: string;
+  actor: { subject: string; name: string } | null;
+  reason: string;
+  started_at: string | null;
+  expires_at: string;
+  /** The application has completed sign-in with it; until then it is only a launch link. */
+  launched: boolean;
+}
+
+export interface ImpersonationsResponse {
+  enabled: boolean;
+  options: ImpersonationOption[];
+  running: RunningImpersonation[];
+}
+
 export function errorText(error: unknown): string {
   return typeof error === 'string' ? error : error instanceof Error ? error.message : 'The request failed.';
 }

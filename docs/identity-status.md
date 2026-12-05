@@ -29,6 +29,8 @@ Invalid client authentication is HTTP 401; invalid request shape is HTTP 422. Re
 
 The existing OAuth user response also includes the authenticated bearer token's integer `credential_version`, allowing a consumer to capture the generation when establishing its own session. Existing callers can ignore the additive field. Disabled identities, revoked tokens, transient cookie sessions, and a token whose generation no longer matches the current account cannot obtain this response. A concurrent reset can never upgrade an old token into a new-generation login.
 
+A session the provider issued as a "view as" ([impersonation](impersonation.md)) adds the optional string `impersonation`, the id from its identity response, to the request. The answer is then active only while that impersonation may still be used by the calling client, and adds an `impersonation` object with its `id`, `expires_at` and the actor's `subject` and `credential_version`. It is additive, so `contract_version` stays 1.
+
 ## Consumer responsibility
 
 This provider addition supplies current evidence; it does not invalidate a consumer's independent browser session by itself. The intended consumer policy is at most five minutes of status freshness and an immediate status check before privileged writes. A consumer must reject an inactive identity, a different subject, a changed generation, or an invalid/failed response when a fresh check is required. Provider outages must not extend the allowed freshness indefinitely. Store the subject and generation established at login, rather than silently adopting a new generation after a reset.

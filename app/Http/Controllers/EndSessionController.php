@@ -2,6 +2,8 @@
 
 namespace BWH\AuthManager\Http\Controllers;
 
+use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Impersonation\Impersonations;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -24,6 +26,12 @@ class EndSessionController extends Controller
 {
     public function __invoke(Request $request): RedirectResponse
     {
+        // "Stop viewing as" (docs/impersonation.md): the application ended its impersonated
+        // session. End the impersonation; the actor's own session here is left as it was.
+        if ($request->query->has(Impersonations::PARAMETER)) {
+            return $this->endImpersonation($request);
+        }
+
         // Resolve the destination *before* logging out. `session()->invalidate()` throws away
         // the request's session, and reading query parameters afterwards is fine, but doing
         // the validation first keeps an invalid destination from ever being a redirect target.
@@ -43,6 +51,27 @@ class EndSessionController extends Controller
     }
 
     /**
+     * Ending an impersonation is always safe to allow, so it needs no proof beyond its opaque id.
+     * The actor lands where the application asked, if that is one of its registered origins, and
+     * otherwise back on the target's page in the directory.
+     */
+    private function endImpersonation(Request $request): RedirectResponse
+    {
+        $id = $request->query(Impersonations::PARAMETER);
+        $ended = is_string($id) ? app(Impersonations::class)->endFromApplication($request, $id) : null;
+        $target = $ended === null ? null : User::query()->find($ended->target_id);
+        $fallback = $target instanceof User
+            ? route('auth-manager.admin.users', ['subject' => $target->providerSubject()])
+            : route('auth-manager.home');
+
+        return redirect()->away($this->validatedDestination(
+            clientId: $request->query('client_id'),
+            requested: $request->query('post_logout_redirect_uri'),
+            fallback: $fallback,
+        ))->header('Cache-Control', 'private, no-store');
+    }
+
+    /**
      * Where to send the person after signing out.
      *
      * An unvalidated `post_logout_redirect_uri` is an open redirect on a domain people are
@@ -51,9 +80,9 @@ class EndSessionController extends Controller
      * back to this service's own home page rather than failing — a person who has just been
      * signed out should land somewhere, not on an error.
      */
-    private function validatedDestination(mixed $clientId, mixed $requested): string
+    private function validatedDestination(mixed $clientId, mixed $requested, ?string $fallback = null): string
     {
-        $fallback = route('auth-manager.home');
+        $fallback ??= route('auth-manager.home');
 
         if (! is_string($clientId) || ! is_string($requested) || $requested === '') {
             return $fallback;

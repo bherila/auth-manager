@@ -19,6 +19,12 @@ class EmbeddedIndexNamesTest extends EmbeddedTestCase
 {
     private const PREFIX = 'auth_manager_';
 
+    /**
+     * Tables created by a migration later than 2026_12_06_000000_prefix_provider_index_names. No
+     * release ever left their indexes unprefixed, so the upgrade test does not pretend one did.
+     */
+    private const CREATED_AFTER_THE_RENAME = ['provider_impersonations'];
+
     public function test_a_fresh_install_beside_a_host_using_the_same_index_names_migrates(): void
     {
         $this->useNewDatabase();
@@ -71,6 +77,9 @@ class EmbeddedIndexNamesTest extends EmbeddedTestCase
         // As an earlier release left them: explicit names unprefixed, and generated names too
         // where the host's connection did not set `prefix_indexes`.
         foreach ($this->providerIndexes() as $table => $indexes) {
+            if (in_array($table, self::CREATED_AFTER_THE_RENAME, true)) {
+                continue;
+            }
             foreach ($indexes as $index) {
                 $schema->table($table, fn (Blueprint $blueprint) => $blueprint->renameIndex($index, substr($index, strlen(self::PREFIX))));
             }

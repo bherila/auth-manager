@@ -2,7 +2,9 @@
 
 namespace BWH\AuthManager\Http\Controllers;
 
+use BWH\AuthManager\Models\ProviderImpersonation;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Impersonation\Impersonations;
 use BWH\AuthManager\Services\ProfileRefreshCredentials;
 use BWH\AuthManager\Services\RecoveryHighWater;
 use BWH\AuthManager\Support\RelyingApplications;
@@ -34,6 +36,10 @@ class OAuthUserController extends Controller
         $generation = (int) $token->getAttribute('credential_version');
         $user = User::query()->find($authenticated->getAuthIdentifier());
         abort_unless($user instanceof User && $user->canLogin() && $generation === (int) $user->credential_version, 401);
+        // A token minted for a provider-issued impersonation (docs/impersonation.md) answers only
+        // while the impersonation may still be used, and says so with `act` and `impersonation`.
+        $impersonation = app(Impersonations::class)->forAccessToken((string) $token->getKey());
+        abort_if($impersonation !== null && app(Impersonations::class)->refusal($impersonation) !== null, 401);
 
         return response()->json([
             // The account's subject column, never its row id (docs/identity-subjects.md).
@@ -56,14 +62,40 @@ class OAuthUserController extends Controller
             // a page. Older clients ignore the key.
             'apps' => $this->applications->forSubject((string) $user->getKey()),
             // How the person authenticated when this token's grant began. Absent when unknown.
+            // For an impersonation, how the actor did.
             ...$this->authenticationContext($token),
+            ...($impersonation === null ? [] : $this->impersonationClaims($impersonation)),
             // Only when the relying application asks for it: a credential bound to this sign-in
             // that, with the application's own client secret, reads this person's current name and
-            // email before their next sign-in (docs/identity-profile-refresh.md).
-            ...($request->boolean('profile_refresh') && ($refresh = $this->profileRefresh->issue($token, $user)) !== null
+            // email before their next sign-in (docs/identity-profile-refresh.md). Never for an
+            // impersonation, which must not outlive its own short deadline.
+            ...($impersonation === null && $request->boolean('profile_refresh')
+                && ($refresh = $this->profileRefresh->issue($token, $user)) !== null
                 ? ['profile_refresh' => $refresh]
                 : []),
         ])->header('Cache-Control', 'private, no-store');
+    }
+
+    /**
+     * Who is acting (RFC 8693 `act`) and the impersonation itself. An impersonated session moves
+     * nowhere else as the target, so it is offered no other applications.
+     *
+     * @return array{apps: list<never>, act: array{sub: string, name: string}, impersonation: array{id: string, expires_at: string, reason: string}}
+     */
+    private function impersonationClaims(ProviderImpersonation $impersonation): array
+    {
+        $actor = User::query()->find($impersonation->actor_id);
+        abort_unless($actor instanceof User, 401);
+
+        return [
+            'apps' => [],
+            'act' => ['sub' => $actor->providerSubject(), 'name' => (string) $actor->name],
+            'impersonation' => [
+                'id' => $impersonation->public_id,
+                'expires_at' => $impersonation->expiresAtIso(),
+                'reason' => $impersonation->reason,
+            ],
+        ];
     }
 
     /** @return array{auth_time?: int, amr?: list<string>, acr?: string} */

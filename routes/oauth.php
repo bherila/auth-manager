@@ -9,6 +9,7 @@ use BWH\Auth\Http\Middleware\EnforceOAuthResourceIndicator;
 use BWH\Auth\Http\Middleware\EnsureOAuthServerEnabled;
 use BWH\Auth\Http\Middleware\RequireActiveUser;
 use BWH\AuthManager\Http\Controllers\EndSessionController;
+use BWH\AuthManager\Http\Controllers\OAuthAuthorizationController;
 use BWH\AuthManager\Http\Middleware\AuditOAuthAuthorization;
 use BWH\AuthManager\Http\Middleware\EnforceAuthenticationRequest;
 use BWH\AuthManager\Http\Middleware\EnsureOAuthSessionIsFullyAuthenticated;
@@ -17,7 +18,6 @@ use BWH\AuthManager\Support\Mount;
 use Illuminate\Support\Facades\Route;
 use Laravel\Passport\Http\Controllers\AccessTokenController;
 use Laravel\Passport\Http\Controllers\ApproveAuthorizationController;
-use Laravel\Passport\Http\Controllers\AuthorizationController;
 use Laravel\Passport\Http\Controllers\DenyAuthorizationController;
 
 Route::prefix(config('passport.path', 'oauth'))
@@ -53,7 +53,9 @@ Route::prefix(config('passport.path', 'oauth'))
             AuditOAuthAuthorization::class,
         ];
 
-        Route::get('/authorize', [AuthorizationController::class, 'authorize'])
+        // Passport's controller, which also binds a provider-issued impersonation handle
+        // (docs/impersonation.md) when the request carries one.
+        Route::get('/authorize', [OAuthAuthorizationController::class, 'authorize'])
             ->middleware($authorizationMiddleware)
             ->name('authorizations.authorize');
 

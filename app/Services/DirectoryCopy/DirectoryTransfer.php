@@ -355,7 +355,7 @@ final class DirectoryTransfer
 
     private function assertFresh(Connection $db): void
     {
-        foreach ([...array_keys(self::COLUMNS), 'directory_imports', 'oauth_auth_codes', 'oauth_access_tokens', 'oauth_refresh_tokens', 'oauth_device_codes', 'sessions', 'trusted_devices', 'password_reset_tokens', 'invitation_acceptance_codes', 'outbound_mail_messages'] as $name) {
+        foreach ([...array_keys(self::COLUMNS), 'directory_imports', 'oauth_auth_codes', 'oauth_access_tokens', 'oauth_refresh_tokens', 'oauth_device_codes', 'sessions', 'trusted_devices', 'password_reset_tokens', 'invitation_acceptance_codes', 'outbound_mail_messages', 'provider_impersonations'] as $name) {
             if ($db->table($this->table($name))->exists()) {
                 throw new InvalidArgumentException('The target directory is not fresh. No existing identity, client or credential may be adopted.');
             }

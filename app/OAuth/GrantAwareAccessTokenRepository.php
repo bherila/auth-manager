@@ -3,15 +3,20 @@
 namespace BWH\AuthManager\OAuth;
 
 use BWH\Auth\OAuth\Server\ResourceAccessTokenRepository;
+use BWH\AuthManager\Models\ProviderImpersonation;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Impersonation\Impersonations;
+use BWH\AuthManager\Services\Impersonation\ImpersonationTokenContext;
 use BWH\AuthManager\Services\OAuthAuthenticationContextCarrier;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Services\OAuthCredentialGenerationContext;
 use BWH\AuthManager\Services\UserAccountStatusService;
+use DateTimeImmutable;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
 use League\OAuth2\Server\Entities\AccessTokenEntityInterface;
+use League\OAuth2\Server\Entities\ScopeEntityInterface;
 use League\OAuth2\Server\Exception\OAuthServerException;
 
 class GrantAwareAccessTokenRepository extends ResourceAccessTokenRepository
@@ -45,9 +50,16 @@ class GrantAwareAccessTokenRepository extends ResourceAccessTokenRepository
         $subject = (string) $subject;
         $currentVersion = $this->accounts->credentialVersionIfActive($subject);
 
-        return $currentVersion === null
+        if ($currentVersion === null
             || $currentVersion !== (int) $token->getAttribute('credential_version')
-            || ! $this->grants->allows($subject, (string) $token->getAttribute('client_id'));
+            || ! $this->grants->allows($subject, (string) $token->getAttribute('client_id'))) {
+            return true;
+        }
+
+        // A token minted for an impersonation lasts only while the impersonation may be used.
+        $impersonation = app(Impersonations::class)->forAccessToken($tokenId);
+
+        return $impersonation !== null && app(Impersonations::class)->refusal($impersonation) !== null;
     }
 
     protected function persistResourceAccessToken(
@@ -86,8 +98,12 @@ class GrantAwareAccessTokenRepository extends ResourceAccessTokenRepository
 
         $clientId = $accessTokenEntity->getClient()->getIdentifier();
         $expectedVersion = $this->credentialGeneration->expectedFor((string) $subject);
+        $impersonation = app(ImpersonationTokenContext::class)->exchangeFor((string) $subject);
+        if ($impersonation !== null) {
+            $this->limitToImpersonation($accessTokenEntity, $impersonation);
+        }
 
-        DB::transaction(function () use ($accessTokenEntity, $clientId, $expectedVersion, $persist, $subject): void {
+        DB::transaction(function () use ($accessTokenEntity, $clientId, $expectedVersion, $impersonation, $persist, $subject): void {
             $user = User::query()->whereKey($subject)->lockForUpdate()->first();
 
             if (! $user instanceof User
@@ -109,6 +125,27 @@ class GrantAwareAccessTokenRepository extends ResourceAccessTokenRepository
                     // Carried unchanged: a refresh doesn't authenticate anyone.
                     ...app(OAuthAuthenticationContextCarrier::class)->columnsFor((string) $subject),
                 ]);
+            if ($impersonation !== null && ProviderImpersonation::query()->whereKey($impersonation->getKey())
+                ->whereNull('access_token_id')->whereNull('ended_at')
+                ->update(['access_token_id' => $accessTokenEntity->getIdentifier(), 'updated_at' => now()]) !== 1) {
+                throw OAuthServerException::accessDenied('The impersonation already issued its token.');
+            }
         });
+    }
+
+    /**
+     * An impersonation's token reads the identity only, and lasts no longer than the
+     * impersonation itself (docs/impersonation.md).
+     */
+    private function limitToImpersonation(AccessTokenEntityInterface $accessTokenEntity, ProviderImpersonation $impersonation): void
+    {
+        $scopes = array_map(static fn (ScopeEntityInterface $scope): string => $scope->getIdentifier(), $accessTokenEntity->getScopes());
+        if ($scopes !== [Impersonations::SCOPE]) {
+            throw OAuthServerException::accessDenied('An impersonation allows only reading the identity.');
+        }
+        $deadline = (new DateTimeImmutable)->setTimestamp($impersonation->expires_at);
+        if ($accessTokenEntity->getExpiryDateTime() > $deadline) {
+            $accessTokenEntity->setExpiryDateTime($deadline);
+        }
     }
 }

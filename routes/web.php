@@ -14,6 +14,7 @@ use BWH\AuthManager\Http\Controllers\DirectoryAdminController;
 use BWH\AuthManager\Http\Controllers\EmailProofController;
 use BWH\AuthManager\Http\Controllers\HomeController;
 use BWH\AuthManager\Http\Controllers\IdentityLifecycleController;
+use BWH\AuthManager\Http\Controllers\ImpersonationAdminController;
 use BWH\AuthManager\Http\Controllers\InvitationAcceptanceController;
 use BWH\AuthManager\Http\Controllers\InviteCodeController;
 use BWH\AuthManager\Http\Controllers\LoginController;
@@ -96,6 +97,11 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
         Route::delete('/users/{user}', [DirectoryAdminController::class, 'destroy']);
         Route::put('/users/{user}/clients/{client}', [DirectoryAdminController::class, 'grantClient']);
         Route::delete('/users/{user}/clients/{client}', [DirectoryAdminController::class, 'revokeClient']);
+        // "View as…" (docs/impersonation.md): off unless AUTH_MANAGER_IMPERSONATION_APPLICATIONS.
+        Route::get('/users/{user}/impersonations', [ImpersonationAdminController::class, 'index'])->whereNumber('user');
+        Route::post('/users/{user}/impersonations', [ImpersonationAdminController::class, 'store'])->whereNumber('user')->middleware('throttle:10,1');
+        Route::delete('/users/{user}/impersonations/{impersonation}', [ImpersonationAdminController::class, 'destroy'])
+            ->whereNumber('user')->where('impersonation', '[A-Za-z0-9]{1,64}');
         Route::get('/groups', [AccessGroupAdminController::class, 'index']);
         Route::post('/groups', [AccessGroupAdminController::class, 'store']);
         Route::patch('/groups/{group}', [AccessGroupAdminController::class, 'update'])->whereNumber('group');
