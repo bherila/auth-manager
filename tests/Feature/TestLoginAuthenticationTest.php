@@ -79,6 +79,61 @@ final class TestLoginAuthenticationTest extends TestCase
         $this->postJson('/api/passkeys/register/options')->assertForbidden();
     }
 
+    /** @return array<string, array{bool, bool}> */
+    public static function signInSettings(): array
+    {
+        return ['trusted devices, code after password' => [true, true],
+            'trusted devices, password only' => [true, false],
+            'no trusted devices, code after password' => [false, true],
+            'no trusted devices, password only' => [false, false]];
+    }
+
+    /**
+     * The provider records how every session presented a credential, the password exemption
+     * included. That context must not stand in for the second-factor proof the exemption
+     * deliberately never records, whichever sign-in settings are on.
+     */
+    #[DataProvider('signInSettings')]
+    public function test_the_password_exemption_context_never_reaches_passkey_enrollment(bool $trustedDevices, bool $codeAfterPassword): void
+    {
+        config(['auth-manager.sign_in.trusted_devices' => $trustedDevices, 'auth-manager.sign_in.code_after_password' => $codeAfterPassword]);
+        $user = $this->syntheticUser();
+
+        $this->post('/login', $this->credentials($user))->assertRedirect(route('auth-manager.home'));
+        $this->assertAuthenticatedAs($user);
+        Mail::assertNothingSent();
+        $this->assertSame(['pwd'], session(AuthenticationContext::SESSION_KEY.'.amr'));
+        $this->assertSame(AuthenticationRequirement::ACR_SINGLE, session(AuthenticationContext::SESSION_KEY.'.acr'));
+        $this->assertSame(now()->timestamp, session(AuthenticationContext::SESSION_KEY.'.auth_time'));
+        $this->assertFalse(session()->has(RequireRecentPasskeyAuthentication::SESSION_KEY));
+
+        $this->postJson('/api/passkeys/register/options')->assertForbidden();
+        $this->postJson('/api/passkeys/register', ['credential' => []])->assertForbidden();
+        $this->deleteJson('/api/passkeys/1')->assertForbidden();
+        // Confirming the same password again proves nothing more.
+        $this->postJson('/api/auth/confirm-password', ['password' => self::PASSWORD]);
+        $this->postJson('/api/passkeys/register/options')->assertForbidden();
+        $this->assertSame(['pwd'], session(AuthenticationContext::SESSION_KEY.'.amr'));
+    }
+
+    /** An ordinary password sign-in keeps its own proof under the same settings. */
+    #[DataProvider('signInSettings')]
+    public function test_ordinary_sign_in_still_reaches_enrollment_through_its_own_proof(bool $trustedDevices, bool $codeAfterPassword): void
+    {
+        config(['auth-manager.sign_in.trusted_devices' => $trustedDevices, 'auth-manager.sign_in.code_after_password' => $codeAfterPassword]);
+        $ordinary = User::factory()->create(['email' => 'ordinary@example.test', 'password' => self::PASSWORD]);
+        $this->post('/login', $this->credentials($ordinary))->assertRedirect();
+        if ($codeAfterPassword) {
+            $this->assertGuest();
+            $attempt = TwoFactorAttempt::sole();
+            $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $attempt->token, 'code' => $attempt->code])->assertOk();
+        }
+
+        $this->assertAuthenticatedAs($ordinary);
+        $this->assertSame((string) $ordinary->id, session(RequireRecentPasskeyAuthentication::SESSION_KEY.'.user_id'));
+        $this->postJson('/api/passkeys/register/options')->assertOk()->assertJsonStructure(['challenge']);
+    }
+
     public function test_password_exemption_does_not_refresh_old_passkey_proof_or_leave_a_pending_challenge(): void
     {
         $user = $this->syntheticUser();

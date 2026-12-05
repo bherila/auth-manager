@@ -4,6 +4,7 @@ namespace BWH\AuthManager\Http\Middleware;
 
 use Closure;
 use Illuminate\Contracts\Auth\StatefulGuard;
+use Illuminate\Http\Request;
 use Illuminate\Session\Middleware\AuthenticateSession;
 
 /** Apply Laravel's password-hash session check only to a real browser-session guard. */
@@ -35,6 +36,17 @@ final class AuthenticateBrowserSession extends AuthenticateSession
             $this->browserGuard = null;
             $this->browserGuardName = null;
         }
+    }
+
+    /**
+     * A rejected browser session goes to this provider's own sign-in page, as with the
+     * provider's `auth` middleware. Laravel's redirect callback is process-wide; embedded,
+     * it belongs to the host and would send the person to the host's login instead.
+     * JSON requests still get a 401.
+     */
+    protected function redirectTo(Request $request): string
+    {
+        return route('auth-manager.login');
     }
 
     protected function guard()

@@ -8,6 +8,7 @@ use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\TrustedDevices;
 use BWH\AuthManager\Support\Mount;
 use Closure;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -78,9 +79,19 @@ final class RequireRecentPasskeyAuthentication
             return;
         }
 
+        self::recordCredentialVerificationAt($request, $user, now()->getTimestamp());
+    }
+
+    /**
+     * The account-bound sign-in proof, at the time the credential was presented rather than
+     * whenever this runs. It is also what ProviderAdministrators::actor() reads as a recent
+     * sign-in; it is never a password or passkey confirmation.
+     */
+    public static function recordCredentialVerificationAt(Request $request, Authenticatable $user, int $authenticatedAt): void
+    {
         $request->session()->put(self::SESSION_KEY, [
             'user_id' => (string) $user->getAuthIdentifier(),
-            'authenticated_at' => now()->getTimestamp(),
+            'authenticated_at' => $authenticatedAt,
         ]);
     }
 
@@ -100,8 +111,11 @@ final class RequireRecentPasskeyAuthentication
         // Secret-bearing email-link completion is not necessarily a JSON response.
         // The provider records its original credential time for every successful
         // presentation, including that link. Read that time without refreshing it.
+        // A password alone never qualifies here: every path that may let one prove
+        // enrollment records the proof above itself, and the test-login exemption and
+        // a trusted browser deliberately don't.
         $context = $user instanceof User ? AuthenticationContext::for($request, $user) : null;
-        if ($context !== null && $this->freshTimestamp($context['auth_time'])) {
+        if ($context !== null && array_diff($context['amr'], ['pwd']) !== [] && $this->freshTimestamp($context['auth_time'])) {
             return true;
         }
 
