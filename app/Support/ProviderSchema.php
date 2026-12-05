@@ -17,6 +17,10 @@ use Illuminate\Support\Facades\Schema;
  * Installations that ran a migration before its name carried the prefix keep the old
  * name until `2026_12_06_000000_prefix_provider_index_names` renames it (SQLite); a
  * `down()` that drops one by name resolves whichever is there.
+ *
+ * A name Laravel would generate that `prefix_indexes` and the default prefix take past
+ * MySQL's 64 characters is spelled out instead, as the generated name through name(): it
+ * stays exactly what Laravel generates standalone, and embedded it is shortened.
  */
 final class ProviderSchema
 {
@@ -49,18 +53,32 @@ final class ProviderSchema
     /** The index on `$table` named `$name`, prefixed or as an older release created it. */
     public static function existingIndex(string $table, string $name): string
     {
-        $prefixed = self::name($name);
-        $names = array_column(Schema::getIndexes($table), 'name');
-
-        return in_array($prefixed, $names, true) || ! in_array($name, $names, true) ? $prefixed : $name;
+        return self::existing($name, array_column(Schema::getIndexes($table), 'name'));
     }
 
     /** The foreign key on `$table` named `$name`, prefixed or as an older release created it. */
     public static function existingForeignKey(string $table, string $name): string
     {
-        $prefixed = self::name($name);
-        $names = array_column(Schema::getForeignKeys($table), 'name');
+        return self::existing($name, array_column(Schema::getForeignKeys($table), 'name'));
+    }
 
-        return in_array($prefixed, $names, true) || ! in_array($name, $names, true) ? $prefixed : $name;
+    /**
+     * Whichever of `$name`'s forms `$present` holds, else the current one. An older release
+     * created the bare name, or for a name Laravel used to generate, the name `prefix_indexes`
+     * gave it: lowercased, and not shortened past 64 characters.
+     *
+     * @param  array<int, string|null>  $present
+     */
+    private static function existing(string $name, array $present): string
+    {
+        $prefixed = self::name($name);
+        $generated = str_replace(['-', '.'], '_', strtolower(DB::connection()->getTablePrefix())).$name;
+        foreach ([$prefixed, $generated, $name] as $candidate) {
+            if (in_array($candidate, $present, true)) {
+                return $candidate;
+            }
+        }
+
+        return $prefixed;
     }
 }

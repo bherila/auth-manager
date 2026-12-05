@@ -118,6 +118,14 @@ the duration of the request, and restores them afterwards:
   itself, unless it sets `prefix_indexes` explicitly). An installation migrated before the
   `2026_12_06_000000_prefix_provider_index_names` migration has its SQLite index names renamed by it; on
   MySQL and MariaDB, where index names belong to their table, existing names stay.
+  MySQL and MariaDB also refuse a name longer than 64 characters. A name Laravel would
+  generate that `prefix_indexes` and the default prefix take past that is spelled out as
+  `ProviderSchema::name('<the generated name>')`: unchanged standalone, shortened
+  deterministically embedded. `EmbeddedIndexNamesTest` fails a migration that adds one more.
+  A longer custom prefix can still take another generated name past the limit on MySQL;
+  such a host declares the `auth-manager` connection itself with `prefix_indexes` off. An
+  embedded MySQL installation whose `auth-manager:migrate` stopped on such a name before
+  resumes on the next run: the empty `identity_tombstones` table that failure left is rebuilt.
 - **Users and guard:**
   - guard `auth-manager` (session) and guard `auth-manager-api` (Passport)
   - provider `auth-manager-users`, which uses Auth Manager's own `User` model

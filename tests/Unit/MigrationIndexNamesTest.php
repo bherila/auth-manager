@@ -11,6 +11,11 @@ use PHPUnit\Framework\TestCase;
  * dropped), so that embedded it carries the provider's table prefix. SQLite index names and
  * MySQL foreign key names are database-wide, shared with the host. EmbeddedIndexNamesTest
  * checks the indexes a real SQLite migration creates; this catches foreign key names too.
+ *
+ * The names Laravel generates cannot be read from the source. EmbeddedIndexNamesTest records
+ * every name a fresh embedded install asks for, behind the default prefix with `prefix_indexes`,
+ * and fails on one longer than MySQL's 64 characters: spell that one out as
+ * ProviderSchema::name('<the generated name>'), which keeps it unchanged standalone.
  */
 class MigrationIndexNamesTest extends TestCase
 {
