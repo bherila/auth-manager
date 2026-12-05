@@ -140,8 +140,12 @@ once, whether or not the impersonation row has been updated yet:
   loses the application grant;
 - the target is disabled, deleted, has their credentials reset, loses the application grant, or
   becomes a provider administrator while admin targets are not allowed;
-- the application is removed from `AUTH_MANAGER_IMPERSONATION_APPLICATIONS`, disabled in the
-  registry, or the client is unmapped.
+- the application is removed from `AUTH_MANAGER_IMPERSONATION_APPLICATIONS`, disabled or deleted in
+  the registry, or the client is unmapped.
+
+Purging the actor or deleting the application keeps the impersonation row (its `actor_id` or
+`registered_application_id` becomes null): it is the only record that the target's code and token
+were issued for an impersonation, and without it they would read as an ordinary sign-in.
 
 ## Audit and notice
 

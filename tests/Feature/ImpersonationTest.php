@@ -359,6 +359,17 @@ final class ImpersonationTest extends TestCase
         }
     }
 
+    /** As IdentityTombstonePurger removes a deleted person once every consumer has acknowledged it. */
+    public function test_purging_the_actor_keeps_the_record_and_refuses_its_credentials(): void
+    {
+        $this->assertDeletionRefusesTheCredentials(fn () => $this->actor->forceDelete());
+    }
+
+    public function test_deleting_the_application_keeps_the_record_and_refuses_its_credentials(): void
+    {
+        $this->assertDeletionRefusesTheCredentials(fn () => $this->application->delete());
+    }
+
     public function test_the_application_being_switched_off_ends_it(): void
     {
         $this->running();
@@ -450,6 +461,21 @@ final class ImpersonationTest extends TestCase
         $this->withBasicAuth((string) $other->getKey(), (string) $other->plain_secret)
             ->postJson(self::STATUS, ['subject' => $this->target->providerSubject(), 'impersonation' => $impersonation->public_id])
             ->assertOk()->assertJsonPath('active', false);
+    }
+
+    /** Neither an issued token nor a code not yet exchanged becomes an ordinary sign-in as the target. */
+    private function assertDeletionRefusesTheCredentials(callable $delete): void
+    {
+        $tokens = $this->running();
+        $code = $this->callbackQuery($this->authorize($this->handle($this->start()->json('redirect'))))['code'];
+
+        $delete();
+
+        $this->assertSame(2, ProviderImpersonation::query()->count());
+        $this->identity($tokens->json('access_token'))->assertUnauthorized();
+        $this->assertFalse($this->exchange($code)->isOk());
+        $this->assertSame(1, DB::table('oauth_access_tokens')->count());
+        $this->assertSame(0, DB::table('oauth_refresh_tokens')->count());
     }
 
     private function person(string $name, string $email, string $roles): User

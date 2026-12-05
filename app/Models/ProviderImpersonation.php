@@ -18,11 +18,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *
  * @property int $id
  * @property string $public_id
- * @property int $actor_id
+ * @property int|null $actor_id
  * @property int $actor_credential_version
  * @property int $target_id
  * @property int $target_credential_version
- * @property int $registered_application_id
+ * @property int|null $registered_application_id
  * @property string $application
  * @property string $reason
  * @property string $launch_handle_hash

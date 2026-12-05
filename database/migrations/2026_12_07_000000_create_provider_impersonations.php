@@ -23,12 +23,15 @@ return new class extends Migration
         Schema::create('provider_impersonations', function (Blueprint $table): void {
             $table->id();
             $table->string('public_id', 64)->unique(ProviderSchema::name('auth_mgr_impersonations_public_unique'));
-            $table->foreignId('actor_id')->constrained('users', indexName: ProviderSchema::name('auth_mgr_impersonations_actor_fk'))->cascadeOnDelete();
+            // Kept when the actor or the application is deleted: this row is the only record that the
+            // target's code and token were issued for an impersonation, and with the actor or the
+            // application gone they are refused, never mistaken for an ordinary sign-in.
+            $table->foreignId('actor_id')->nullable()->constrained('users', indexName: ProviderSchema::name('auth_mgr_impersonations_actor_fk'))->nullOnDelete();
             $table->unsignedInteger('actor_credential_version');
             $table->foreignId('target_id')->constrained('users', indexName: ProviderSchema::name('auth_mgr_impersonations_target_fk'))->cascadeOnDelete();
             $table->unsignedInteger('target_credential_version');
-            $table->foreignId('registered_application_id')
-                ->constrained('registered_applications', indexName: ProviderSchema::name('auth_mgr_impersonations_application_fk'))->cascadeOnDelete();
+            $table->foreignId('registered_application_id')->nullable()
+                ->constrained('registered_applications', indexName: ProviderSchema::name('auth_mgr_impersonations_application_fk'))->nullOnDelete();
             $table->string('application', 64);
             $table->string('reason', 500);
             $table->char('launch_handle_hash', 64)->unique(ProviderSchema::name('auth_mgr_impersonations_handle_unique'));
