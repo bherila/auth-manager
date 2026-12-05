@@ -216,6 +216,30 @@ final class TrustedDevicesTest extends TestCase
         $this->assertSame(1, TrustedDevice::count());
     }
 
+    public function test_confirming_an_eleventh_browser_forgets_the_oldest(): void
+    {
+        $user = $this->person();
+        $other = $this->person(['email' => 'other@example.test']);
+        $row = static fn (User $owner, int $n): TrustedDevice => TrustedDevice::query()->create([
+            'user_id' => $owner->getKey(),
+            'token_hash' => hash('sha256', 'synthetic-'.$owner->getKey().'-'.$n),
+            'credential_version' => (int) $owner->credential_version,
+            'user_agent' => 'Synthetic browser '.$n,
+            'expires_at' => now()->addDays(30),
+        ]);
+        $oldest = $row($user, 1);
+        foreach (range(2, TrustedDevices::MAX_PER_PERSON) as $n) {
+            $row($user, $n);
+        }
+        $row($other, 1);
+
+        $this->confirmBrowser($user);
+
+        $this->assertSame(TrustedDevices::MAX_PER_PERSON, TrustedDevice::query()->where('user_id', $user->getKey())->count());
+        $this->assertNull(TrustedDevice::query()->find($oldest->getKey()));
+        $this->assertSame(1, TrustedDevice::query()->where('user_id', $other->getKey())->count());
+    }
+
     // Skipping the code.
 
     public function test_a_confirmed_browser_skips_the_code_and_reports_only_the_password(): void
