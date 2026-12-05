@@ -5,7 +5,10 @@ namespace Tests\Embedded;
 use BWH\AuthManager\Embedded\EmbeddedConfig;
 use BWH\AuthManager\Support\Mount;
 use BWH\AuthManager\Support\ProviderSchema;
+use ArrayObject;
+use Closure;
 use Illuminate\Config\Repository;
+use Illuminate\Database\Connection;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +27,16 @@ class EmbeddedIndexNamesTest extends EmbeddedTestCase
      * release ever left their indexes unprefixed, so the upgrade test does not pretend one did.
      */
     private const CREATED_AFTER_THE_RENAME = ['provider_impersonations'];
+
+    /**
+     * Index names an earlier release let Laravel generate, spelled out since because the default
+     * prefix takes them past MySQL's 64 characters. Embedded they are shortened.
+     */
+    private const SPELLED_OUT = [
+        'identity_tombstones_provider_purged_at_purge_after_index',
+        'registered_application_clients_oauth_client_id_unique',
+        'access_invitations_requesting_client_id_created_at_index',
+    ];
 
     public function test_a_fresh_install_beside_a_host_using_the_same_index_names_migrates(): void
     {
@@ -74,6 +87,10 @@ class EmbeddedIndexNamesTest extends EmbeddedTestCase
     public function test_an_existing_install_gets_prefixed_names_without_losing_rows_or_uniqueness(): void
     {
         $schema = Schema::connection(Mount::EMBEDDED_CONNECTION);
+        $spelledOut = [];
+        foreach (self::SPELLED_OUT as $name) {
+            $spelledOut[ProviderSchema::prefixed(self::PREFIX, $name)] = $name;
+        }
         // As an earlier release left them: explicit names unprefixed, and generated names too
         // where the host's connection did not set `prefix_indexes`.
         foreach ($this->providerIndexes() as $table => $indexes) {
@@ -81,7 +98,8 @@ class EmbeddedIndexNamesTest extends EmbeddedTestCase
                 continue;
             }
             foreach ($indexes as $index) {
-                $schema->table($table, fn (Blueprint $blueprint) => $blueprint->renameIndex($index, substr($index, strlen(self::PREFIX))));
+                $earlier = $spelledOut[$index] ?? substr($index, strlen(self::PREFIX));
+                $schema->table($table, fn (Blueprint $blueprint) => $blueprint->renameIndex($index, $earlier));
             }
         }
         $this->assertNotContains(self::PREFIX.'provider_remembered_logins_guard_user', $this->indexNames());
@@ -97,6 +115,10 @@ class EmbeddedIndexNamesTest extends EmbeddedTestCase
         $after = $this->indexNames();
         $this->assertContains(self::PREFIX.'provider_remembered_logins_guard_user', $after);
         $this->assertContains(self::PREFIX.'users_email_unique', $after);
+        // A generated name spelled out since takes the shortened name a fresh install gives it.
+        foreach (self::SPELLED_OUT as $name) {
+            $this->assertContains(ProviderSchema::prefixed(self::PREFIX, $name), $after);
+        }
         $this->assertSame(1, DB::connection(Mount::EMBEDDED_CONNECTION)->table('provider_remembered_logins')->count());
 
         // A second run changes nothing.
@@ -155,7 +177,7 @@ class EmbeddedIndexNamesTest extends EmbeddedTestCase
         $names = $this->indexNames();
         // What a later dropIndex([...columns]) derives on this connection is what is there.
         $this->assertContains('users_email_unique', $names);
-        $this->assertContains('access_invitations_requesting_client_id_created_at_index', $names);
+        $this->assertContains('access_invitations_application_created_at_index', $names);
         $this->assertContains(self::PREFIX.'provider_remembered_logins_guard_user', $names);
     }
 
@@ -165,16 +187,16 @@ class EmbeddedIndexNamesTest extends EmbeddedTestCase
         config(['database.connections.'.Mount::EMBEDDED_CONNECTION.'.prefix' => 'access_']);
         DB::purge(Mount::EMBEDDED_CONNECTION);
         $this->artisan('auth-manager:migrate')->assertSuccessful();
-        $prefixed = 'access_access_invitations_requesting_client_id_created_at_index';
+        $prefixed = 'access_access_invitations_application_created_at_index';
         $this->assertContains($prefixed, $this->indexNames());
 
         // As an earlier release left it, before generated names carried the prefix.
-        $natural = 'access_invitations_requesting_client_id_created_at_index';
+        $natural = 'access_invitations_application_created_at_index';
         Schema::connection(Mount::EMBEDDED_CONNECTION)->table('access_invitations', fn (Blueprint $table) => $table->renameIndex($prefixed, $natural));
         DB::connection(Mount::EMBEDDED_CONNECTION)->table('migrations')->where('migration', '2026_12_06_000000_prefix_provider_index_names')->delete();
         $this->artisan('auth-manager:migrate')->assertSuccessful();
 
-        // The name a later dropIndex(['requesting_client_id', 'created_at']) derives.
+        // The name a later dropIndex(['application', 'created_at']) derives.
         $this->assertContains($prefixed, $this->indexNames());
         $this->assertNotContains($natural, $this->indexNames());
     }
@@ -187,6 +209,91 @@ class EmbeddedIndexNamesTest extends EmbeddedTestCase
             fn (): string => ProviderSchema::existingIndex('users', 'users_test_login_expiry_index')));
         $this->assertSame(self::PREFIX.'users_user_role_index', $this->inProviderConnection(
             fn (): string => ProviderSchema::existingIndex('users', 'users_user_role_index')));
+
+        // A spelled-out generated name: shortened as a fresh install now creates it, and as
+        // `prefix_indexes` generated it before, unshortened, and bare.
+        $generated = 'access_invitations_requesting_client_id_created_at_index';
+        $resolve = fn (): string => $this->inProviderConnection(fn (): string => ProviderSchema::existingIndex('access_invitations', $generated));
+        $this->assertSame(ProviderSchema::prefixed(self::PREFIX, $generated), $resolve());
+        foreach ([self::PREFIX.$generated, $generated] as $earlier) {
+            $schema->table('access_invitations', fn (Blueprint $table) => $table->renameIndex($resolve(), $earlier));
+            $this->assertSame($earlier, $resolve());
+        }
+    }
+
+    /**
+     * MySQL and MariaDB refuse an identifier longer than 64 characters. Every index, unique and
+     * foreign key name a fresh install gives, generated or spelled out, fits behind the default
+     * prefix with `prefix_indexes` (MySQL's default, and forced here on SQLite). Names do not
+     * depend on the engine, so SQLite sees exactly the names MySQL would be asked for.
+     */
+    public function test_every_name_a_fresh_install_gives_fits_mysqls_identifier_limit(): void
+    {
+        $this->assertSame(self::PREFIX, config('auth-manager-embedded.database.table_prefix'));
+        $this->assertTrue(config('database.connections.'.Mount::EMBEDDED_CONNECTION.'.prefix_indexes'));
+
+        $names = $this->recordNames(function (): void {
+            $this->useNewDatabase();
+            $this->artisan('auth-manager:migrate')->assertSuccessful();
+        });
+
+        $this->assertGreaterThan(100, count($names));
+        $this->assertSame([], array_values(array_filter($names, static fn (string $name): bool => strlen($name) > ProviderSchema::MAX_IDENTIFIER_LENGTH)),
+            'Spell out a generated name too long for MySQL behind the default prefix: ProviderSchema::name(<the generated name>).');
+    }
+
+    /** The guard itself: a generated name too long behind the prefix is caught, a spelled-out one is not. */
+    public function test_the_name_guard_catches_a_generated_name_too_long_behind_the_prefix(): void
+    {
+        $generated = 'application_invite_code_holds_registered_application_id_foreign';
+        $create = fn (?string $name) => fn () => Schema::connection(Mount::EMBEDDED_CONNECTION)->create('application_invite_code_holds', function (Blueprint $table) use ($name): void {
+            $table->id();
+            $table->foreignId('registered_application_id')->constrained('registered_applications', indexName: $name);
+        });
+
+        $this->assertContains(self::PREFIX.$generated, $this->recordNames($create(null)));
+        Schema::connection(Mount::EMBEDDED_CONNECTION)->drop('application_invite_code_holds');
+        $spelledOut = $this->inProviderConnection(fn (): string => ProviderSchema::name($generated));
+        $this->assertSame([$spelledOut], $this->recordNames($create($spelledOut)));
+        $this->assertSame(ProviderSchema::MAX_IDENTIFIER_LENGTH, strlen($spelledOut));
+    }
+
+    /**
+     * Embedded on MySQL with `prefix_indexes`, an earlier release created identity_tombstones and
+     * then failed on its index name, leaving the table without indexes and the migration unrecorded.
+     */
+    public function test_a_rerun_rebuilds_the_empty_tombstones_table_an_earlier_failure_left(): void
+    {
+        $schema = Schema::connection(Mount::EMBEDDED_CONNECTION);
+        $schema->drop('identity_tombstone_clients');
+        $schema->drop('identity_tombstones');
+        $schema->create('identity_tombstones', function (Blueprint $table): void {
+            $table->id();
+            $table->uuid('public_id');
+            $table->unsignedBigInteger('subject');
+            $table->dateTime('tombstoned_at');
+            $table->dateTime('purge_after');
+            $table->dateTime('provider_purged_at')->nullable();
+            $table->string('purge_reason', 32)->nullable();
+            $table->json('unacknowledged_clients')->nullable();
+            $table->timestamps();
+        });
+        $migrations = DB::connection(Mount::EMBEDDED_CONNECTION)->table('migrations');
+        $migrations->clone()->where('migration', '2026_08_26_120000_create_identity_tombstones')->delete();
+
+        $this->artisan('auth-manager:migrate')->assertSuccessful();
+
+        $this->assertTrue($schema->hasIndex('identity_tombstones', ['provider_purged_at', 'purge_after']));
+        $this->assertTrue($schema->hasIndex('identity_tombstones', ['subject'], 'unique'));
+        $this->assertTrue($schema->hasIndex('identity_tombstones', ['public_id'], 'unique'));
+        $this->assertTrue($schema->hasTable('identity_tombstone_clients'));
+
+        // A table in use is never dropped.
+        $schema->table('identity_tombstones', fn (Blueprint $table) => $table->dropIndex(
+            ProviderSchema::prefixed(self::PREFIX, 'identity_tombstones_provider_purged_at_purge_after_index')));
+        $migrations->clone()->where('migration', '2026_08_26_120000_create_identity_tombstones')->delete();
+        $this->expectExceptionMessage('identity_tombstones exists without its indexes and is in use');
+        $this->artisan('auth-manager:migrate')->run();
     }
 
     public function test_long_names_are_shortened_deterministically_within_the_identifier_limit(): void
@@ -198,6 +305,49 @@ class EmbeddedIndexNamesTest extends EmbeddedTestCase
         $this->assertNotSame($long, ProviderSchema::prefixed('a_rather_long_host_prefix_auth_manager_', 'identity_tombstones_provider_subject_uniqu2'));
         $this->assertSame('users_subject_unique', ProviderSchema::prefixed('', 'users_subject_unique'));
         $this->assertSame(self::PREFIX.'users_subject_unique', ProviderSchema::prefixed(self::PREFIX, self::PREFIX.'users_subject_unique'));
+    }
+
+    /**
+     * Every index, unique and foreign key name the schema builder is asked for while `$callback`
+     * runs, on any table, with the name each rename gives. Primary key names are left out:
+     * MySQL ignores them.
+     *
+     * @return list<string>
+     */
+    private function recordNames(callable $callback): array
+    {
+        $names = new ArrayObject;
+        $this->app->bind(Blueprint::class, static fn ($app, array $parameters): Blueprint => new class($names, $parameters['connection'], $parameters['table'], $parameters['callback'] ?? null) extends Blueprint
+        {
+            /** @param  ArrayObject<int, string>  $names */
+            public function __construct(private readonly ArrayObject $names, Connection $connection, string $table, ?Closure $callback = null)
+            {
+                parent::__construct($connection, $table, $callback);
+            }
+
+            /** @return list<string> */
+            public function toSql(): array
+            {
+                $statements = parent::toSql();
+                foreach ($this->commands as $command) {
+                    if ($command->name === 'renameIndex') {
+                        $this->names[] = $command->to;
+                    } elseif (is_string($command->index) && ! in_array($command->name, ['primary', 'dropPrimary'], true)) {
+                        $this->names[] = $command->index;
+                    }
+                }
+
+                return $statements;
+            }
+        });
+
+        try {
+            $callback();
+        } finally {
+            $this->app->offsetUnset(Blueprint::class);
+        }
+
+        return array_values($names->getArrayCopy());
     }
 
     /** Point the host and the provider at a new, empty SQLite database. */
