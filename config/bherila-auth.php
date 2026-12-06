@@ -63,6 +63,9 @@ return [
             : env('BHERILA_AUTH_PASSWORD_RESET_URL', env('APP_URL', '').'/reset-password/{token}?email={email}'),
         'request_url' => $embedded ? Mount::path('/forgot-password') : env('BHERILA_AUTH_PASSWORD_REQUEST_URL', '/forgot-password'),
         'redirect_after_reset' => $embedded ? Mount::path('/') : env('BHERILA_AUTH_PASSWORD_RESET_REDIRECT', '/'),
+        // The library's reset routes are off here (routes.password_resets); the provider's own
+        // reset never signs anyone in, and this says the same should they ever be served.
+        'sign_in_after_reset' => false,
         'mail_subject' => env('BHERILA_AUTH_PASSWORD_RESET_MAIL_SUBJECT', 'Reset your :app password'),
         'notice_subject' => env('BHERILA_AUTH_PASSWORD_NOTICE_MAIL_SUBJECT', 'Your :app password was changed'),
         'verify_email_on_reset' => false,

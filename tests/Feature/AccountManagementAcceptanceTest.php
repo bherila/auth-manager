@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use BWH\Auth\OAuth\OAuthIdentity;
+use BWH\Auth\OAuth\Session\ProviderIdentityPolicy;
 use BWH\Auth\OAuth\Session\ProviderSession;
 use BWH\Auth\OAuth\Session\ProviderSessionExpired;
 use BWH\Auth\OAuth\Session\ProviderStatusUnavailable;
@@ -14,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Session\ArraySessionHandler;
 use Illuminate\Session\Store;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use Laravel\Passport\ClientRepository;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -71,7 +73,7 @@ class AccountManagementAcceptanceTest extends TestCase
             'password_confirmation' => 'next-example-password',
         ])->assertOk();
         $this->assertSame(1, $user->fresh()->credential_version);
-        $this->travel(299)->seconds();
+        $this->travel(ProviderIdentityPolicy::FRESHNESS_SECONDS - 1)->seconds();
         $this->assertSame(0, $session->assertActive($request, 'example-provider', (string) $user->id)->credentialVersion);
         Http::assertNothingSent();
         $this->travel(1)->seconds();
@@ -115,8 +117,9 @@ class AccountManagementAcceptanceTest extends TestCase
         $request = $this->consumer($user);
         $session = app(ProviderSession::class);
         $baseline = $request->session()->all();
+        Sleep::fake();
         $this->unavailable = true;
-        $this->travel(299)->seconds();
+        $this->travel(ProviderIdentityPolicy::FRESHNESS_SECONDS - 1)->seconds();
         $session->assertActive($request, 'example-provider', (string) $user->id);
         Http::assertNothingSent();
         foreach ([true, false] as $privileged) {
@@ -133,7 +136,8 @@ class AccountManagementAcceptanceTest extends TestCase
         $this->unavailable = false;
         $this->assertSame(0, $session->assertActive($request, 'example-provider', (string) $user->id)->credentialVersion);
         $this->assertSame($baseline['bherila_auth']['provider_session']['generation'], $request->session()->get('bherila_auth.provider_session.generation'));
-        Http::assertSentCount(3);
+        // The shared client retries a 503 once: two refused checks of two requests, then one answer.
+        Http::assertSentCount(5);
     }
 
     public function test_real_retention_purge_and_late_acknowledgement_remain_distinct_in_operator_progress(): void
