@@ -47,21 +47,31 @@ bidirectional overrides), line and paragraph separator and surrogate code points
 whitespace collapsed, email addresses replaced by `[address]`, at most 500 code points, and null
 when nothing is left. It is third-party plain text, always rendered escaped, never as HTML.
 
-### SMTP and embedded mode get no feedback
+### Where feedback does not reach
 
 **Messages that go out through the SMTP leg of the `hybrid` mailer (after the Brevo API failed),
-through `MAIL_MAILER=smtp`, or through a host application's mailer in
-[embedded mode](embedded-mode.md) receive no feedback and stay at `sent_to_provider`.** That is
-an honest "no news", not a delivery. Brevo reports only on messages sent through its API, and the
-feedback endpoint below is standalone-only.
+through `MAIL_MAILER=smtp`, or through any embedded host mailer that is not Brevo's API transport
+receive no feedback and stay at `sent_to_provider`.** That is an honest "no news", not a delivery.
+Brevo reports only on messages sent through its API, and only a Message-ID Brevo itself returned
+can be matched to its events; an SMTP transport reports the Message-ID header the sending library
+generated, which Brevo's events do not quote.
+
+Embedded, the provider's own mail is recorded the same way as standalone, through the host's
+default mailer, on the provider's connection and table prefix. Only the four kinds above are
+recorded: mail the host sends, and the one-time sign-in codes and links the shared sign-in library
+sends, are not the provider's records and get no feedback here.
 
 ## Brevo feedback endpoint
 
-`POST /api/mail-feedback/brevo`, standalone only (not registered when embedded). No session or
-CSRF token; throttled to 120 requests a minute per client IP.
+`POST /api/mail-feedback/brevo`; embedded, `POST /<prefix>/api/mail-feedback/brevo` under the
+[mount prefix](embedded-mode.md) (`/auth/api/mail-feedback/brevo` by default). No session or
+CSRF token; throttled to 120 requests a minute per client IP. Embedded, it runs in the provider's
+database context and sees only the provider's own `outbound_mail_messages`.
 
 **Brevo signs nothing**, so the endpoint is authenticated by a shared token,
-`BREVO_WEBHOOK_TOKEN`, compared in constant time. It is accepted as `Authorization: Bearer <token>`
+`BREVO_WEBHOOK_TOKEN` (embedded: the same variable, read into
+`auth-manager-embedded.brevo_webhook_token`, never from the host's `services` configuration),
+compared in constant time. It is accepted as `Authorization: Bearer <token>`
 or as a `token` query parameter. Where the webhook can be given bearer authentication (Brevo's
 webhook API has an `auth` setting), prefer that and keep the token out of the URL; otherwise put it
 in the URL. A token in the URL sits in Brevo's configuration and may appear in access logs on both
@@ -77,8 +87,8 @@ An authenticated batch always answers 200, because Brevo redelivers a whole batc
 Brevo's single event object, a list of events (batched webhooks) and `{"events": [...]}` are all
 accepted; entries without an event name are dropped. Feedback is matched **by Message-ID only**,
 never by address: the same address can hold several invitations and an account. An event for a
-Message-ID this provider has no row for (another sender on the same Brevo account, a restored
-database) is acknowledged and ignored, and so is anything unmapped. Nothing about an ignored event is
+Message-ID this provider has no row for (another sender on the same Brevo account, which includes
+the host's own mail when embedded, or a restored database) is acknowledged and ignored, and so is anything unmapped. Nothing about an ignored event is
 stored.
 
 | Brevo event | State |
@@ -99,7 +109,8 @@ Brevo spells event names both ways (`hardBounce`, `hard_bounce`); both are accep
    `BREVO_WEBHOOK_TOKEN=$(php -r 'echo bin2hex(random_bytes(32));')`.
 2. In Brevo, add a **transactional** webhook (in the account's transactional settings; the menu
    wording may differ) with the URL `https://id.example.test/api/mail-feedback/brevo?token=<token>`,
-   using the instance's own origin, or the URL without `?token=` and bearer authentication with the
+   using the instance's own origin (embedded: `https://app.example.test/auth/api/mail-feedback/brevo?token=<token>`,
+   the host's origin and the mount prefix), or the URL without `?token=` and bearer authentication with the
    same token.
 3. Choose the events delivered, hard bounce, soft bounce, blocked, invalid email, error and spam
    (complaint). Deferred is harmless but ignored. Leave opens, clicks and unsubscribes off: they are
@@ -158,5 +169,7 @@ those of the invitations purged with it, and any others sent to its address
 
 1. Migrate (`outbound_mail_messages`, `users.email_bounced_at`, `users.email_proven_at`). Recording starts with the release;
    it needs no setting.
-2. On a standalone instance sending through `MAIL_MAILER=brevo` or `hybrid`, configure Brevo as
-   above.
+2. On an instance sending through Brevo's API (`MAIL_MAILER=brevo` or `hybrid`; embedded, a host
+   mailer using Brevo's API transport), configure Brevo as above. Embedded, set `BREVO_WEBHOOK_TOKEN`
+   in the host's environment and rebuild its configuration cache. No schema change and no route
+   cache step beyond the host's usual deploy: the route is part of the provider's routes.
