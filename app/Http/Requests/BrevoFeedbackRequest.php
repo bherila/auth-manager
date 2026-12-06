@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Http\Requests;
 
+use BWH\AuthManager\Support\Mount;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -23,7 +24,10 @@ class BrevoFeedbackRequest extends FormRequest
 
     public function authorize(): bool
     {
-        $configured = (string) config('services.brevo.webhook_token');
+        // Embedded, the host's `services` configuration is not the provider's to read or define.
+        $configured = (string) (Mount::embedded()
+            ? config('auth-manager-embedded.brevo_webhook_token')
+            : config('services.brevo.webhook_token'));
         abort_if($configured === '', 404);
 
         $provided = $this->bearerToken() ?? $this->query('token');

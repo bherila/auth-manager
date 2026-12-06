@@ -174,10 +174,12 @@ class EmbeddedModeTest extends EmbeddedTestCase
         // Passport's own unguarded routes were never registered at the root.
         $this->get('/oauth/authorize')->assertNotFound();
         $this->post('/oauth/token')->assertNotFound();
-        // Mail delivery feedback is the host's when embedded (docs/mail-delivery.md), token or not.
+        // Mail delivery feedback is served below the prefix only (docs/mail-delivery.md), and the host's
+        // own `services` token does not enable it; EmbeddedMailFeedbackTest covers the endpoint.
         config(['services.brevo.webhook_token' => 'synthetic-webhook-token']);
-        $this->assertFalse(Route::has('auth-manager.mail-feedback.brevo'));
+        $this->assertTrue(Route::has('auth-manager.mail-feedback.brevo'));
         $this->postJson('/auth/api/mail-feedback/brevo?token=synthetic-webhook-token', ['event' => 'delivered'])->assertNotFound();
+        $this->postJson('/api/mail-feedback/brevo?token=synthetic-webhook-token', ['event' => 'delivered'])->assertNotFound();
 
         // The host's names, pages and metadata still resolve to the host.
         $this->assertSame('/login', route('login', absolute: false));
