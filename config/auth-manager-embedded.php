@@ -42,6 +42,11 @@ return [
     // Passport's signing keys; null for storage/app/private/auth-manager/oauth.
     'keys_path' => env('AUTH_MANAGER_EMBEDDED_KEYS_PATH'),
 
+    // Shared token Brevo's delivery webhook presents to POST /{prefix}/api/mail-feedback/brevo
+    // (docs/mail-delivery.md). Unset: the endpoint answers 404. It concerns only the provider's own
+    // mail; the host's other mail is the host's.
+    'brevo_webhook_token' => env('BREVO_WEBHOOK_TOKEN'),
+
     // auth-manager:import-host-identities: moving the host's own local accounts into this
     // provider. Describes the host's tables; nothing here is read for any other purpose.
     // Defaults describe a host with a stock-shaped `users` table and auth-laravel passkeys.
