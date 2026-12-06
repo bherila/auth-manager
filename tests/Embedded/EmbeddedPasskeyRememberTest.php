@@ -33,7 +33,7 @@ class EmbeddedPasskeyRememberTest extends EmbeddedTestCase
         $this->assertInstanceOf(OpenSSLAsymmetricKey::class, $privateKey);
         $details = openssl_pkey_get_details($privateKey);
         $this->assertIsArray($details);
-        $publicKey = "\xa5\x01\x02\x03\x26\x20\x01\x21\x58\x20".$details['ec']['x']."\x22\x58\x20".$details['ec']['y'];
+        $publicKey = "\xa5\x01\x02\x03\x26\x20\x01\x21\x58\x20".str_pad($details['ec']['x'], 32, "\0", STR_PAD_LEFT)."\x22\x58\x20".str_pad($details['ec']['y'], 32, "\0", STR_PAD_LEFT);
         $id = $this->base64Url(random_bytes(32));
         app(EmbeddedContext::class)->run(fn () => PasskeyCredential::create([
             'user_id' => $user->id, 'credential_id' => $id, 'public_key' => base64_encode($publicKey),
