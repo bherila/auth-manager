@@ -11,8 +11,29 @@ The provider sends four kinds of email itself, synchronously, on the default mai
 
 Every one a transport accepts is recorded in `outbound_mail_messages`, so the mail provider can
 later say whether it arrived. Nothing else about sending changes: a send the transport refuses is
-handled exactly as before and records nothing. The notice mailed after a password has been reset is
-not recorded: it goes to an address that has just proved it receives mail.
+handled exactly as before and records nothing. The notice the provider mails after a password has
+been reset is not recorded: it goes to an address that has just proved it receives mail.
+
+### Mail the shared sign-in library sends
+
+The shared sign-in library (`bherila/auth-laravel` 0.32.10 or later) sends some mail itself and
+reports each message it handed to a transport with its `AuthMailSent` event: the kind, the account's
+id and the transport's message id, never an address, code, link or token (its `docs/sent-mail.md`).
+The provider records each one the same way, under the library's kind name:
+
+| Kind | Message | Sent here |
+|---|---|---|
+| `sign_in_code` | the emailed second factor: the one-time code and its confirm and report links | yes: after a password, for code-only sign-in, and on a resend |
+| `password_reset_link` | the library's own password reset link | no: the provider's reset sends `password_reset_confirmation` itself |
+| `password_reset_notice` | the library's notice after such a reset | no, for the same reason |
+| `password_changed_notice` | the library's notice after a signed-in password change | no: the provider's account settings change the password |
+
+In practice the new rows are sign-in codes. The other three are recorded only if the library's own
+reset or password-change routes ever send mail for the provider's accounts. All four are mail about
+the account's own address. The recorder reads the account by the event's id for the address hash,
+writes on the provider's connection, and reports and swallows any failure: a sign-in never fails
+because its code could not be recorded. A message for an account that no longer exists, or of a kind
+the library adds later, is not recorded.
 
 ## What is recorded
 
@@ -53,13 +74,20 @@ when nothing is left. It is third-party plain text, always rendered escaped, nev
 through `MAIL_MAILER=smtp`, or through any embedded host mailer that is not Brevo's API transport
 receive no feedback and stay at `sent_to_provider`.** That is an honest "no news", not a delivery.
 Brevo reports only on messages sent through its API, and only a Message-ID Brevo itself returned
-can be matched to its events; an SMTP transport reports the Message-ID header the sending library
-generated, which Brevo's events do not quote.
+can be matched to its events. An SMTP transport reports the Message-ID header the sending library
+generated, or a queue id from the server's `250` reply (Postfix's `queued as …`), and Brevo's events
+quote neither. This holds for the provider's own mail and the sign-in library's alike: both record
+the id the transport reported.
 
-Embedded, the provider's own mail is recorded the same way as standalone, through the host's
-default mailer, on the provider's connection and table prefix. Only the four kinds above are
-recorded: mail the host sends, and the one-time sign-in codes and links the shared sign-in library
-sends, are not the provider's records and get no feedback here.
+An embedded host sending through Laravel's `ses` or `ses-v2` mailer records the Message-ID header
+the mailer generated, not Amazon's message id, and this provider takes feedback from Brevo only, so
+nothing there moves past `sent_to_provider`.
+
+Embedded, the provider's own mail and the sign-in library's mail for the provider's sign-in are
+recorded the same way as standalone, through the host's default mailer, on the provider's connection
+and table prefix. Mail the host sends, including codes the same library mails for the host's own
+sign-in outside the provider's mount, is not the provider's record: it is not recorded, and its
+feedback is acknowledged and ignored as an unknown Message-ID.
 
 ## Brevo feedback endpoint
 
@@ -129,14 +157,20 @@ Brevo spells event names both ways (`hardBounce`, `hard_bounce`); both are accep
   [access page](application-access-ui.md#invitations), a pending or expired invitation whose latest
   email bounced shows **Bounced**, hard or soft, with the sanitized reason, and one reported as spam
   shows **Reported as spam**. **Send again with a new link** sends a new message, which replaces it.
-- **Accounts.** A hard bounce of an `email_proof` or `password_reset_confirmation` message flags the
-  account (`users.email_bounced_at`) if it still has the address the message went to. Directory
-  administration shows **Mail bounced** on the person, with the reason. The flag clears when the
+- **Accounts.** A hard bounce of mail about the account's own address (`email_proof`,
+  `password_reset_confirmation`, `impersonation_notice`, and the sign-in library's kinds, an emailed
+  `sign_in_code` above all) flags the account (`users.email_bounced_at`) if it still has the
+  address the message went to. Directory administration shows **Mail bounced** on the person, with the reason. The flag clears when the
   address changes, when the person proves the address (a confirmation link, an emailed sign-in code,
   a completed reset), or when a message sent to the address after every hard bounce is delivered.
   A bounce reported for a message sent before the person last proved the address
   (`users.email_proven_at`) is stale and flags nothing, however late the report arrives.
   Invitation mail never flags an account, and a soft bounce never does.
+- **Sign-in codes.** No screen lists them. A hard-bounced code shows only through the account flag
+  above: **Mail bounced** in directory administration and an entry in the alert below. A soft bounce,
+  a complaint or a delivery of a code is kept in `outbound_mail_messages` (and, for a bounce or
+  complaint, the audit row) and shown nowhere else. A person who then signs in with a code has
+  proved the address, so a late bounce for that code flags nothing.
 
 ### Provider administrators' alert
 
@@ -168,7 +202,9 @@ those of the invitations purged with it, and any others sent to its address
 ## Enabling, per instance
 
 1. Migrate (`outbound_mail_messages`, `users.email_bounced_at`, `users.email_proven_at`). Recording starts with the release;
-   it needs no setting.
+   it needs no setting. Recording sign-in codes needs `bherila/auth-laravel` 0.32.10 or later, which
+   this package requires, and no migration; an embedded host that pins the package's `require`
+   block itself must allow it.
 2. On an instance sending through Brevo's API (`MAIL_MAILER=brevo` or `hybrid`; embedded, a host
    mailer using Brevo's API transport), configure Brevo as above. Embedded, set `BREVO_WEBHOOK_TOKEN`
    in the host's environment and rebuild its configuration cache. No schema change and no route

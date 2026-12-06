@@ -41,8 +41,29 @@ class OutboundMailMessage extends Model
     /** Telling a person an administrator viewed an application as them (docs/impersonation.md). */
     public const KIND_IMPERSONATION_NOTICE = 'impersonation_notice';
 
+    /*
+     * Mail the shared sign-in library sends itself and reports with `AuthMailSent`, recorded under
+     * the library's own kind names (app/Services/Mail/RecordAuthMailSent.php). Spelled out rather than read from
+     * the event class so the feedback path does not need it loaded; a test keeps them equal.
+     */
+
+    /** The email second factor: the one-time code and its confirm and report links. */
+    public const KIND_SIGN_IN_CODE = 'sign_in_code';
+
+    /** The library's own password reset link. */
+    public const KIND_PASSWORD_RESET_LINK = 'password_reset_link';
+
+    /** The library's notice that a password was reset with a reset link. */
+    public const KIND_PASSWORD_RESET_NOTICE = 'password_reset_notice';
+
+    /** The library's notice that a signed-in person changed their password. */
+    public const KIND_PASSWORD_CHANGED_NOTICE = 'password_changed_notice';
+
+    /** Every kind the shared sign-in library reports. */
+    public const LIBRARY_KINDS = [self::KIND_SIGN_IN_CODE, self::KIND_PASSWORD_RESET_LINK, self::KIND_PASSWORD_RESET_NOTICE, self::KIND_PASSWORD_CHANGED_NOTICE];
+
     /** Mail about the account's own address: a hard bounce of one flags the account. */
-    public const ACCOUNT_KINDS = [self::KIND_EMAIL_PROOF, self::KIND_PASSWORD_RESET_CONFIRMATION, self::KIND_IMPERSONATION_NOTICE];
+    public const ACCOUNT_KINDS = [self::KIND_EMAIL_PROOF, self::KIND_PASSWORD_RESET_CONFIRMATION, self::KIND_IMPERSONATION_NOTICE, ...self::LIBRARY_KINDS];
 
     public const STATE_SENT_TO_PROVIDER = 'sent_to_provider';
 
