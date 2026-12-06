@@ -277,9 +277,10 @@ The following belong to the standalone deployment and are not registered when em
 - `bootstrap/app.php`, including trusted proxies and the global middleware stack
 - the `/up` health check and its signing-key probe
 - the Brevo mailer transport ([mail delivery](mail-delivery.md)): embedded, the host's mailer sends. The
-  provider's own mail is still recorded, and Brevo's delivery feedback endpoint is served under the
-  prefix when `BREVO_WEBHOOK_TOKEN` is set; mail that does not go through Brevo's API stays at
-  `sent_to_provider`
+  provider's own mail is still recorded, and so are the sign-in codes the shared sign-in library
+  mails for the provider's sign-in (not those it mails for the host's own sign-in). Brevo's delivery
+  feedback endpoint is served under the prefix when `BREVO_WEBHOOK_TOKEN` is set; mail that does not
+  go through Brevo's API transport (SMTP, Laravel's `ses`) stays at `sent_to_provider`
 - the deployment and release workflows
 - the theme-cookie defaults
 
