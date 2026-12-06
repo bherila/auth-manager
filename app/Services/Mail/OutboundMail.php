@@ -21,6 +21,9 @@ use Throwable;
  * row, keyed by the Message-ID the transport reports (for Brevo's API, the `messageId` Brevo
  * returned). A failure to write the row is logged and swallowed: the message has already gone, and
  * the caller must not treat it as unsent.
+ *
+ * {@see self::record()} alone records a message the shared sign-in library sent itself
+ * ({@see RecordAuthMailSent}).
  */
 final class OutboundMail
 {
@@ -39,17 +42,32 @@ final class OutboundMail
         }
 
         try {
-            OutboundMailMessage::query()->create([
-                'kind' => $kind,
-                'message_id' => OutboundMailMessage::normalizeMessageId($sent->getMessageId()),
-                'recipient_hash' => OutboundMailMessage::recipientHash($address),
-                'access_invitation_id' => $invitation?->getKey(),
-                'user_id' => $user?->getKey(),
-                'state' => OutboundMailMessage::STATE_SENT_TO_PROVIDER,
-                'state_changed_at' => now(),
-            ]);
+            $this->record($kind, $sent->getMessageId(), $address, $invitation, $user);
         } catch (Throwable $failure) {
             Log::warning('A sent email could not be recorded for delivery feedback.', ['kind' => $kind, 'exception' => $failure::class]);
         }
+    }
+
+    /**
+     * Records one message a transport has already accepted, in state `sent_to_provider`: its kind,
+     * the normalized Message-ID the transport reported, a hash of the address (never the address)
+     * and the invitation or account it was about. On the default connection, which is the
+     * provider's prefixed one inside the embedded context.
+     *
+     * @param  OutboundMailMessage::KIND_*  $kind
+     *
+     * @throws Throwable when the row cannot be written; the caller decides how loudly
+     */
+    public function record(string $kind, ?string $messageId, #[SensitiveParameter] string $address, ?AccessInvitation $invitation = null, ?User $user = null): void
+    {
+        OutboundMailMessage::query()->create([
+            'kind' => $kind,
+            'message_id' => OutboundMailMessage::normalizeMessageId($messageId),
+            'recipient_hash' => OutboundMailMessage::recipientHash($address),
+            'access_invitation_id' => $invitation?->getKey(),
+            'user_id' => $user?->getKey(),
+            'state' => OutboundMailMessage::STATE_SENT_TO_PROVIDER,
+            'state_changed_at' => now(),
+        ]);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Providers;
 
+use BWH\Auth\Events\AuthMailSent;
 use BWH\Auth\Events\PasskeyLoginSucceeded;
 use BWH\Auth\Events\TwoFactorLoginSucceeded;
 use BWH\Auth\OAuth\AuthenticationRequirement;
@@ -19,6 +20,7 @@ use BWH\AuthManager\OAuth\GrantAwareRefreshTokenRepository;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\EmailProof;
 use BWH\AuthManager\Services\Impersonation\ImpersonationTokenContext;
+use BWH\AuthManager\Services\Mail\RecordAuthMailSent;
 use BWH\AuthManager\Services\OAuthAuthenticationContextCarrier;
 use BWH\AuthManager\Services\OAuthCredentialGenerationContext;
 use BWH\AuthManager\Services\TrustedDevices;
@@ -159,6 +161,9 @@ class AppServiceProvider extends ServiceProvider
 
             }
         });
+
+        // The shared sign-in library's own mail (sign-in codes), recorded for delivery feedback.
+        Event::listen(AuthMailSent::class, RecordAuthMailSent::class);
 
         // Only presenting a credential records how the person authenticated. Login events
         // don't, because restoring a remember-me cookie fires them too.
