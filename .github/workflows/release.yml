@@ -123,7 +123,7 @@ jobs:
         if: steps.approval.outputs.reuse != 'true'
         run: |
           corepack enable
-          corepack prepare pnpm@12.23.0 --activate
+          corepack prepare pnpm@12.26.0 --activate
 
       - name: Setup application
         if: steps.approval.outputs.reuse != 'true'
@@ -173,7 +173,7 @@ jobs:
       - name: Enable pnpm
         run: |
           corepack enable
-          corepack prepare pnpm@12.23.0 --activate
+          corepack prepare pnpm@12.26.0 --activate
 
       - name: Build the reproducible tarball
         env:
