@@ -55,6 +55,9 @@ final class IdentityProfileRefreshTest extends TestCase
 
     public function test_a_sign_in_credential_reads_the_current_profile_without_extending_anything(): void
     {
+        // The expiry is computed server-side; a moving clock made the assertion below flake by a second.
+        $this->freezeTime();
+
         [$client, $secret] = $this->client();
         $user = $this->person('Example Person', 'person@example.test', verified: true);
 
