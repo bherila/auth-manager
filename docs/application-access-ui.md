@@ -193,7 +193,7 @@ and fails over to the SMTP settings; `MAIL_MAILER=brevo` uses the API alone. The
 stays `log`, which delivers nothing: invitations are refused, and the form says why, while the
 default mailer is `log` or `array` (or a failover or round-robin mailer that includes one), since
 either would report an invitation sent that nobody received and `log` writes its link to the log.
-With Brevo's delivery webhook configured, the list shows **Bounced** (hard or soft, with the mail
+With Brevo's delivery webhook or Amazon SES's SNS feedback configured, the list shows **Bounced** (hard or soft, with the mail
 service's reason) or **Reported as spam** on an invitation whose latest email came back, and
 provider administrators are alerted; see [mail delivery and bounces](mail-delivery.md).
 

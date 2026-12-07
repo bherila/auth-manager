@@ -175,11 +175,16 @@ class EmbeddedModeTest extends EmbeddedTestCase
         $this->get('/oauth/authorize')->assertNotFound();
         $this->post('/oauth/token')->assertNotFound();
         // Mail delivery feedback is served below the prefix only (docs/mail-delivery.md), and the host's
-        // own `services` token does not enable it; EmbeddedMailFeedbackTest covers the endpoint.
+        // own `services` token or topic does not enable it; EmbeddedMailFeedbackTest and
+        // EmbeddedSesFeedbackTest cover the endpoints.
         config(['services.brevo.webhook_token' => 'synthetic-webhook-token']);
         $this->assertTrue(Route::has('auth-manager.mail-feedback.brevo'));
         $this->postJson('/auth/api/mail-feedback/brevo?token=synthetic-webhook-token', ['event' => 'delivered'])->assertNotFound();
         $this->postJson('/api/mail-feedback/brevo?token=synthetic-webhook-token', ['event' => 'delivered'])->assertNotFound();
+        config(['services.ses_feedback.topic_arns' => 'arn:aws:sns:us-east-1:000000000000:example-ses-feedback']);
+        $this->assertTrue(Route::has('auth-manager.mail-feedback.ses'));
+        $this->postJson('/auth/api/mail-feedback/ses', ['Type' => 'Notification'])->assertNotFound();
+        $this->postJson('/api/mail-feedback/ses', ['Type' => 'Notification'])->assertNotFound();
 
         // The host's names, pages and metadata still resolve to the host.
         $this->assertSame('/login', route('login', absolute: false));
