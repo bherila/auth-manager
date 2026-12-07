@@ -35,6 +35,13 @@ return [
         'webhook_token' => env('BREVO_WEBHOOK_TOKEN'),
     ],
 
+    // Amazon SES delivery feedback through SNS (docs/mail-delivery.md): the SNS topic ARNs whose
+    // signed messages are accepted, comma-separated. Unset: no endpoint. Kept out of `ses`, whose
+    // keys Laravel's SES mailer passes to the AWS client.
+    'ses_feedback' => [
+        'topic_arns' => env('SES_FEEDBACK_TOPIC_ARNS'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),
