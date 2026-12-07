@@ -92,6 +92,27 @@ asset paths are root-relative under the prefix (`/auth/branding/…`). A host th
 no files there can still set the provider's colours with `branding.colors` in `config`
 ([deployment branding](deployment-branding.md#colours-without-a-stylesheet)).
 
+### Mail delivery feedback
+
+The provider's own mail and the sign-in codes it sends go out through the host's mailer and are
+recorded on the provider's tables ([mail delivery](mail-delivery.md)). Feedback reaches them
+through one of two endpoints under the prefix, each absent (404) until configured in the host's
+environment, read into `auth-manager-embedded` rather than the host's `services` configuration:
+
+| Key | Env | Endpoint |
+| --- | --- | --- |
+| `brevo_webhook_token` | `BREVO_WEBHOOK_TOKEN` | `POST /<prefix>/api/mail-feedback/brevo`, for a host mailer using Brevo's API transport |
+| `ses_feedback_topic_arns` | `SES_FEEDBACK_TOPIC_ARNS` | `POST /<prefix>/api/mail-feedback/ses`, for a host mailer using Laravel's `ses` or `ses-v2` transport |
+
+For SES: create an SNS topic, send SES's delivery, bounce and complaint events to it (a
+configuration set's SNS event destination, or the sending identity's notifications with
+**Include original headers** on), set `SES_FEEDBACK_TOPIC_ARNS` to its ARN, rebuild the
+configuration cache, and subscribe `https://app.example.test/auth/api/mail-feedback/ses` to the
+topic over HTTPS with raw message delivery off. The endpoint verifies SNS's signature and the
+topic, and confirms the subscription itself. Events for the host's own mail on the same SES
+account are acknowledged and ignored. Details and the event mapping are in
+[mail delivery](mail-delivery.md#amazon-ses-feedback-endpoint).
+
 ### Signing in at the mount
 
 Someone can open the provider directly, for example `/auth/login` from a bookmark.
@@ -279,8 +300,11 @@ The following belong to the standalone deployment and are not registered when em
 - the Brevo mailer transport ([mail delivery](mail-delivery.md)): embedded, the host's mailer sends. The
   provider's own mail is still recorded, and so are the sign-in codes the shared sign-in library
   mails for the provider's sign-in (not those it mails for the host's own sign-in). Brevo's delivery
-  feedback endpoint is served under the prefix when `BREVO_WEBHOOK_TOKEN` is set; mail that does not
-  go through Brevo's API transport (SMTP, Laravel's `ses`) stays at `sent_to_provider`
+  feedback endpoint is served under the prefix when `BREVO_WEBHOOK_TOKEN` is set, and Amazon SES's
+  (`/<prefix>/api/mail-feedback/ses`, SNS-signed) when `SES_FEEDBACK_TOPIC_ARNS` lists the SNS
+  topic its events go to. A host mailer using Laravel's `ses` or `ses-v2` transport is matched by
+  the Message-ID header SES quotes back; mail through any other transport (SMTP to anything but
+  SES) stays at `sent_to_provider`
 - the deployment and release workflows
 - the theme-cookie defaults
 

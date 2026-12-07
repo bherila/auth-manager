@@ -43,8 +43,10 @@ One row per accepted message:
   about. `AccessInvitation::latestMail()` is the invitation's newest message of any kind: its
   delivery state now. A resend makes a new latest message.
 - `message_id`: the Message-ID the transport reported, without angle brackets and in lower case, so
-  the value Brevo's webhook quotes back matches it. Brevo's API transport reports the `messageId`
-  Brevo returned for the send.
+  the value the mail provider's feedback quotes back matches it. Brevo's API transport reports the
+  `messageId` Brevo returned for the send. Laravel's `ses` and `ses-v2` mailers report the
+  Message-ID header of the message they submitted, not the id SES assigned; SES quotes that header
+  back, so its feedback matches too ([below](#amazon-ses-feedback-endpoint)).
 - `recipient_hash`: a SHA-256 of the normalized recipient address. **The address itself is not
   stored**; the hash only tells whether a bounce concerns the address an account has now.
 - `state`, `bounce_type`, `bounce_reason` and `state_changed_at`, below.
@@ -70,18 +72,22 @@ when nothing is left. It is third-party plain text, always rendered escaped, nev
 
 ### Where feedback does not reach
 
-**Messages that go out through the SMTP leg of the `hybrid` mailer (after the Brevo API failed),
-through `MAIL_MAILER=smtp`, or through any embedded host mailer that is not Brevo's API transport
-receive no feedback and stay at `sent_to_provider`.** That is an honest "no news", not a delivery.
+Feedback comes from two mail services: Brevo, for mail sent through its API, and Amazon SES, for
+mail sent through it with SNS feedback configured. **Messages that go out through the SMTP leg of the
+`hybrid` mailer (after the Brevo API failed), through `MAIL_MAILER=smtp`, or through any embedded
+host mailer that is neither Brevo's API transport nor SES receive no feedback and stay at
+`sent_to_provider`.** That is an honest "no news", not a delivery.
 Brevo reports only on messages sent through its API, and only a Message-ID Brevo itself returned
 can be matched to its events. An SMTP transport reports the Message-ID header the sending library
 generated, or a queue id from the server's `250` reply (Postfix's `queued as …`), and Brevo's events
 quote neither. This holds for the provider's own mail and the sign-in library's alike: both record
 the id the transport reported.
 
-An embedded host sending through Laravel's `ses` or `ses-v2` mailer records the Message-ID header
-the mailer generated, not Amazon's message id, and this provider takes feedback from Brevo only, so
-nothing there moves past `sent_to_provider`.
+Mail sent through Laravel's `ses` or `ses-v2` mailer (an embedded host's, typically) records the
+Message-ID header the mailer generated, not Amazon's message id. SES events carry both, so they
+match once the [SES feedback endpoint](#amazon-ses-feedback-endpoint) is configured; until then
+nothing there moves past `sent_to_provider`. Mail sent to SES over SMTP is matched the same way, by
+its Message-ID header.
 
 Embedded, the provider's own mail and the sign-in library's mail for the provider's sign-in are
 recorded the same way as standalone, through the host's default mailer, on the provider's connection
@@ -147,6 +153,94 @@ Brevo spells event names both ways (`hardBounce`, `hard_bounce`); both are accep
    to `delivered` (or use Brevo's test-event button: an unknown Message-ID answers 200 and changes
    nothing).
 
+## Amazon SES feedback endpoint
+
+`POST /api/mail-feedback/ses`; embedded, `POST /<prefix>/api/mail-feedback/ses` under the
+[mount prefix](embedded-mode.md) (`/auth/api/mail-feedback/ses` by default). It takes Amazon SNS
+HTTPS notifications carrying SES events. No session or CSRF token; throttled to 120 requests a
+minute per client IP, as the Brevo endpoint is. Embedded, it runs in the provider's database
+context and sees only the provider's own `outbound_mail_messages`.
+
+**Authenticated by SNS itself, not by a shared token.** `SES_FEEDBACK_TOPIC_ARNS` lists the SNS
+topic ARNs accepted, exactly, comma-separated (embedded: the same variable, read into
+`auth-manager-embedded.ses_feedback_topic_arns`, never from the host's `services` configuration).
+For each request, in this order:
+
+1. The body must be an SNS message (`Type` `Notification`, `SubscriptionConfirmation` or
+   `UnsubscribeConfirmation`, agreeing with SNS's `x-amz-sns-message-type` header). SNS **raw message
+   delivery** must stay off: a raw body carries no signature and is refused.
+2. Its `TopicArn` must be on the allow-list. Checked before anything is fetched, so a request for
+   any other topic costs nothing.
+3. Its signature must be SNS's: `SignatureVersion` 1 (RSA with SHA1) or 2 (SHA256) over the
+   fields SNS signs, checked with the certificate at `SigningCertURL`. That URL is trusted only when
+   it is `https`, on an SNS host (`sns.<region>.amazonaws.com`, or `.amazonaws.com.cn`), with no
+   credentials or other port, and ends in `.pem`; anything else is refused without a request. The
+   certificate is fetched without following redirects and cached for a day.
+
+| Request | Answer |
+|---|---|
+| `SES_FEEDBACK_TOPIC_ARNS` unset or empty | `404`: the endpoint does not exist |
+| not an SNS message, or raw message delivery | `400` (`413` above 1 MB) |
+| topic not allowed, certificate URL not SNS's, signature wrong | `403` |
+| `SubscriptionConfirmation` | confirmed by fetching its `SubscribeURL`, which must be an SNS URL confirming the same topic (`400` otherwise); `200` `{"status":"confirmed"}`, or `502` when SNS refuses |
+| `UnsubscribeConfirmation` | `200` `{"status":"ok"}`; nothing is fetched and nothing resubscribes |
+| `Notification` | `200` `{"status":"ok","applied":n,"ignored":m}`, always |
+
+A verified notification always answers 200, because SNS retries anything else. Replays are
+harmless: a claim that does not outrank the stored one changes nothing.
+
+**Which id is matched.** SES assigns each message its own id (`mail.messageId`), while Laravel's
+`ses` and `ses-v2` mailers, and so this provider and the sign-in library, record the Message-ID
+header of the message they submitted. Each event is tried against SES's id first (for a transport
+that reports it, such as Symfony's SES API bridge), then against the original Message-ID in
+`mail.headers`, then `mail.commonHeaders.messageId`. Event publishing through a configuration set
+always includes `mail.headers` (its `commonHeaders.messageId` is SES's id). Identity feedback
+notifications include headers only with **Include original headers** turned on; without it only
+SES's id arrives, and mail from Laravel's SES mailers matches nothing. Matching is **by message id
+only**, never by address. An event for a message this provider has no row for, which is most of an
+account-level event destination shared with other applications (including the host's own mail
+when embedded), is acknowledged and ignored. Nothing about an ignored event is stored.
+
+Both shapes SES publishes to SNS are read: identity notifications (`notificationType`) and
+configuration-set event publishing (`eventType`).
+
+| SES event | State |
+|---|---|
+| `Delivery` | `delivered` |
+| `Bounce`, `bounceType` `Permanent` (including `Suppressed` and `OnAccountSuppressionList`) | `bounced`, hard. The reason is the first bounced recipient's `diagnosticCode`, or the bounce type and subtype. |
+| `Bounce`, `Transient` or `Undetermined` | `bounced`, soft |
+| `Complaint` | `complained` |
+| `Complaint` with `complaintSubType` `OnAccountSuppressionList` | `bounced`, hard: SES never sent it, because an earlier complaint suppressed the address |
+| `Complaint` with `complaintFeedbackType` `not-spam` | ignored |
+| `Send`, `DeliveryDelay` | ignored: still in flight, and the transport already recorded that SES took it |
+| `Reject`, `Rendering Failure`, `Subscription` | ignored |
+| `Open`, `Click` | ignored and not stored: this provider does not measure engagement |
+
+### Configuring SES
+
+1. Create an SNS topic for the feedback, in the region SES sends from, used for nothing else.
+2. Point SES at it, either:
+   - **a configuration set** (preferred): add an event destination of type SNS with that topic,
+     choosing the event types Deliveries, Hard bounces and Complaints, and send with that
+     configuration set (Laravel's SES mailer: the `ConfigurationSetName` option on the mailer, or
+     the `X-SES-CONFIGURATION-SET` header; or make it the sending identity's default configuration
+     set). Headers are always included; or
+   - **identity notifications**: on the verified domain or address, set the bounce, complaint and
+     delivery notification topics, and turn on **Include original headers** for each.
+
+   A configuration set limited to this provider's mail keeps unrelated events, and the throttle,
+   off the endpoint. A shared account-level destination works too: its other events are ignored.
+3. Set `SES_FEEDBACK_TOPIC_ARNS` to the topic's ARN on the instance (embedded: in the host's
+   environment) and rebuild the configuration cache.
+4. Subscribe the endpoint to the topic: protocol HTTPS, endpoint
+   `https://id.example.test/api/mail-feedback/ses` (embedded:
+   `https://app.example.test/auth/api/mail-feedback/ses`), **raw message delivery off**. SNS posts a
+   `SubscriptionConfirmation`, which the endpoint confirms itself; the subscription shows as
+   confirmed in SNS. If it stays pending (the variable was not set yet, say), request the
+   confirmation again from SNS.
+5. Send yourself a confirmation link from directory administration and check that the message moves
+   to `delivered`.
+
 ## What a bounce does
 
 - **Audit.** A move to `bounced` or `complained` writes one provider audit row,
@@ -209,3 +303,7 @@ those of the invitations purged with it, and any others sent to its address
    mailer using Brevo's API transport), configure Brevo as above. Embedded, set `BREVO_WEBHOOK_TOKEN`
    in the host's environment and rebuild its configuration cache. No schema change and no route
    cache step beyond the host's usual deploy: the route is part of the provider's routes.
+3. On an instance whose mail goes through Amazon SES (embedded: a host mailer using Laravel's `ses`
+   or `ses-v2` transport, or SES over SMTP), configure SES and SNS as above and set
+   `SES_FEEDBACK_TOPIC_ARNS`. Same deploy steps as Brevo's; the instance must be able to reach SNS
+   over HTTPS to fetch its signing certificate and confirm the subscription.
