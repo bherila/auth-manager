@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -43,6 +44,16 @@ return new class extends Migration
     public function down(): void
     {
         if (! config('bherila-auth.migrations.drop_tables_on_rollback', false)) {
+            // The log stays, but not its keys to users, which 0001_01_01_000000's down() drops.
+            $table = config('bherila-auth.audit.table', 'auth_audit_log');
+            if (Schema::hasTable($table)) {
+                $usersTable = $this->usersTable();
+                Schema::table($table, function (Blueprint $blueprint) use ($usersTable): void {
+                    ProviderSchema::dropForeignKeyTo($blueprint, 'user_id', $usersTable);
+                    ProviderSchema::dropForeignKeyTo($blueprint, 'acting_user_id', $usersTable);
+                });
+            }
+
             return;
         }
 
