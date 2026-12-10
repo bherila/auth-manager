@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Support;
 
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -86,6 +87,24 @@ final class ProviderSchema
     public static function existingForeignKey(string $table, string $name): string
     {
         return self::existing($name, array_column(Schema::getForeignKeys($table), 'name'));
+    }
+
+    /**
+     * Drops `$table`'s foreign key from `$column` to `$foreignTable`, whatever an install named it:
+     * by its name, or by its column where the engine names none (SQLite). Nothing if there is none,
+     * as on a table that predates the migration that would have added it.
+     *
+     * A down() that keeps its table drops the keys it added this way, so an earlier down() can drop
+     * the table they reference: MySQL and MariaDB refuse while a key still points at it.
+     */
+    public static function dropForeignKeyTo(Blueprint $table, string $column, string $foreignTable): void
+    {
+        $referenced = DB::connection()->getTablePrefix().$foreignTable;
+        foreach (Schema::getForeignKeys($table->getTable()) as $foreignKey) {
+            if ($foreignKey['columns'] === [$column] && strcasecmp((string) $foreignKey['foreign_table'], $referenced) === 0) {
+                $table->dropForeign($foreignKey['name'] ?? [$column]);
+            }
+        }
     }
 
     /**

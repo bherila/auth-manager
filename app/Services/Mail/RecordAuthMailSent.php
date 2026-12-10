@@ -11,7 +11,7 @@ use Throwable;
 
 /**
  * Records the mail the shared sign-in library sends itself (its emailed sign-in code above all)
- * as the provider's own outbound mail, so Brevo's feedback reaches it (docs/mail-delivery.md).
+ * as the provider's own outbound mail, so Brevo's or SES's feedback reaches it (docs/mail-delivery.md).
  *
  * The event carries the kind, the account's id and the transport's message id, and no address,
  * code, link or token. The row stores what every recorded message stores: the kind, the

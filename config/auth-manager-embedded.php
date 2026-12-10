@@ -47,6 +47,10 @@ return [
     // mail; the host's other mail is the host's.
     'brevo_webhook_token' => env('BREVO_WEBHOOK_TOKEN'),
 
+    // SNS topic ARNs (comma-separated) whose signed Amazon SES delivery events are accepted at
+    // POST /{prefix}/api/mail-feedback/ses (docs/mail-delivery.md). Unset: the endpoint answers 404.
+    'ses_feedback_topic_arns' => env('SES_FEEDBACK_TOPIC_ARNS'),
+
     // auth-manager:import-host-identities: moving the host's own local accounts into this
     // provider. Describes the host's tables; nothing here is read for any other purpose.
     // Defaults describe a host with a stock-shaped `users` table and auth-laravel passkeys.

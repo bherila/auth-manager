@@ -19,8 +19,9 @@ use Throwable;
  * Sending is unchanged: synchronous, on the default mailer, and a transport failure is thrown to
  * the caller exactly as before, with nothing recorded. Only a message a transport accepted gets a
  * row, keyed by the Message-ID the transport reports (for Brevo's API, the `messageId` Brevo
- * returned). A failure to write the row is logged and swallowed: the message has already gone, and
- * the caller must not treat it as unsent.
+ * returned; for Laravel's SES mailers, the submitted Message-ID header, which SES quotes back). A
+ * failure to write the row is logged and swallowed: the message has already gone, and the caller
+ * must not treat it as unsent.
  *
  * {@see self::record()} alone records a message the shared sign-in library sent itself
  * ({@see RecordAuthMailSent}).

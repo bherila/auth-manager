@@ -56,7 +56,8 @@ every new account joins it automatically, and taking someone out of it is rememb
 
 Every email the provider sends, the sign-in codes the shared sign-in library mails included, is
 recorded by its Message-ID. On an instance sending
-through Brevo's API (standalone, or an embedded host's mailer), Brevo's delivery webhook reports bounces back: a bounced invitation shows on its
+through Brevo's API or Amazon SES (standalone, or an embedded host's mailer), Brevo's delivery webhook
+or SES's SNS notifications report bounces back: a bounced invitation shows on its
 application's access page, an account whose address hard-bounced is flagged in the directory, and
 provider administrators see an in-app alert. See [mail delivery and bounces](docs/mail-delivery.md).
 

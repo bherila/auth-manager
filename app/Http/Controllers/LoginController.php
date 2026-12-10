@@ -11,10 +11,12 @@ use BWH\Auth\Services\TwoFactorService;
 use BWH\Auth\Support\PasswordCredentialStatus;
 use BWH\AuthManager\Http\Middleware\EnforceAuthenticationRequest;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
+use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\TrustedDevice;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\TrustedDevices;
+use BWH\AuthManager\Support\ApplicationRegistration;
 use BWH\AuthManager\Support\SignInApplicationContext;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
@@ -35,7 +37,7 @@ class LoginController extends Controller
 
     private const PASSWORD_CHALLENGE_MAIL_WINDOW_SECONDS = 300;
 
-    public function show(Request $request, SignInApplicationContext $application): View
+    public function show(Request $request, SignInApplicationContext $application, ApplicationRegistration $registration): View
     {
         $application->remember($request);
         $attempt = $this->livePasswordChallenge($request);
@@ -49,6 +51,10 @@ class LoginController extends Controller
 
         return view('login', [
             'reauthenticating' => is_array($reauthentication),
+            // Not while signing in again or finishing a password's emailed code: those are one person's sign-in.
+            'signUpApplications' => is_array($reauthentication) || $attempt !== null
+                ? []
+                : $this->signUpApplications($request, $application, $registration),
             'offeredMethods' => is_array($reauthentication) ? ($reauthentication['methods'] ?? null) : null,
             'relatedPasskeyRps' => $this->relatedPasskeyRps($request),
             'passwordChallenge' => $attempt === null ? null : [
@@ -57,6 +63,24 @@ class LoginController extends Controller
                 'trust_days' => TrustedDevices::enabled() ? (int) config('auth-manager.sign_in.trusted_device_days') : null,
             ],
         ]);
+    }
+
+    /**
+     * Sign-up links for the sign-in page: the application this sign-in was started for, or on a
+     * direct visit with nowhere to return to, every application that takes sign-ups. A sign-in for
+     * anything else (an unregistered client, an invitation, settings) offers none.
+     *
+     * @return list<RegisteredApplication>
+     */
+    private function signUpApplications(Request $request, SignInApplicationContext $context, ApplicationRegistration $registration): array
+    {
+        $signingInTo = $context->application($request);
+        if ($signingInTo !== null) {
+            return $registration->offeredOnSignIn($signingInTo);
+        }
+        $intended = $request->session()->get('url.intended');
+
+        return is_string($intended) && $intended !== '' ? [] : $registration->offeredOnSignIn(null);
     }
 
     /** @return list<string> */
