@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Support;
 
+use BWH\AuthManager\Models\RegisteredApplication;
 use Illuminate\Http\Request;
 
 /**
@@ -53,6 +54,14 @@ final readonly class SignInApplicationContext
         return $clientId === null
             ? route('auth-manager.home', absolute: false)
             : route('auth-manager.sign-in-return', ['client_id' => $clientId], absolute: false);
+    }
+
+    /** The registered application this sign-in was started for, while the context lasts. */
+    public function application(Request $request): ?RegisteredApplication
+    {
+        $clientId = $this->pending($request);
+
+        return $clientId === null ? null : $this->returns->application($clientId);
     }
 
     public function forget(Request $request): void

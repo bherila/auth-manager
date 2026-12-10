@@ -25,6 +25,19 @@ The page answers only for an enabled application the operator listed in
 `AUTH_MANAGER_APPLICATION_REGISTRATION` and, once its access list is active, whose list allows
 **Everyone**. Every other key gets the same 404.
 
+The provider's sign-in page links to this page, so someone who arrives there without an account can
+find it. It offers a link exactly when the sign-up page would answer:
+
+- **Signing in for an application** (its authorization request names one of its static clients):
+  that application's link ("New to …? Create an account"), if it takes sign-ups, and no other.
+- **A direct visit** with nowhere to return to: a link for every application that takes sign-ups,
+  by name.
+- **Anything else** (an unregistered or dynamic client, an invitation, the provider's settings), signing
+  in again for an application that asks for it, or a password's emailed-code step: no link.
+
+No setting adds or removes the link beyond `AUTH_MANAGER_APPLICATION_REGISTRATION` and the access
+list.
+
 - **Not signed in:** the person gives an address and the provider emails a sign-up link there
   (subject "Finish signing up for …"). The page answers the same whether or not the address has
   an account. The link is an invitation marked `registration`, with no inviter, no roles and no
