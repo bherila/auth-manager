@@ -16,6 +16,7 @@
        forgot-password      "Forgot password?" button, hidden until JS runs. Replaced by a plain
                             link to the reset page on an instance that allows self-service reset
        login-error          server-side error block referenced by aria-describedby
+       sign-up-links        links to the sign-up page of each application offered; server-only
        passkey-login-mount / email-code-login-mount   React roots
 
      After a password is accepted on an instance that requires a code, this page
@@ -220,6 +221,21 @@
                 </div>
             @endif
             @endisset
+
+            {{-- Only applications whose operator opened sign-up (docs/application-registration.md). --}}
+            @if (($signUpApplications ?? []) !== [])
+                <p id="sign-up-links" class="text-muted-foreground mt-6 text-center text-sm">
+                    @if (count($signUpApplications) === 1)
+                        New to {{ $signUpApplications[0]->name }}?
+                        <a href="{{ route('auth-manager.sign-up.show', ['application' => $signUpApplications[0]->key]) }}" class="text-foreground font-medium underline">Create an account</a>
+                    @else
+                        Don't have an account? Create one for
+                        @foreach ($signUpApplications as $signUpApplication)
+                            <a href="{{ route('auth-manager.sign-up.show', ['application' => $signUpApplication->key]) }}" class="text-foreground font-medium underline">{{ $signUpApplication->name }}</a>@if (! $loop->last),@endif
+                        @endforeach
+                    @endif
+                </p>
+            @endif
 
             @if (app()->environment('local'))
                 <section aria-labelledby="dev-login-heading" class="border-border mt-6 border-t pt-4">
