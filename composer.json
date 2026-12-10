@@ -13,7 +13,7 @@
     "require": {
         "php": "^8.5",
         "bherila/auth-laravel": "^0.32.10",
-        "laravel/framework": "^13.45.0",
+        "laravel/framework": "^13.46.0",
         "laravel/passport": "^13.12",
         "laravel/tinker": "^3.2",
         "league/flysystem-aws-s3-v3": "^3.35.3",
