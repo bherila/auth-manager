@@ -30,6 +30,8 @@ class AuthConfigCompletenessTest extends TestCase
             'A nested array here replaces the package default entirely, so those keys resolve to null.',
             implode(', ', $missing),
         ));
+        $this->assertFalse(config('bherila-auth.oauth_server.refresh_token_reuse.enabled'));
+        $this->assertFalse(config('bherila-auth.oauth_server.client_metadata_documents.enabled'));
     }
 
     /**
