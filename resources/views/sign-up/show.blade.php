@@ -25,7 +25,7 @@
     @else
         <form method="post" action="{{ route('auth-manager.sign-up.store', $application->key) }}" class="space-y-4">
             @csrf
-            <p>{{ $application->name }} uses {{ config('app.name') }} for sign-in. Enter your email address and we'll send you a link to finish signing up.</p>
+            <p>@if($showsServiceName){{ $application->name }} uses {{ config('app.name') }} for sign-in. @endif Enter your email address and we'll send you a link to finish signing up.</p>
             <label class="block">Email <input type="email" name="email" required maxlength="255" autocomplete="email" value="{{ old('email') }}" class="rounded border bg-background p-2"></label>
             <button class="rounded border px-4 py-2">Email me a link</button>
             <p class="text-sm">Already have an account? <a class="underline" href="{{ route('auth-manager.sign-up.sign-in', $application->key) }}">Sign in</a> to sign up with it.</p>

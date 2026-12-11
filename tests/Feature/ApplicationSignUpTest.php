@@ -45,6 +45,27 @@ class ApplicationSignUpTest extends TestCase
         $this->application = $this->application->fresh();
     }
 
+    public function test_the_page_and_emails_say_which_service_signs_you_in_when_it_is_not_the_application_itself(): void
+    {
+        config(['app.name' => 'Synthetic Provider']);
+
+        $this->get(self::PAGE)->assertSee('Synthetic Application uses Synthetic Provider for sign-in.');
+        $this->assertStringContainsString('Synthetic Application uses Synthetic Provider for sign-in.', (new AccessInvitationMail('Synthetic Application', 'https://example.test/l', 3, true))->render());
+        $this->assertStringContainsString('Synthetic Application uses Synthetic Provider for sign-in.', (new AccessInvitationMail('Synthetic Application', 'https://example.test/l', 3))->render());
+    }
+
+    public function test_the_sign_in_sentence_is_dropped_when_the_application_is_the_provider_itself(): void
+    {
+        config(['app.name' => '  synthetic APPLICATION ']);
+
+        $this->get(self::PAGE)->assertOk()
+            ->assertSee("Enter your email address and we'll send you a link to finish signing up.", false)
+            ->assertDontSee('for sign-in.');
+        foreach ([true, false] as $registration) {
+            $this->assertStringNotContainsString('for sign-in.', (new AccessInvitationMail('Synthetic Application', 'https://example.test/l', 3, $registration))->render());
+        }
+    }
+
     public function test_someone_without_an_account_signs_up_through_an_emailed_link_and_is_admitted_as_a_registration(): void
     {
         $this->get(self::PAGE)->assertOk()->assertSee('Sign up for Synthetic Application')->assertSee('Email me a link');
