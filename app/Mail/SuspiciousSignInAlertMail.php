@@ -21,11 +21,14 @@ class SuspiciousSignInAlertMail extends Mailable
         public readonly string $attemptedAt,
         public readonly ?string $ipAddress,
         public readonly ?string $userAgent,
+        public readonly bool $lockedDown = true,
     ) {}
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Security alert: a sign-in code was reported on '.config('app.name'));
+        return new Envelope(subject: $this->lockedDown
+            ? 'Security alert: a sign-in code was reported on '.config('app.name')
+            : 'Action needed: a reported account on '.config('app.name').' could not be signed out');
     }
 
     public function content(): Content

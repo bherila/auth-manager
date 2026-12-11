@@ -12,10 +12,12 @@ use BWH\AuthManager\Mail\SuspiciousSignInNoticeMail;
 use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\TrustedDevice;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\OAuthTokenRevocationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use RuntimeException;
 use Tests\TestCase;
 
 /** "This wasn't me" on an emailed sign-in code signs the account out everywhere (docs/account-security.md). */
@@ -112,6 +114,20 @@ final class SuspiciousSignInLockdownTest extends TestCase
 
         Mail::assertSent(SuspiciousSignInNoticeMail::class, 1);
         Mail::assertNotSent(SuspiciousSignInAlertMail::class);
+    }
+
+    public function test_a_failed_sign_out_still_alerts_the_operators_and_does_not_break_the_report(): void
+    {
+        $user = $this->person('owner@example.test');
+        $attempt = TwoFactorAttempt::createForUser($user, '203.0.113.7', 'Synthetic browser');
+        $this->mock(OAuthTokenRevocationService::class)->shouldReceive('forSubject')->andThrow(new RuntimeException('Synthetic revocation failure'));
+
+        app(LockDownReportedAccount::class)->handle((object) ['user' => $user, 'attempt' => $attempt]);
+
+        Mail::assertNotSent(SuspiciousSignInNoticeMail::class);
+        Mail::assertSent(SuspiciousSignInAlertMail::class, fn (SuspiciousSignInAlertMail $mail): bool => ! $mail->lockedDown);
+        Mail::assertSent(SuspiciousSignInAlertMail::class, 2);
+        (new SuspiciousSignInAlertMail('owner@example.test', 'now', null, null, false))->assertSeeInText('it is still open');
     }
 
     public function test_an_event_without_an_account_and_attempt_is_ignored(): void

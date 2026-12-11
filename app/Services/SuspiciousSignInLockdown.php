@@ -38,7 +38,35 @@ final class SuspiciousSignInLockdown
 
     public function lockDown(Request $request, User $user, TwoFactorAttempt $attempt): void
     {
-        $locked = DB::transaction(function () use ($request, $user, $attempt): User {
+        $attemptedAt = $attempt->created_at?->toDayDateTimeString().' UTC';
+
+        // The attempt is already spent, so the report cannot be repeated: a failure here must
+        // not end the request, and the operators must hear that the account is still open.
+        try {
+            $locked = $this->signOutEverywhere($request, $user, $attempt);
+        } catch (Throwable $exception) {
+            report($exception);
+            Log::critical('A sign-in code was reported as not requested by the account owner, but signing the account out failed.', [
+                'user_id' => $user->getKey(),
+            ]);
+            $this->alertOperators($user, $attempt, $attemptedAt, lockedDown: false);
+
+            return;
+        }
+
+        try {
+            $this->rememberedLogins->forgetUser((string) $locked->getAuthIdentifier());
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+
+        $this->notifyOwner($locked, $attempt, $attemptedAt);
+        $this->alertOperators($locked, $attempt, $attemptedAt, lockedDown: true);
+    }
+
+    private function signOutEverywhere(Request $request, User $user, TwoFactorAttempt $attempt): User
+    {
+        return DB::transaction(function () use ($request, $user, $attempt): User {
             $locked = User::query()->lockForUpdate()->findOrFail($user->getKey());
             $locked->forceFill([
                 'credential_version' => (int) $locked->credential_version + 1,
@@ -64,17 +92,7 @@ final class SuspiciousSignInLockdown
             ]);
 
             return $locked;
-        });
-
-        try {
-            $this->rememberedLogins->forgetUser((string) $locked->getAuthIdentifier());
-        } catch (Throwable $exception) {
-            report($exception);
-        }
-
-        $attemptedAt = $attempt->created_at?->toDayDateTimeString().' UTC';
-        $this->notifyOwner($locked, $attempt, $attemptedAt);
-        $this->alertOperators($locked, $attempt, $attemptedAt);
+        }, attempts: 3);
     }
 
     private function notifyOwner(User $user, TwoFactorAttempt $attempt, string $attemptedAt): void
@@ -91,12 +109,14 @@ final class SuspiciousSignInLockdown
         }
     }
 
-    private function alertOperators(User $user, TwoFactorAttempt $attempt, string $attemptedAt): void
+    private function alertOperators(User $user, TwoFactorAttempt $attempt, string $attemptedAt, bool $lockedDown): void
     {
-        Log::warning('A sign-in code was reported as not requested by the account owner; the account was signed out everywhere.', [
-            'user_id' => $user->getKey(),
-            'attempt_ip_address' => $attempt->ip_address,
-        ]);
+        if ($lockedDown) {
+            Log::warning('A sign-in code was reported as not requested by the account owner; the account was signed out everywhere.', [
+                'user_id' => $user->getKey(),
+                'attempt_ip_address' => $attempt->ip_address,
+            ]);
+        }
 
         /** @var list<string> $recipients */
         $recipients = config('auth-manager.security_alerts.recipients', []);
@@ -107,6 +127,7 @@ final class SuspiciousSignInLockdown
                     $attemptedAt,
                     $attempt->ip_address,
                     $attempt->user_agent,
+                    $lockedDown,
                 ));
             } catch (Throwable $exception) {
                 report($exception);
