@@ -12,7 +12,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.5",
-        "bherila/auth-laravel": "^0.32.10",
+        "bherila/auth-laravel": "^0.33.2",
         "laravel/framework": "^13.46.0",
         "laravel/passport": "^13.12",
         "laravel/tinker": "^3.2",

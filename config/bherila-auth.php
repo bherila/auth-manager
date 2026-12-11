@@ -110,6 +110,8 @@ return [
         ],
         // Opt in after migrating Passport's connection (auth-laravel docs/oauth-credential-revocation.md).
         'revocation' => ['enabled' => false],
+        // These require separate schema/adoption work; a package bump enables neither.
+        'refresh_token_reuse' => ['enabled' => false],
         'enabled' => $oauthServerEnabled,
         'issuer' => $issuer,
         'resource' => $resource,
@@ -140,6 +142,29 @@ return [
             'scopes_column' => 'scopes',
             'enforce_registered_scopes' => true,
             'retention_days' => (int) env('OAUTH_DYNAMIC_CLIENT_RETENTION_DAYS', 30),
+        ],
+        'client_metadata_documents' => [
+            'enabled' => false,
+            'allowed' => [],
+            'trusted' => [],
+            'allowed_ports' => [],
+            'max_bytes' => 5120,
+            'connect_timeout_ms' => 2000,
+            'timeout_ms' => 5000,
+            'cache' => [
+                'store' => null,
+                'prefix' => 'oauth-client-metadata:',
+                'min_ttl_seconds' => 300,
+                'max_ttl_seconds' => 86400,
+                'default_ttl_seconds' => 3600,
+                'negative_ttl_seconds' => 60,
+            ],
+            'rate_limit' => [
+                'per_host_per_minute' => 10,
+                'global_per_minute' => 60,
+            ],
+            'user_agent' => 'bherila-auth-client-metadata/1',
+            'show_logos' => true,
         ],
         // A person's own API tokens and OAuth apps (OAuth\Credentials). Opt-in;
         // routes are session routes under `prefix` with `middleware`.
@@ -176,6 +201,10 @@ return [
             'identity' => true,
             'trust_warning' => 'Only continue if you recognize and trust this application. You can disconnect it later.',
             'dynamic_client_warning' => 'This application registered automatically. After approval, your browser returns to:',
+            'client_metadata_unverified_label' => 'Unverified application',
+            'client_metadata_trusted_label' => 'Recognized application',
+            'client_metadata_warning' => 'This application describes itself in a document published by :host. :app has not verified who runs it. After approval, your browser returns to:',
+            'client_metadata_trusted_notice' => 'This application describes itself in a document published by :host. After approval, your browser returns to:',
             'policy_notice' => 'Your current permissions still apply to every request.',
             'approve_label' => 'Authorize',
             'deny_label' => 'Cancel',
