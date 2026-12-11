@@ -158,6 +158,14 @@ return [
     ],
     // Entering invite codes at /codes (docs/application-access-lists.md): attempts per client IP
     // per hour, on top of five a minute.
+    // Who is mailed when an account owner reports an emailed sign-in code as not theirs
+    // (docs/account-security.md). Comma-separated addresses; empty mails nobody.
+    'security_alerts' => [
+        'recipients' => array_values(array_filter(
+            array_map('trim', explode(',', (string) env('AUTH_MANAGER_SECURITY_ALERT_EMAILS', ''))),
+            static fn (string $address): bool => filter_var($address, FILTER_VALIDATE_EMAIL) !== false,
+        )),
+    ],
     'invite_codes' => [
         'per_ip_per_hour' => max(1, (int) env('AUTH_MANAGER_INVITE_CODES_PER_IP_PER_HOUR', 20)),
     ],

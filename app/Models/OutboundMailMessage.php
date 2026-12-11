@@ -41,6 +41,9 @@ class OutboundMailMessage extends Model
     /** Telling a person an administrator viewed an application as them (docs/impersonation.md). */
     public const KIND_IMPERSONATION_NOTICE = 'impersonation_notice';
 
+    /** Telling a person a sign-in code they reported was ended and their account signed out (docs/account-security.md). */
+    public const KIND_SUSPICIOUS_SIGN_IN_NOTICE = 'suspicious_sign_in_notice';
+
     /*
      * Mail the shared sign-in library sends itself and reports with `AuthMailSent`, recorded under
      * the library's own kind names (app/Services/Mail/RecordAuthMailSent.php). Spelled out rather than read from
@@ -63,7 +66,7 @@ class OutboundMailMessage extends Model
     public const LIBRARY_KINDS = [self::KIND_SIGN_IN_CODE, self::KIND_PASSWORD_RESET_LINK, self::KIND_PASSWORD_RESET_NOTICE, self::KIND_PASSWORD_CHANGED_NOTICE];
 
     /** Mail about the account's own address: a hard bounce of one flags the account. */
-    public const ACCOUNT_KINDS = [self::KIND_EMAIL_PROOF, self::KIND_PASSWORD_RESET_CONFIRMATION, self::KIND_IMPERSONATION_NOTICE, ...self::LIBRARY_KINDS];
+    public const ACCOUNT_KINDS = [self::KIND_EMAIL_PROOF, self::KIND_PASSWORD_RESET_CONFIRMATION, self::KIND_IMPERSONATION_NOTICE, self::KIND_SUSPICIOUS_SIGN_IN_NOTICE, ...self::LIBRARY_KINDS];
 
     public const STATE_SENT_TO_PROVIDER = 'sent_to_provider';
 
