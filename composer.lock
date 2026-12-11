@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "c95c5dc999e77a024a4f26c51afd03b5",
+    "content-hash": "65616e9af0e6549f1afcfbef6c9fe20c",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -159,16 +159,16 @@
         },
         {
             "name": "bherila/auth-laravel",
-            "version": "v0.33.1",
+            "version": "v0.33.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/auth-laravel.git",
-                "reference": "9d7f67f199c682278a811ffa3a3909b04d8364f1"
+                "reference": "2a24f122dfef4c8bc1c321d4c1715e68422dda84"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/9d7f67f199c682278a811ffa3a3909b04d8364f1",
-                "reference": "9d7f67f199c682278a811ffa3a3909b04d8364f1",
+                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/2a24f122dfef4c8bc1c321d4c1715e68422dda84",
+                "reference": "2a24f122dfef4c8bc1c321d4c1715e68422dda84",
                 "shasum": ""
             },
             "require": {
@@ -193,6 +193,7 @@
                 "orchestra/testbench": "^11.0"
             },
             "suggest": {
+                "ext-curl": "Required only for OAuth Client ID Metadata Documents (libcurl 7.85 or later).",
                 "laravel/passport": "Required only when using the optional OAuth authorization-server helpers."
             },
             "type": "library",
@@ -218,7 +219,7 @@
                 "issues": "https://github.com/bherila/auth-laravel/issues",
                 "source": "https://github.com/bherila/auth-laravel"
             },
-            "time": "2026-12-09T18:03:04+00:00"
+            "time": "2026-12-11T07:49:29+00:00"
         },
         {
             "name": "brick/math",
