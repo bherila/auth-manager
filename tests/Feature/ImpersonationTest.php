@@ -240,7 +240,7 @@ final class ImpersonationTest extends TestCase
 
     public function test_an_ordinary_sign_in_carries_no_act(): void
     {
-        $query = $this->callbackQuery($this->actingAs($this->target)->withSession([EnsureCredentialVersion::SESSION_KEY => 0])->get($this->authorizeUrl([])));
+        $query = $this->callbackQuery($this->actingAs($this->target)->withSession([EnsureCredentialVersion::SESSION_KEY => 0])->get($this->authorizeUrl(['scope' => 'identity:read'])));
         $tokens = $this->exchange($query['code'])->assertOk();
 
         $this->assertArrayHasKey('refresh_token', $tokens->json());

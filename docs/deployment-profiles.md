@@ -96,3 +96,7 @@ AUTH_MANAGER_THEME_ALLOWED_HOSTS=example.test,admin.example.test
 deployment settings. In particular, leaving `SESSION_DOMAIN` unset keeps a
 session cookie host-only; do not use the theme-cookie configuration to widen
 session scope.
+
+### Identity endpoint permission
+
+Clients reading `GET /api/oauth/user` must request `identity:read` at authorization. Update clients before rolling out this change. Existing tokens without this scope receive HTTP 403 and require a new authorization. An API-only token does not grant profile access.

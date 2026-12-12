@@ -211,14 +211,30 @@ class IdentityStatusTest extends TestCase
         }
     }
 
-    private function attachToken(User $user, int $generation): void
+    public function test_identity_requires_the_read_scope_before_returning_claims(): void
+    {
+        $user = User::factory()->create(['user_role' => 'user', 'credential_version' => 3]);
+        $this->attachToken($user, 3, []);
+        $request = Request::create('/api/oauth/user');
+        $request->setUserResolver(fn (): User => $user);
+
+        try {
+            app(OAuthUserController::class)($request);
+            $this->fail('Expected identity access to be denied.');
+        } catch (HttpException $exception) {
+            $this->assertSame(403, $exception->getStatusCode());
+        }
+    }
+
+    /** @param list<string> $scopes */
+    private function attachToken(User $user, int $generation, array $scopes = ['identity:read']): void
     {
         [$client] = $this->client();
         DB::table('oauth_access_tokens')->insert([
             'id' => 'synthetic-access-token', 'user_id' => $user->id, 'client_id' => $client->id,
-            'scopes' => '[]', 'revoked' => false, 'credential_version' => $generation,
+            'scopes' => json_encode($scopes, JSON_THROW_ON_ERROR), 'revoked' => false, 'credential_version' => $generation,
         ]);
-        $user->withAccessToken(new AccessToken(['oauth_access_token_id' => 'synthetic-access-token', 'oauth_client_id' => (string) $client->id, 'oauth_user_id' => (string) $user->id]));
+        $user->withAccessToken(new AccessToken(['oauth_scopes' => $scopes, 'oauth_access_token_id' => 'synthetic-access-token', 'oauth_client_id' => (string) $client->id, 'oauth_user_id' => (string) $user->id]));
     }
 
     public function test_identity_never_adopts_a_generation_newer_than_the_authenticated_token(): void

@@ -28,6 +28,7 @@ class OAuthUserController extends Controller
         $accessToken = $authenticated instanceof User ? $authenticated->token() : null;
         // A cookie/transient session has no immutable OAuth credential generation.
         abort_unless($accessToken instanceof AccessToken, 401);
+        abort_unless($accessToken->can('identity:read'), 403);
         $token = Passport::token()->newQuery()->whereKey($accessToken->oauth_access_token_id)
             ->where('user_id', $authenticated->getAuthIdentifier())
             ->where('client_id', $accessToken->oauth_client_id)

@@ -208,7 +208,7 @@ class DirectoryAdminTest extends TestCase
             'id' => $tokenId, 'user_id' => $target->id, 'client_id' => $client->id,
             'scopes' => '[]', 'revoked' => false, 'credential_version' => (int) $target->credential_version,
         ]);
-        $target->withAccessToken(new AccessToken(['oauth_access_token_id' => $tokenId,
+        $target->withAccessToken(new AccessToken(['oauth_scopes' => ['identity:read'], 'oauth_access_token_id' => $tokenId,
             'oauth_client_id' => $client->id, 'oauth_user_id' => (string) $target->id]));
         $request = Request::create('/api/oauth/user');
         $request->setUserResolver(fn (): User => $target);
