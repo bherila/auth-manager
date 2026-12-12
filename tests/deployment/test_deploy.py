@@ -511,6 +511,23 @@ class IdentityDeployTest(unittest.TestCase):
                 self.deploy()
         run.assert_not_called()
 
+    def test_release_limits_leave_no_partial_candidate(self):
+        for limit, value in (
+            ('MAX_ARCHIVE_BYTES', self.archive.stat().st_size - 1),
+            ('MAX_RELEASE_BYTES', 41),
+            ('MAX_FILE_BYTES', 40),
+            ('MAX_ENTRIES', 3),
+            ('MAX_PATH_BYTES', 12),
+            ('MAX_EXPANSION', 0),
+            ('RESERVE_BYTES', 1 << 60),
+        ):
+            with self.subTest(limit=limit), patch.object(MODULE, limit, value), patch.object(MODULE, 'run') as run:
+                with self.assertRaisesRegex(RuntimeError, 'archive|Insufficient space'):
+                    self.deploy()
+                run.assert_not_called()
+                self.assertFalse((self.root / 'releases' / self.release_id).exists())
+                self.assertEqual((self.root / 'current').resolve(), self.previous)
+
     def test_rejects_archive_traversal_before_running_code(self):
         with tarfile.open(self.archive, 'w:gz') as bundle:
             entry = tarfile.TarInfo('../escaped')
