@@ -326,6 +326,7 @@ final class EmailProofTest extends TestCase
             'client_id' => (string) $client->getKey(),
             'redirect_uri' => self::CALLBACK,
             'response_type' => 'code',
+            'scope' => 'identity:read',
             'state' => 'state-value',
             'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', $this->verifier(), true)), '+/', '-_'), '='),
             'code_challenge_method' => 'S256',
