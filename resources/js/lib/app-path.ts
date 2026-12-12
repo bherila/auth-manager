@@ -27,7 +27,6 @@ export function authEndpoints(csrfToken: string, relatedRp?: string): AuthEndpoi
     passkeyConfirmOptions: appPath('/api/passkeys/confirm/options'),
     passkeyConfirm: appPath('/api/passkeys/confirm'),
     twoFactorVerify: appPath('/api/auth/two-factor/verify'),
-    twoFactorResend: appPath('/api/auth/two-factor/resend'),
     passkeyList: appPath('/api/passkeys'),
     passkeyRegisterOptions: appPath('/api/passkeys/register/options'),
     passkeyRegister: appPath('/api/passkeys/register'),
