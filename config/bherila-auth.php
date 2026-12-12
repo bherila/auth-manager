@@ -1,6 +1,7 @@
 <?php
 
 use BWH\AuthManager\Http\Middleware\EnforceAuthenticationRequest;
+use BWH\AuthManager\Http\Middleware\ProviderChallengePolicy;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Support\Mount;
@@ -27,7 +28,7 @@ return [
         // independently below.
         'enabled' => true,
         'prefix' => 'api',
-        'middleware' => [Mount::webMiddleware(), RequireRecentPasskeyAuthentication::class],
+        'middleware' => [Mount::webMiddleware(), ProviderChallengePolicy::class, RequireRecentPasskeyAuthentication::class],
         'passkeys' => true,
         'password_resets' => false,
         'change_password' => false,
