@@ -9,6 +9,7 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\DirectoryAdminService;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use BWH\AuthManager\Support\ProviderSubjects;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -77,12 +78,23 @@ class DirectoryAdminController extends Controller
         return response()->json(['user' => $this->userPayload($user)]);
     }
 
+    /** @return list<string|Password|Closure> */
+    private static function passwordRules(): array
+    {
+        return ['required', 'string', 'confirmed', 'max:72', Password::min((int) config('auth-manager.password_min_length')), static function (string $attribute, mixed $value, Closure $fail): void {
+            // The bcrypt input limit counts bytes even for multibyte passwords.
+            if (is_string($value) && strlen($value) > 72) {
+                $fail('The password must use at most 72 UTF-8 bytes.');
+            }
+        }];
+    }
+
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'confirmed', 'max:255', Password::min(config('auth-manager.password_min_length'))],
+            'password' => self::passwordRules(),
             'enabled' => ['required', 'boolean'],
             'client_ids' => ['present', 'array', 'max:100'],
             'client_ids.*' => ['string', 'uuid', 'distinct'],
@@ -185,7 +197,7 @@ class DirectoryAdminController extends Controller
     public function resetPassword(Request $request, User $user): JsonResponse
     {
         $validated = $request->validate([
-            'password' => ['required', 'confirmed', 'max:255', Password::min(config('auth-manager.password_min_length'))],
+            'password' => self::passwordRules(),
         ]);
 
         $updated = $this->directory->resetPassword(
