@@ -62,7 +62,7 @@ class RecoveryEpochTest extends TestCase
             'id' => 'synthetic-access-token', 'user_id' => $this->user->id, 'client_id' => $this->client->id,
             'scopes' => '[]', 'revoked' => false, 'credential_version' => 2,
         ]);
-        $this->user->withAccessToken(new AccessToken(['oauth_access_token_id' => 'synthetic-access-token', 'oauth_client_id' => (string) $this->client->id, 'oauth_user_id' => (string) $this->user->id]));
+        $this->user->withAccessToken(new AccessToken(['oauth_scopes' => ['identity:read'], 'oauth_access_token_id' => 'synthetic-access-token', 'oauth_client_id' => (string) $this->client->id, 'oauth_user_id' => (string) $this->user->id]));
         $request = Request::create('/api/oauth/user');
         $request->setUserResolver(fn (): User => $this->user);
         $identity = app(OAuthUserController::class)($request)->getData(true);

@@ -173,7 +173,7 @@ class RelyingApplicationsTest extends TestCase
             'id' => 'synthetic-identity-token', 'user_id' => $user->id, 'client_id' => $clientId,
             'scopes' => '[]', 'revoked' => false, 'credential_version' => 0,
         ]);
-        $user->withAccessToken(new AccessToken(['oauth_access_token_id' => 'synthetic-identity-token', 'oauth_client_id' => $clientId, 'oauth_user_id' => (string) $user->id]));
+        $user->withAccessToken(new AccessToken(['oauth_scopes' => ['identity:read'], 'oauth_access_token_id' => 'synthetic-identity-token', 'oauth_client_id' => $clientId, 'oauth_user_id' => (string) $user->id]));
         $request = Request::create('/api/oauth/user');
         $request->setUserResolver(fn (): User => $user);
 
