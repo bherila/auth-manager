@@ -471,18 +471,19 @@ def write_status(root, release_id, sha, state, engine_sha):
 def reserve_status(root, release_id, sha, engine_sha):
     path = status_path(root, release_id)
     descriptor, temporary = tempfile.mkstemp(prefix='.' + release_id + '.', suffix='.tmp', dir=path.parent)
+    linked = False
     try:
         with os.fdopen(descriptor, 'w') as handle:
             json.dump(status_record(release_id, sha, 'queued', engine_sha), handle)
             handle.flush()
             os.fsync(handle.fileno())
         os.link(temporary, path)
+        linked = True
         fsync_directory(path.parent)
     except BaseException:
-        try:
-            os.unlink(path)
-        except FileNotFoundError:
-            pass
+        # Only roll back a reservation made by this invocation.
+        if linked and path.exists() and path.samefile(temporary):
+            path.unlink()
         raise
     finally:
         try:

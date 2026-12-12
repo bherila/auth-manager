@@ -94,9 +94,8 @@ const stagedOnly = process.argv.includes('--staged')
 const gitArguments = stagedOnly
   ? ['diff', '--cached', '--name-only', '--diff-filter=ACMR']
   : ['ls-files', '--cached', '--others', '--exclude-standard']
-const files = execFileSync('git', gitArguments, { encoding: 'utf8' })
-  .split('\n')
-  .map((file) => file.trim())
+const files = execFileSync('git', [...gitArguments, '-z'], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+  .split('\0')
   .filter(Boolean)
 const findings = []
 
@@ -119,19 +118,28 @@ for (const file of files) {
     continue
   }
 
-  try {
-    if (statSync(file).size > 2 * 1024 * 1024) {
-continue
-}
-  } catch {
-    continue
-  }
-
   let contents
-
   try {
-    contents = readFileSync(file, 'utf8')
+    const limit = 2 * 1024 * 1024
+    if (stagedOnly) {
+      // Read the index even for a partial commit or a missing worktree file.
+      const object = ':' + file
+      const size = Number(execFileSync('git', ['cat-file', '-s', object], { encoding: 'utf8' }))
+      if (size > limit) {
+        findings.push({ file, line: 0, rule: 'staged-file-too-large' })
+        continue
+      }
+      contents = execFileSync('git', ['cat-file', 'blob', object], { encoding: 'utf8', maxBuffer: limit })
+    } else {
+      if (statSync(file).size > limit) {
+        continue
+      }
+      contents = readFileSync(file, 'utf8')
+    }
   } catch {
+    if (stagedOnly) {
+      findings.push({ file, line: 0, rule: 'unreadable-staged-file' })
+    }
     continue
   }
 

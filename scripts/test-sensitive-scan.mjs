@@ -1,9 +1,14 @@
 #!/usr/bin/env node
 
-/* global process */
+/* global process, URL */
 
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import assert from 'node:assert/strict'
 
 const probeDirectory = 'client-data'
 const probeFile = `${probeDirectory}/privacy-probe.json`
@@ -56,4 +61,31 @@ try {
   rmSync(probeDirectory, { recursive: true, force: true })
   rmSync(contentProbeFile, { force: true })
   rmSync(provenanceProbeFile, { force: true })
+}
+
+// Use a disposable index. Neither half of a partially staged edit should
+// change what the scanner reports about the other half.
+const cwd = mkdtempSync(path.join(tmpdir(), 'scan-index-'))
+try {
+  const scanner = fileURLToPath(new URL('./scan-sensitive.mjs', import.meta.url))
+  const file = ' partially staged.txt'
+  const target = path.join(cwd, file)
+  const env = { ...process.env }
+  delete env.GIT_INDEX_FILE
+  delete env.GIT_DIR
+  delete env.GIT_WORK_TREE
+  const options = { cwd, env, encoding: 'utf8' }
+  execFileSync('git', ['init', '-q'], options)
+  writeFileSync(target, syntheticContents)
+  execFileSync('git', ['add', '--', file], options)
+  writeFileSync(target, 'clean')
+  const rejected = spawnSync(process.execPath, [scanner, '--staged'], options)
+  assert.equal(rejected.status, 1)
+  assert.ok(rejected.stderr.includes('[non-test-email]'))
+  assert.ok(!rejected.stderr.includes(syntheticEmail))
+  execFileSync('git', ['add', '--', file], options)
+  writeFileSync(target, syntheticContents)
+  execFileSync(process.execPath, [scanner, '--staged'], options)
+} finally {
+  rmSync(cwd, { recursive: true, force: true })
 }
