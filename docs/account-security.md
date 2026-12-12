@@ -27,6 +27,17 @@ The audit events are `trusted_device_added`, `trusted_device_revoked` and `trust
 
 The cookie and password together can still change the account's password, as a full sign-in can. Treat a trusted browser as holding the second factor.
 
+## "This wasn't me" on an emailed code
+
+Every emailed sign-in code carries a link to report it. Reported with the link from the email, which only the mailbox owner holds, the code is cancelled and the account is treated as exposed, since whoever asked for the code knew the password:
+
+- the credential version moves and the remember-me token is replaced, so every provider session ends and every relying application ends its own at its next identity-status check;
+- the account's OAuth tokens are revoked and its stored sessions, remembered application logins, other pending codes and trusted browsers are deleted, so the next sign-in on any device asks for a fresh code;
+- the owner is emailed that someone tried to sign in and that they were signed out everywhere, with a link to change their password where self-service reset is on;
+- every address in `AUTH_MANAGER_SECURITY_ALERT_EMAILS` (comma-separated, empty by default) gets a security alert naming the account, the time, and the address and browser the code was requested from, and a warning is logged.
+
+The password itself is not changed: that stays the owner's step. The audit events are `two_factor_reported_suspicious` (from the library) and `suspicious_sign_in_lockdown`. A withdrawal from the browser that asked for the code, which holds only the code's token, cancels that code and nothing else.
+
 ## Passkeys and return destinations
 
 The hub reuses the existing passkey page, routes, and recent-authentication protections. When enrollment needs fresh proof (HTTP 423), the shared form offers a current password or a user-verified existing passkey and retries the ceremony. The provider retains its ten-minute window and stronger removal/sign-in policy: password confirmation never replaces a skipped second factor or refreshes provider-administrator authority. Passkeys stay bound to the relying-party domain where they were registered; no credentials are copied or rebound. The UI reminds people to keep email or password access before removing a passkey. Persistent passkey-login behavior remains the separate upstream work tracked in #21.

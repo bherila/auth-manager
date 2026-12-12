@@ -11,6 +11,7 @@ use BWH\AuthManager\Http\Controllers\LoginController;
 use BWH\AuthManager\Http\Controllers\OAuthAuthorizationController;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
+use BWH\AuthManager\Listeners\LockDownReportedAccount;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\OAuth\ApplicationInvitationScopeRepository;
@@ -164,6 +165,10 @@ class AppServiceProvider extends ServiceProvider
 
         // The shared sign-in library's own mail (sign-in codes), recorded for delivery feedback.
         Event::listen(AuthMailSent::class, RecordAuthMailSent::class);
+
+        // "This wasn't me" on an emailed code signs the account out everywhere
+        // (docs/account-security.md). Named as a string: older library versions never dispatch it.
+        Event::listen('BWH\\Auth\\Events\\TwoFactorReportedSuspicious', LockDownReportedAccount::class);
 
         // Only presenting a credential records how the person authenticated. Login events
         // don't, because restoring a remember-me cookie fires them too.
