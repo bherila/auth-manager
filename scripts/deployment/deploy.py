@@ -3,6 +3,7 @@
 import argparse
 import fcntl
 import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import signal
+import stat
 import tarfile
 import tempfile
 from urllib.parse import urlsplit
@@ -57,11 +59,35 @@ class ReleaseMember(tarfile.TarInfo):
         return member
 
 
-def extract_release(archive, candidate):
-    with archive.open('rb') as source, gzip.GzipFile(fileobj=source, mode='rb') as decoded:
-        size = os.fstat(source.fileno()).st_size
-        if not 0 < size <= MAX_ARCHIVE_BYTES:
-            raise RuntimeError('Release archive size limit exceeded')
+def validate_digest(digest):
+    if not isinstance(digest, str) or not re.fullmatch(r'[a-f0-9]{64}', digest):
+        raise RuntimeError('Invalid archive digest')
+
+
+def extract_release(archive, candidate, archive_sha256):
+    validate_digest(archive_sha256)
+    # Only unpack the private copy we hashed, even if the upload changes in place.
+    with tempfile.TemporaryFile(dir=candidate) as source:
+        digest = hashlib.sha256()
+        with os.fdopen(os.open(archive, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as incoming:
+            info = os.fstat(incoming.fileno())
+            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_ARCHIVE_BYTES:
+                raise RuntimeError('Release archive size limit exceeded')
+            if shutil.disk_usage(candidate).free < RESERVE_BYTES + info.st_size:
+                raise RuntimeError('Insufficient space for release')
+            while chunk := incoming.read(1 << 20):
+                if source.tell() + len(chunk) > info.st_size:
+                    raise RuntimeError('Release archive size changed')
+                digest.update(chunk)
+                source.write(chunk)
+        if source.tell() != info.st_size or digest.hexdigest() != archive_sha256:
+            raise RuntimeError('Release archive digest mismatch')
+        source.seek(0)
+        unpack_release(source, candidate, info.st_size)
+
+
+def unpack_release(source, candidate, size):
+    with gzip.GzipFile(fileobj=source, mode='rb') as decoded:
         budget = min(MAX_RELEASE_BYTES, size * MAX_EXPANSION)
         paths = set()
         # Allow room for tar headers and block padding even on small bundles.
@@ -272,18 +298,18 @@ def hold_in_maintenance(root, candidate):
         run('sudo', '-n', '/usr/bin/systemctl', 'stop', 'auth-manager-queue.service')
 
 
-def deploy(root, environment, release_id, sha, url, database, engine_sha, on_success=None,
+def deploy(root, environment, release_id, sha, url, database, engine_sha, archive_sha256, on_success=None,
            require_safe_rollback=False, safe_rollback_revisions=()):
     safe_rollback_revisions = validate_rollback_guard(require_safe_rollback, safe_rollback_revisions)
     root = validate_location(root, release_id, sha, engine_sha)
     with (root / '.deploy.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         root, policy = validate_target(root, environment, release_id, sha, url, database, engine_sha)
-        activate(root, environment, release_id, sha, url, database, engine_sha, policy, on_success,
+        activate(root, environment, release_id, sha, url, database, engine_sha, archive_sha256, policy, on_success,
                  require_safe_rollback, safe_rollback_revisions)
 
 
-def activate(root, environment, release_id, sha, url, database, engine_sha, policy, on_success=None,
+def activate(root, environment, release_id, sha, url, database, engine_sha, archive_sha256, policy, on_success=None,
              require_safe_rollback=False, safe_rollback_revisions=()):
     safe_rollback_revisions = validate_rollback_guard(require_safe_rollback, safe_rollback_revisions)
     shared = root / 'shared'
@@ -317,7 +343,7 @@ def activate(root, environment, release_id, sha, url, database, engine_sha, poli
     candidate.mkdir(exist_ok=False)
     archive = root / 'incoming' / (release_id + '.tar.gz')
     try:
-        extract_release(archive, candidate)
+        extract_release(archive, candidate, archive_sha256)
     except BaseException:
         shutil.rmtree(candidate)
         raise
@@ -492,9 +518,10 @@ def reserve_status(root, release_id, sha, engine_sha):
             pass
 
 
-def launch_worker(root, environment, release_id, sha, url, database, engine_sha,
+def launch_worker(root, environment, release_id, sha, url, database, engine_sha, archive_sha256,
                   require_safe_rollback=False, safe_rollback_revisions=()):
     safe_rollback_revisions = validate_rollback_guard(require_safe_rollback, safe_rollback_revisions)
+    validate_digest(archive_sha256)
     guard_arguments = ['--require-safe-rollback'] if require_safe_rollback else []
     for revision in safe_rollback_revisions:
         guard_arguments.extend(['--safe-rollback-revision', revision])
@@ -521,7 +548,7 @@ def launch_worker(root, environment, release_id, sha, url, database, engine_sha,
             '--property=StandardError=append:' + str(log),
             sys.executable, str(engine), 'worker', '--root', str(root), '--environment', environment,
             '--release-id', release_id, '--app-sha', sha, '--engine-sha', engine_sha,
-            '--url', url, '--database', database, *guard_arguments,
+            '--archive-sha256', archive_sha256, '--url', url, '--database', database, *guard_arguments,
         ], check=True, stdin=subprocess.DEVNULL, timeout=30)
     except OSError:
         # exec/spawn failed locally: no manager acknowledgement is ambiguous.
@@ -569,7 +596,7 @@ def publish_failure(root, release_id, sha, engine_sha):
             continue
 
 
-def worker(root, environment, release_id, sha, url, database, engine_sha,
+def worker(root, environment, release_id, sha, url, database, engine_sha, archive_sha256,
            require_safe_rollback=False, safe_rollback_revisions=()):
     safe_rollback_revisions = validate_rollback_guard(require_safe_rollback, safe_rollback_revisions)
     root = validate_location(root, release_id, sha, engine_sha)
@@ -592,7 +619,7 @@ def worker(root, environment, release_id, sha, url, database, engine_sha,
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             root, policy = validate_target(root, environment, release_id, sha, url, database, engine_sha)
             write_status(root, release_id, sha, 'running', engine_sha)
-            activate(root, environment, release_id, sha, url, database, engine_sha, policy, on_success=complete,
+            activate(root, environment, release_id, sha, url, database, engine_sha, archive_sha256, policy, on_success=complete,
                      require_safe_rollback=require_safe_rollback, safe_rollback_revisions=safe_rollback_revisions)
     except BaseException:
         if not committed:
@@ -603,7 +630,7 @@ def worker(root, environment, release_id, sha, url, database, engine_sha,
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('mode', choices=['start', 'worker'])
-    for name in ('root', 'environment', 'release-id', 'engine-sha', 'url', 'database'):
+    for name in ('root', 'environment', 'release-id', 'engine-sha', 'archive-sha256', 'url', 'database'):
         parser.add_argument('--' + name, required=True)
     parser.add_argument('--app-sha', dest='sha', required=True)
     parser.add_argument('--require-safe-rollback', action='store_true')

@@ -11,6 +11,10 @@ A trusted orchestrator must approve and verify **two full Git commit SHAs** befo
 
 Use separate verified checkouts even when they come from the same repository. An application rollback must not silently downgrade deployment-engine fixes, and an older application need not contain this script. A SHA supplied to this CLI records provenance; it cannot prove that the caller obtained the script from that commit. The trusted checkout verification and protected upload establish that fact.
 
+The orchestrator must also pin the SHA-256 of the final compressed archive to the approved application revision and release ID. Take this lowercase hexadecimal digest from the trusted build after packaging or from its verified attestation. Supply it through the protected launch command independently of the upload. Never derive approval from the incoming file, its markers or an adjacent checksum. Both modes require `--archive-sha256`. Update the launcher before adopting this engine pin.
+
+The worker hashes a private copy and extracts only that copy after the digest matches. Budget up to 256 MiB of additional temporary release space. A mismatch fails the release before extraction, linking persistent state or executing application code.
+
 Upload the verified script separately from the application archive to:
 
 ```text
@@ -71,7 +75,7 @@ Launch from the verified per-release engine file, passing validated orchestratio
 ```sh
 python3 "$ROOT/incoming/$RELEASE_ID.engine-$ENGINE_SHA.py" start \
   --root "$ROOT" --environment "$TARGET" --release-id "$RELEASE_ID" \
-  --app-sha "$APPLICATION_SHA" --engine-sha "$ENGINE_SHA" \
+  --archive-sha256 "$APPROVED_ARCHIVE_SHA256" --app-sha "$APPLICATION_SHA" --engine-sha "$ENGINE_SHA" \
   --url "$IDENTITY_URL" --database "$IDENTITY_DATABASE"
 ```
 
