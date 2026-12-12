@@ -174,6 +174,13 @@ use `BHERILA_AUTH_PASSWORD_RESET_URL`, which defaults to `APP_URL`, so check tha
 2. Install locked dependencies, build application assets and optionally package
    branding. Include both the source revision and a unique deployment identifier.
    Package no environment files, persistent storage or signing keys.
+   The activation engine accepts gzip tar bundles up to 256 MiB with at most
+   100,000 entries and paths (including parent directories), 1,024 bytes and
+   64 components per path, and 128 MiB per file. Total file bytes must fit
+   within 1 GiB and 200 times the compressed size. The tar stream has a further
+   128 MiB allowance for headers and padding. Keep at least 512 MiB free
+   beyond the extracted tree. Extraction errors remove the partial candidate.
+   Use a quota on the release filesystem to isolate concurrent disk usage.
 3. Upload through pinned SSH trust to the isolated release area. Validate the
    target, archive, persistent paths, public traversal permissions and runtime
    configuration before activation.

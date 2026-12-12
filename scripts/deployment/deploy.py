@@ -2,10 +2,12 @@
 """Activate a prebuilt identity release; runtime state is provisioned separately."""
 import argparse
 import fcntl
+import gzip
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import signal
@@ -13,6 +15,80 @@ import tarfile
 import tempfile
 from urllib.parse import urlsplit
 
+
+
+# The activation engine is distributed as a single file. Keep the limits here
+# so they are controlled by the operator's engine pin, never by the bundle.
+MAX_ARCHIVE_BYTES = 256 << 20
+MAX_RELEASE_BYTES = 1 << 30
+MAX_FILE_BYTES = 128 << 20
+MAX_ENTRIES = 100_000
+MAX_PATH_BYTES = 1024
+MAX_EXPANSION = 200
+RESERVE_BYTES = 512 << 20
+
+
+class ReleaseStream:
+    """Count all decompressed bytes, including padding and extension records."""
+
+    def __init__(self, stream, budget):
+        self.stream = stream
+        self.remaining = budget
+
+    def read(self, size):
+        data = self.stream.read(min(size, self.remaining + 1))
+        self.remaining -= len(data)
+        if self.remaining < 0:
+            raise RuntimeError('Release archive stream limit exceeded')
+        return data
+
+
+class ReleaseMember(tarfile.TarInfo):
+    @classmethod
+    def frombuf(cls, buf, encoding, errors):
+        member = super().frombuf(buf, encoding, errors)
+        # tarfile consumes extension records before yielding the next entry.
+        # Bound those allocations too, including GNU long names.
+        if member.type in (tarfile.GNUTYPE_LONGNAME, tarfile.XHDTYPE, tarfile.XGLTYPE):
+            if not 0 <= member.size <= 16_384:
+                raise RuntimeError('Unsafe archive metadata')
+        elif member.type not in (tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE):
+            raise RuntimeError('Unsafe archive member')
+        return member
+
+
+def extract_release(archive, candidate):
+    with archive.open('rb') as source, gzip.GzipFile(fileobj=source, mode='rb') as decoded:
+        size = os.fstat(source.fileno()).st_size
+        if not 0 < size <= MAX_ARCHIVE_BYTES:
+            raise RuntimeError('Release archive size limit exceeded')
+        budget = min(MAX_RELEASE_BYTES, size * MAX_EXPANSION)
+        paths = set()
+        # Allow room for tar headers and block padding even on small bundles.
+        stream = ReleaseStream(decoded, budget + (128 << 20))
+        with tarfile.open(fileobj=stream, mode='r|', tarinfo=ReleaseMember) as bundle:
+            for count, member in enumerate(bundle, 1):
+                path = Path(member.name)
+                if (path.is_absolute() or '..' in path.parts or len(path.parts) > 64
+                        or len(os.fsencode(member.name)) > MAX_PATH_BYTES
+                        or member.issparse() or not (member.isfile() or member.isdir())
+                        or not 0 <= member.size <= MAX_FILE_BYTES or (member.isdir() and member.size)):
+                    raise RuntimeError('Unsafe archive member')
+                paths.add(path)
+                paths.update(path.parents)
+                budget -= member.size
+                if count > MAX_ENTRIES or len(paths) > MAX_ENTRIES or budget < 0:
+                    raise RuntimeError('Release archive expansion limit exceeded')
+                if shutil.disk_usage(candidate).free < RESERVE_BYTES + member.size:
+                    raise RuntimeError('Insufficient space for release')
+                destination = candidate / path
+                if member.isdir():
+                    destination.mkdir(parents=True, exist_ok=True)
+                    continue
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                with bundle.extractfile(member) as contents, destination.open('xb') as output:
+                    shutil.copyfileobj(contents, output)
+                destination.chmod(0o700 if member.mode & 0o111 else 0o600)
 
 
 def validate_location(root, release_id, sha, engine_sha):
@@ -240,13 +316,11 @@ def activate(root, environment, release_id, sha, url, database, engine_sha, poli
     candidate = releases / release_id
     candidate.mkdir(exist_ok=False)
     archive = root / 'incoming' / (release_id + '.tar.gz')
-    with tarfile.open(archive) as bundle:
-        members = bundle.getmembers()
-        for member in members:
-            path = Path(member.name)
-            if path.is_absolute() or '..' in path.parts or not (member.isfile() or member.isdir()):
-                raise RuntimeError('Unsafe archive member')
-        bundle.extractall(candidate, members=members)
+    try:
+        extract_release(archive, candidate)
+    except BaseException:
+        shutil.rmtree(candidate)
+        raise
     if (candidate / 'bootstrap/cache/config.php').exists():
         raise RuntimeError('Bundle must not contain a prebuilt configuration cache')
     # The worker keeps runtime/status files private, but nginx runs as a separate
