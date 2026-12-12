@@ -651,6 +651,16 @@ class IdentityDeployTest(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 MODULE.launch_worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha)
         duplicate.assert_not_called()
+        status = MODULE.status_path(self.root, self.release_id)
+        self.assertEqual(json.loads(status.read_text())['state'], 'queued')
+        with self.assertRaises(FileExistsError):
+            MODULE.reserve_status(self.root, self.release_id, self.sha, self.engine_sha)
+
+    def test_status_sync_failure_releases_only_the_new_reservation(self):
+        with patch.object(MODULE, 'fsync_directory', side_effect=OSError('synthetic sync failure')):
+            with self.assertRaises(OSError):
+                MODULE.reserve_status(self.root, self.release_id, self.sha, self.engine_sha)
+        self.assertFalse(MODULE.status_path(self.root, self.release_id).exists())
 
     def test_worker_persists_health_verified_success_after_launcher_is_gone(self):
         with patch.object(MODULE, 'run'), patch.object(MODULE, 'health'), patch.object(MODULE.signal, 'signal'):
