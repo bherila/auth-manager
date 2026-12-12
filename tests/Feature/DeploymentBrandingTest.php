@@ -144,6 +144,16 @@ class DeploymentBrandingTest extends TestCase
         $this->get('/login')->assertOk()->assertDontSee('--primary: 240', false);
     }
 
+    public function test_unbranded_mail_uses_text_instead_of_an_external_logo(): void
+    {
+        config(['app.name' => 'Laravel', 'branding.enabled' => false]);
+        $user = User::factory()->make(['name' => 'Example Person', 'email' => 'person@example.test']);
+        $mail = new TwoFactorLoginMail($user, new TwoFactorAttempt(['code' => '123456']), 'https://id.example.test/confirm', 'https://id.example.test/report', 'Laravel');
+        $html = $mail->render();
+        $this->assertStringContainsString('Laravel', $html);
+        $this->assertStringNotContainsString('laravel.com/img/', $html);
+    }
+
     public function test_recovery_mail_uses_deployment_name_and_https_local_logo_without_request_host(): void
     {
         $this->branding();

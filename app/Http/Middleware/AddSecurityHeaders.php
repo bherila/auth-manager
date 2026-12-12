@@ -16,7 +16,7 @@ final class AddSecurityHeaders
     {
         $response = $next($request);
 
-        if (Mount::is($request, 'api/reconciliation/*', 'api/oauth/user', 'applications')) {
+        if (Mount::is($request, 'api/admin/*', 'api/reconciliation/*', 'api/oauth/user', 'applications')) {
             $response->headers->set('Cache-Control', 'private, no-store');
         }
 

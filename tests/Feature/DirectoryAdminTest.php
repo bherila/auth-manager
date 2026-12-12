@@ -75,12 +75,30 @@ class DirectoryAdminTest extends TestCase
             ->assertSee('Directory administration');
 
         $response = $this->actingAs($admin)->getJson('/api/admin/users')->assertOk();
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
+        $this->assertTrue($response->headers->hasCacheControlDirective('private'));
         $users = collect($response->json('users'))->keyBy('id');
 
         $this->assertSame('active', $users->get($admin->id)['status']);
         $this->assertSame('disabled', $users->get($disabled->id)['status']);
         $this->assertSame($clientId, $response->json('clients.0.id'));
         $this->assertSame('Example Application', $response->json('clients.0.name'));
+    }
+
+    public function test_admin_password_writes_respect_the_bcrypt_byte_limit(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $target = User::factory()->create();
+        $password = str_repeat('é', 36).'a';
+        $fields = ['password' => $password, 'password_confirmation' => $password];
+        $this->actingAs($admin)->postJson('/api/admin/users', $fields + $this->newPerson())
+            ->assertUnprocessable()->assertJsonValidationErrors('password');
+        $this->actingAs($admin)->putJson("/api/admin/users/{$target->id}/password", $fields)
+            ->assertUnprocessable()->assertJsonValidationErrors('password');
+        $this->assertSame($target->password, $target->fresh()->password);
+
+        $exact = str_repeat('é', 36);
+        $this->putJson("/api/admin/users/{$target->id}/password", ['password' => $exact, 'password_confirmation' => $exact])->assertOk();
     }
 
     public function test_admin_can_create_a_person_with_explicit_initial_grants(): void
