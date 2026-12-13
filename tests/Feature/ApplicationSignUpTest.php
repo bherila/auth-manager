@@ -66,6 +66,16 @@ class ApplicationSignUpTest extends TestCase
         }
     }
 
+    public function test_sign_up_email_has_a_separate_label_and_full_width_field(): void
+    {
+        $page = $this->get(self::PAGE)->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/<label\b[^>]*for="sign-up-email"[^>]*>Email<\/label>\s*<input\b/', $page);
+        $this->assertSame(1, preg_match('/<input\b[^>]*\bid="sign-up-email"[^>]*>/', $page, $field));
+        $this->assertStringContainsString('name="email"', $field[0]);
+        $this->assertMatchesRegularExpression('/\bclass="[^"]*\bw-full\b/', $field[0]);
+    }
+
     public function test_someone_without_an_account_signs_up_through_an_emailed_link_and_is_admitted_as_a_registration(): void
     {
         $this->get(self::PAGE)->assertOk()->assertSee('Sign up for Synthetic Application')->assertSee('Email me a link');
