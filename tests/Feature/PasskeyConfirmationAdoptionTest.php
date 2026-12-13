@@ -177,6 +177,8 @@ final class PasskeyConfirmationAdoptionTest extends TestCase
     /** @return array{string, OpenSSLAsymmetricKey} */
     private function credential(User $user): array
     {
+        config(['app.url' => 'https://id.example.test']);
+
         $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
         $this->assertInstanceOf(OpenSSLAsymmetricKey::class, $key);
         $details = openssl_pkey_get_details($key);
