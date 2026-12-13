@@ -13,6 +13,7 @@ use BWH\AuthManager\Http\Controllers\ConfirmProviderAdministrationController;
 use BWH\AuthManager\Http\Controllers\DirectoryAdminController;
 use BWH\AuthManager\Http\Controllers\EmailProofController;
 use BWH\AuthManager\Http\Controllers\EmergencyAccessAdminController;
+use BWH\AuthManager\Http\Controllers\FederatedSignInController;
 use BWH\AuthManager\Http\Controllers\FederationAdminController;
 use BWH\AuthManager\Http\Controllers\HomeController;
 use BWH\AuthManager\Http\Controllers\IdentityLifecycleController;
@@ -20,6 +21,7 @@ use BWH\AuthManager\Http\Controllers\ImpersonationAdminController;
 use BWH\AuthManager\Http\Controllers\InvitationAcceptanceController;
 use BWH\AuthManager\Http\Controllers\InviteCodeController;
 use BWH\AuthManager\Http\Controllers\LinkedIdentityAdminController;
+use BWH\AuthManager\Http\Controllers\LinkedIdentityController;
 use BWH\AuthManager\Http\Controllers\LoginController;
 use BWH\AuthManager\Http\Controllers\MailDeliveryController;
 use BWH\AuthManager\Http\Controllers\OAuthUserController;
@@ -42,6 +44,15 @@ Route::post('/login', [LoginController::class, 'login']);
 Route::post('/login/challenge/resend', [LoginController::class, 'resendPasswordChallenge'])->middleware('throttle:10,1')->name('login.challenge.resend');
 Route::post('/login/challenge/cancel', [LoginController::class, 'cancelPasswordChallenge'])->name('login.challenge.cancel');
 Route::post('/login/email-code', [LoginController::class, 'requestEmailCode'])->middleware('throttle:auth-manager.email-code')->name('login.email-code');
+// Identity federation's sign-in steps (docs/federation.md, "Signing in"). 404 while federation is off.
+Route::middleware(RequireFederation::class)->group(function (): void {
+    Route::post('/login/continue', [FederatedSignInController::class, 'route'])->middleware('throttle:auth-manager.login-route')->name('login.continue');
+    Route::post('/login/change-email', [FederatedSignInController::class, 'reset'])->middleware('throttle:30,1,auth-manager.login.change-email')->name('login.change-email');
+    Route::post('/login/federation/start', [FederatedSignInController::class, 'start'])->middleware('throttle:20,1,auth-manager.federation.start')->name('login.federation.start');
+    Route::get('/login/federation/{provider}/callback', [FederatedSignInController::class, 'callback'])
+        ->where('provider', '[a-z][a-z0-9-]{0,63}')->middleware('throttle:30,1,auth-manager.federation.callback')->name('login.federation.callback');
+});
+Route::post('/login/federation/link/cancel', [FederatedSignInController::class, 'cancelLink'])->middleware('throttle:30,1,auth-manager.federation.link.cancel')->name('login.federation.link.cancel');
 Route::get('/forgot-password', [PasswordResetController::class, 'request'])->name('password.request');
 Route::post('/forgot-password', [PasswordResetController::class, 'email'])->middleware('throttle:auth-manager.password-reset-request')->name('password.email');
 Route::get('/reset-password/{token}', [PasswordResetController::class, 'edit'])->name('password.reset');
@@ -69,6 +80,12 @@ Route::middleware([Authenticate::class, RequireActiveUser::class])->group(functi
     Route::put('/settings/password', [AccountSettingsController::class, 'changePassword'])->middleware('throttle:5,1')->name('settings.password');
     Route::delete('/settings/trusted-devices', [AccountSettingsController::class, 'revokeTrustedDevices'])->name('settings.trusted-devices.destroy-all');
     Route::delete('/settings/trusted-devices/{device}', [AccountSettingsController::class, 'revokeTrustedDevice'])->whereNumber('device')->name('settings.trusted-devices.destroy');
+});
+
+// Linking an upstream identity this browser just signed in as (docs/federation.md).
+Route::middleware([Authenticate::class, RequireActiveUser::class, RequireFederation::class])->group(function (): void {
+    Route::get('/settings/linked-identities/confirm', [LinkedIdentityController::class, 'confirm'])->name('settings.linked-identities.confirm');
+    Route::post('/settings/linked-identities', [LinkedIdentityController::class, 'store'])->middleware('throttle:10,1,auth-manager.linked-identities.self')->name('settings.linked-identities.store');
 });
 
 Route::view('/settings/passkeys', 'settings.passkeys')

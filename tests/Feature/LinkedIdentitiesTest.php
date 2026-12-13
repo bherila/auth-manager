@@ -200,16 +200,20 @@ class LinkedIdentitiesTest extends TestCase
         $this->assertSame(self::ISSUER, $row->issuer);
     }
 
-    public function test_a7_there_is_no_self_service_linking_until_the_upstream_sign_in_flow_exists(): void
+    public function test_a7_an_account_owner_cannot_bind_an_upstream_subject_of_their_choosing(): void
     {
         $person = User::factory()->create();
         $this->provider();
+        // The administrator's binding names a subject; the owner's own linking takes none from the
+        // request (FederatedSignInTest): it links only the upstream identity this browser signed in as.
         foreach (Route::getRoutes()->getRoutes() as $route) {
-            if (str_contains($route->uri(), 'linked-identities')) {
-                $this->assertStringStartsWith('api/admin/', $route->uri());
+            if (str_contains($route->uri(), 'linked-identities') && ! str_starts_with($route->uri(), 'api/admin/')) {
+                $this->assertContains($route->uri(), ['settings/linked-identities', 'settings/linked-identities/confirm']);
             }
         }
         $this->recent($person)->postJson($this->url($person), ['provider' => 'family', 'upstream_subject' => 'UpstreamOne'])->assertForbidden();
+        $this->recent($person->fresh())->post('/settings/linked-identities', ['provider' => 'family', 'upstream_subject' => 'UpstreamOne'])
+            ->assertRedirect(route('auth-manager.settings.account'));
         $this->assertSame(0, LinkedIdentity::query()->count());
     }
 

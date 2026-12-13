@@ -6,6 +6,8 @@
 export const LOGIN_DOM = {
   passwordSection: 'password-login',
   passwordForm: 'password-login-form',
+  /** The email-first step's form (docs/federation.md); present instead of the password form. */
+  routeForm: 'email-route-form',
   emailInput: 'email',
   passwordInput: 'password',
   rememberInput: 'remember',

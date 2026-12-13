@@ -6,6 +6,7 @@ use BWH\AuthManager\Models\IdentityProvider;
 use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\SignInRuleDomain;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\FederationLimits;
 use BWH\AuthManager\Services\Federation\IdentityProviders;
 use BWH\AuthManager\Services\Federation\SignInRules;
@@ -177,6 +178,8 @@ final class FederationAdminController extends Controller
                 && $this->limits->secretReferenceRefusal($provider->client_secret_reference) === null,
             'enabled' => $provider->enabled,
             'callback_issuer_policy' => $provider->callback_issuer_policy,
+            // Register this at the upstream as the client's redirect URI.
+            'redirect_uri' => FederatedSignIn::callbackUrl($provider),
             'created_at' => $provider->created_at?->toISOString(),
             'updated_at' => $provider->updated_at?->toISOString(),
         ];

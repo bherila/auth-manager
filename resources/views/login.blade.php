@@ -26,6 +26,12 @@
      During a re-authentication that names methods, only those are rendered, so any of
      these ids can be absent.
 
+     Email-first (docs/federation.md), only while federation is on and a sign-in rule is enabled:
+       email-route-form     the first step, POST /login/continue: email and passkey only, no provider
+       change-email         back to the first step from a routed one
+       federation-start-form  "Continue with <provider>" for a routed address
+       federation-error     why an upstream sign-in didn't complete
+
      The password form must keep working with JavaScript disabled. --}}
 
 @section('content')
@@ -90,6 +96,99 @@
                     </div>
                 </noscript>
             @else
+            @php
+                $federationStep = $federation['step'] ?? null;
+            @endphp
+
+            @if ($federationStep === 'email')
+            {{-- Email-first (docs/federation.md, "Signing in"). This step names no provider, domain or
+                 rule: those are chosen on the server once an address is submitted. --}}
+            <p class="text-muted-foreground mt-1 text-sm">Enter your email address, or use a passkey.</p>
+
+            <div id="passkey-login-mount" class="mt-6" data-related-rps="{{ json_encode($relatedPasskeyRps) }}">
+                <div class="bg-muted h-10 w-full rounded-md motion-safe:animate-pulse" aria-hidden="true"></div>
+            </div>
+
+            <div class="my-6 flex items-center gap-3" aria-hidden="true">
+                <hr class="border-border flex-1" />
+                <span class="text-muted-foreground text-xs font-medium tracking-wide uppercase">or</span>
+                <hr class="border-border flex-1" />
+            </div>
+
+            @php
+                $hasError = $errors->has('email');
+            @endphp
+            @if ($hasError)
+                <div id="login-error" role="alert" class="border-destructive/40 bg-destructive/10 text-destructive mb-4 rounded-md border px-3 py-2 text-sm">
+                    {{ $errors->first('email') }}
+                </div>
+            @endif
+
+            <form id="email-route-form" method="POST" action="{{ route('auth-manager.login.continue') }}" class="space-y-4">
+                @csrf
+                <div class="space-y-2">
+                    <x-ui.label for="email">Email</x-ui.label>
+                    <x-ui.input
+                        type="email"
+                        id="email"
+                        name="email"
+                        :value="old('email')"
+                        required
+                        autocomplete="username webauthn"
+                        inputmode="email"
+                        autocapitalize="none"
+                        spellcheck="false"
+                        autofocus
+                        :aria-invalid="$hasError ? 'true' : null"
+                        :aria-describedby="$hasError ? 'login-error' : null"
+                    />
+                </div>
+                <x-ui.button type="submit" size="lg" class="w-full">Continue</x-ui.button>
+            </form>
+            @else
+            @if ($federationStep === 'link')
+                <div role="status" class="border-border bg-muted mt-4 rounded-md border px-3 py-2 text-sm">
+                    <p>
+                        Your {{ $federation['provider'] ?? 'other' }} account, {{ $federation['email'] }}, isn't linked to an account here yet.
+                        Sign in to your account here to link it.
+                    </p>
+                    <form method="POST" action="{{ route('auth-manager.login.federation.link.cancel') }}" class="mt-1">
+                        @csrf
+                        <x-ui.button type="submit" variant="link" size="sm" class="h-auto px-0">Don't link</x-ui.button>
+                    </form>
+                </div>
+            @elseif ($federationStep !== null)
+                <div class="mt-4 flex items-center justify-between gap-2 text-sm">
+                    <span class="min-w-0 truncate">{{ $federation['email'] }}</span>
+                    <form method="POST" action="{{ route('auth-manager.login.change-email') }}">
+                        @csrf
+                        <x-ui.button id="change-email" type="submit" variant="link" size="sm" class="h-auto px-0">Change email</x-ui.button>
+                    </form>
+                </div>
+            @endif
+
+            @error('federation')
+                <div id="federation-error" role="alert" class="border-destructive/40 bg-destructive/10 text-destructive mt-4 rounded-md border px-3 py-2 text-sm">
+                    {{ $message }}
+                </div>
+            @enderror
+
+            @if ($federationStep === 'upstream')
+                @if ($federation['available'])
+                    <form id="federation-start-form" method="POST" action="{{ route('auth-manager.login.federation.start') }}" class="mt-6">
+                        @csrf
+                        <x-ui.button type="submit" size="lg" class="w-full">Continue with {{ $federation['provider'] }}</x-ui.button>
+                    </form>
+                @else
+                    <p role="status" class="text-muted-foreground mt-6 text-sm">{{ $federation['provider'] }} isn't available right now. Use another way to sign in.</p>
+                @endif
+                <div class="mt-6 flex items-center gap-3" aria-hidden="true">
+                    <hr class="border-border flex-1" />
+                    <span class="text-muted-foreground text-xs font-medium tracking-wide uppercase">or</span>
+                    <hr class="border-border flex-1" />
+                </div>
+            @endif
+
             <p class="text-muted-foreground mt-1 text-sm">Use a passkey, or your email and password.</p>
 
             {{-- Passkey (React island). The placeholder matches the mounted button's
@@ -114,7 +213,7 @@
 
             @php
                 $hasError = $errors->has('email');
-                $emailPrefilled = old('email', '') !== '';
+                $emailPrefilled = old('email', '') !== '' || in_array($federationStep, ['local', 'upstream'], true);
             @endphp
 
             @if ($offers('password') || $offers('code'))
@@ -144,7 +243,7 @@
                             type="email"
                             id="email"
                             name="email"
-                            :value="old('email')"
+                            :value="old('email', in_array($federationStep, ['local', 'upstream'], true) ? $federation['email'] : null)"
                             required
                             autocomplete="username webauthn"
                             inputmode="email"
@@ -219,6 +318,7 @@
                 <div id="email-code-login-mount" class="mt-3">
                     <div class="bg-muted h-10 w-full rounded-md motion-safe:animate-pulse" aria-hidden="true"></div>
                 </div>
+            @endif
             @endif
             @endisset
 
