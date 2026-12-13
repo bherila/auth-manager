@@ -27,6 +27,13 @@ final class RequireRecentPasskeyAuthentication
 
     private const MAX_AGE_SECONDS = 600;
 
+    /**
+     * Sign-in methods that are no proof for changing this account's own credentials: a password
+     * alone (where a trusted browser can skip the code), and a federated sign-in, which proves the
+     * upstream account only (docs/federation.md).
+     */
+    private const array WEAK_METHODS = ['pwd', AuthenticationContext::AMR_FEDERATED];
+
     public function handle(Request $request, Closure $next): Response
     {
         $enrollment = $request->isMethod('POST') && Mount::is($request, 'api/passkeys/register/options', 'api/passkeys/register');
@@ -95,6 +102,15 @@ final class RequireRecentPasskeyAuthentication
         ]);
     }
 
+    /**
+     * Whether this session presented a local credential recently enough to change which identities
+     * can sign in as its person: the same proof managing passkeys needs. Interactive linking uses it.
+     */
+    public static function hasRecentLocalAuthentication(Request $request): bool
+    {
+        return (new self)->hasFreshAuthentication($request);
+    }
+
     private function hasFreshAuthentication(Request $request): bool
     {
         $authentication = $request->session()->get(self::SESSION_KEY);
@@ -115,7 +131,7 @@ final class RequireRecentPasskeyAuthentication
         // enrollment records the proof above itself, and the test-login exemption and
         // a trusted browser deliberately don't.
         $context = $user instanceof User ? AuthenticationContext::for($request, $user) : null;
-        if ($context !== null && array_diff($context['amr'], ['pwd']) !== [] && $this->freshTimestamp($context['auth_time'])) {
+        if ($context !== null && array_diff($context['amr'], self::WEAK_METHODS) !== [] && $this->freshTimestamp($context['auth_time'])) {
             return true;
         }
 
@@ -182,7 +198,7 @@ final class RequireRecentPasskeyAuthentication
     {
         $context = $user instanceof User ? AuthenticationContext::for($request, $user) : null;
 
-        return $context !== null && array_diff($context['amr'], ['pwd']) !== [];
+        return $context !== null && array_diff($context['amr'], self::WEAK_METHODS) !== [];
     }
 
     /**

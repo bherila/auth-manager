@@ -13,13 +13,19 @@ use Illuminate\Support\Str;
 /**
  * How the person in this session last presented a credential.
  *
- * Only a verified password, emailed code or passkey assertion sets it. Restoring a session
+ * Only a verified password, emailed code, passkey assertion or completed upstream sign-in sets it. Restoring a session
  * from a remember-me cookie starts one with no values, and that satisfies no `max_age` or
  * `acr_values` request, so those always force a real re-authentication.
  */
 final class AuthenticationContext
 {
     public const string SESSION_KEY = 'auth_manager_authentication';
+
+    /**
+     * A sign-in through an upstream identity provider (docs/federation.md). Always reported at the
+     * `single` rung: the upstream's own `amr` and `acr` are not trusted in release 1.
+     */
+    public const string AMR_FEDERATED = 'fed';
 
     /** @param  list<string>  $amr */
     public static function record(Request $request, User $user, array $amr, string $acr): void

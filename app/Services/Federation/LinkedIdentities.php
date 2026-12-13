@@ -22,8 +22,9 @@ use LogicException;
  * and a pair at most one account. A link is retired, never deleted, so a pair whose account or
  * provider is gone resolves to nothing until an administrator binds it again explicitly.
  *
- * Release 1 creates links only by an administrator's binding. Interactive linking by the account
- * owner needs the upstream sign-in flow, which is not built yet; nothing links automatically.
+ * A link is created by an administrator's binding ({@see bind()}) or by the account owner after an
+ * upstream sign-in in the same browser and a fresh local sign-in ({@see linkAfterUpstreamSignIn()}).
+ * Nothing links automatically.
  */
 final class LinkedIdentities
 {
@@ -59,6 +60,102 @@ final class LinkedIdentities
         $user = User::query()->find($link->user_id);
 
         return $user instanceof User && $user->canLogin() ? $user : null;
+    }
+
+    /**
+     * The active link of a provider for an issuer + subject pair, compared byte for byte, or null.
+     * The provider's current issuer must still be the pair's.
+     */
+    public function activeLink(IdentityProvider $provider, string $issuer, string $subject): ?LinkedIdentity
+    {
+        if (! hash_equals($provider->issuer, $issuer)) {
+            return null;
+        }
+        $link = LinkedIdentity::query()->active()
+            ->where('identity_provider_id', $provider->getKey())
+            ->where('issuer', $issuer)->where('upstream_subject', $subject)->get()
+            ->first(static fn (LinkedIdentity $link): bool => hash_equals($link->issuer, $issuer)
+                && hash_equals($link->upstream_subject, $subject));
+
+        return $link instanceof LinkedIdentity ? $link : null;
+    }
+
+    /**
+     * Whether an issuer + subject pair has ever been linked, including a retired link. A claimed
+     * pair is never taken over by its owner's own linking: only an administrator's binding does.
+     */
+    public function claimed(string $issuer, string $subject): bool
+    {
+        return LinkedIdentity::query()->where('issuer', $issuer)->where('upstream_subject', $subject)->get()
+            ->contains(static fn (LinkedIdentity $link): bool => hash_equals($link->issuer, $issuer)
+                && hash_equals($link->upstream_subject, $subject));
+    }
+
+    /**
+     * The account owner's own link (`linked_by` `self`) of the upstream identity this browser just
+     * signed in as. The caller has checked the owner's fresh local sign-in and that the upstream
+     * sign-in completed in this browser ({@see FederatedSignIn::pendingLink()}). Refused for a test
+     * login, an emergency-access administrator, an account already linked at this provider and a pair
+     * that was ever linked, retired links included. Adds a sign-in method and removes none.
+     */
+    public function linkAfterUpstreamSignIn(Request $request, User $owner, IdentityProvider $provider, string $issuer, string $subject, ?string $verifiedEmail, CarbonInterface $authenticatedAt): LinkedIdentity
+    {
+        return DB::transaction(function () use ($request, $owner, $provider, $issuer, $subject, $verifiedEmail, $authenticatedAt): LinkedIdentity {
+            // The order every designation and administrator change takes, so neither can slip past this.
+            $users = $this->administrators->lockDirectory();
+            $locked = $this->administrators->target($users, $owner);
+            abort_unless($locked->canLogin(), 403);
+            abort_unless((int) $owner->credential_version === (int) $locked->credential_version, 409, 'Your account changed. Sign in again.');
+            $lockedProvider = IdentityProvider::query()->whereKey($provider->getKey())->lockForUpdate()->first();
+            if (! $lockedProvider instanceof IdentityProvider || ! $lockedProvider->enabled || ! hash_equals($lockedProvider->issuer, $issuer)) {
+                throw ValidationException::withMessages(['link' => 'This identity provider is no longer available.']);
+            }
+            if (! self::validSubject($lockedProvider->type, $subject)) {
+                throw ValidationException::withMessages(['link' => 'This is not a subject the provider can issue.']);
+            }
+            if ($locked->isTestLogin()) {
+                throw ValidationException::withMessages(['link' => 'Test logins cannot be linked to an upstream identity.']);
+            }
+            if ($this->emergencyAccess->isDesignated($locked)) {
+                throw ValidationException::withMessages(['link' => 'An emergency-access administrator stays local-only and cannot be linked.']);
+            }
+            if (LinkedIdentity::query()->active()->where('user_id', $locked->getKey())->where('identity_provider_id', $lockedProvider->getKey())->exists()) {
+                throw ValidationException::withMessages(['link' => 'Your account is already linked to an account at this provider.']);
+            }
+            $claimed = LinkedIdentity::query()->where('issuer', $issuer)->where('upstream_subject', $subject)->lockForUpdate()->get()
+                ->contains(static fn (LinkedIdentity $link): bool => $link->issuer === $issuer && $link->upstream_subject === $subject);
+            if ($claimed) {
+                throw ValidationException::withMessages(['link' => 'This account at the provider cannot be linked here. Ask an administrator.']);
+            }
+
+            $link = new LinkedIdentity;
+            $link->forceFill([
+                'user_id' => $locked->getKey(),
+                'former_user_id' => null,
+                'identity_provider_id' => $lockedProvider->getKey(),
+                'issuer' => $issuer,
+                'upstream_subject' => $subject,
+                'linked_by' => LinkedIdentity::LINKED_BY_SELF,
+                'linked_at' => now(),
+                // The upstream sign-in this link rests on is a completed sign-in through it.
+                'last_authenticated_at' => $authenticatedAt,
+                'window_renewed_at' => $authenticatedAt,
+                'verification_source' => LinkedIdentity::VERIFIED_BY_UPSTREAM_SIGN_IN,
+                'verified_email' => $verifiedEmail,
+                'retired_at' => null,
+                'retired_reason' => null,
+            ]);
+            try {
+                $link->save();
+            } catch (UniqueConstraintViolationException) {
+                throw ValidationException::withMessages(['link' => 'This account at the provider is already linked.']);
+            }
+            $this->audit->link($request, $locked, $locked, FederationAudit::EVENT_IDENTITY_LINKED, $link, [
+                'rebound_retired_pair' => false,
+            ]);
+
+            return $link->load('provider');
+        }, 3);
     }
 
     /**
@@ -162,8 +259,7 @@ final class LinkedIdentities
 
     /**
      * Record a completed upstream sign-in through a link: the only writer of `last_authenticated_at`.
-     * It also renews the refresh window, which is kept as a separate timestamp. For the upstream
-     * sign-in flow, which is not built yet.
+     * It also renews the refresh window, which is kept as a separate timestamp.
      */
     public function recordUpstreamSignIn(LinkedIdentity $link, CarbonInterface $at): void
     {
