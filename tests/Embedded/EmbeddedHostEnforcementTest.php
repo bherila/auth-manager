@@ -5,6 +5,7 @@ namespace Tests\Embedded;
 use BWH\Auth\OAuth\Session\ProviderIdentityEnforcement;
 use BWH\AuthManager\Embedded\EmbeddedConfig;
 use BWH\AuthManager\Embedded\EmbeddedContext;
+use BWH\AuthManager\Support\Mount;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -30,14 +31,19 @@ final class EmbeddedHostEnforcementTest extends EmbeddedTestCase
 
     public function test_the_provider_authorizes_and_issues_tokens_while_the_host_enforces(): void
     {
+        config(['bherila-auth.provider_identity.bearer_guard' => 'host-api']);
         [, $client, $secret] = $this->grantedClient(self::PASSWORD);
         // The host's answer, cached for the process, as its middleware would leave it.
         $this->assertTrue(app(ProviderIdentityEnforcement::class)->enabled());
+        $this->assertSame(Mount::EMBEDDED_API_GUARD, app(EmbeddedContext::class)->run(
+            fn () => config('bherila-auth.provider_identity.bearer_guard'),
+        ));
 
         $authorization = $this->authorizeThroughBrowser($client, self::PASSWORD);
         $tokens = $this->exchange($client, $secret, $authorization['code'], $authorization['verifier']);
 
         $this->assertIsString($tokens['access_token'] ?? null);
+        $this->assertSame('host-api', config('bherila-auth.provider_identity.bearer_guard'));
         $this->assertTrue(app(ProviderIdentityEnforcement::class)->enabled(), 'The host still enforces.');
     }
 

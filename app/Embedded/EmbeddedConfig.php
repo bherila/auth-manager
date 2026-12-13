@@ -65,6 +65,8 @@ final class EmbeddedConfig
         // which the provider's connection does not reach; that is stated here, not incidental.
         $overlay['bherila-auth']['provider_identity']['enabled'] = false;
         $overlay['bherila-auth']['provider_identity']['cutover_connection'] = Mount::EMBEDDED_CONNECTION;
+        // OAuth credential ownership is checked against the mounted directory even when host enforcement is off.
+        $overlay['bherila-auth']['provider_identity']['bearer_guard'] = Mount::EMBEDDED_API_GUARD;
         $config->set('auth-manager-embedded.overlay', $overlay);
 
         self::defineConnection($config);
