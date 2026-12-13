@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
+import { webUrl } from '@/lib/safe-url';
 
 type Filter = 'all' | 'list' | 'grants' | 'disabled';
 type Tab = 'security' | 'registration' | 'invitations' | 'codes';
@@ -192,7 +193,7 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
           <h2 className="truncate text-xl font-semibold">{application.name}</h2>
           <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-sm">
             <span className="font-mono">{application.key}</span>
-            <a href={application.launch_url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 truncate hover:underline">
+            <a href={webUrl(application.launch_url)} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 truncate hover:underline">
               {application.launch_url} <ExternalLink className="size-3" aria-hidden="true" />
             </a>
           </p>

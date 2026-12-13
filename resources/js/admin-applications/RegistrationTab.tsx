@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
+import { webUrl } from '@/lib/safe-url';
 
 import { AppIcon } from './AppIcon';
 import type { IconCandidate, IconSource, RegisteredApplication, RegistryResponse } from './types';
@@ -129,7 +130,7 @@ function IconPanel({ application, lookupEnabled, onSaved, onError }: IconPanelPr
                     className="border-border hover:bg-accent flex w-full flex-col items-center gap-2 rounded-lg border p-3 text-center text-xs disabled:opacity-50"
                     onClick={() => void run(() => fetchWrapper.post(`${base}/import`, { url: candidate.url }), 'The icon was imported from the site.')}>
                     <span className="bg-muted flex size-14 items-center justify-center overflow-hidden rounded-xl">
-                      <img src={candidate.url} alt="" width={56} height={56} referrerPolicy="no-referrer" loading="lazy" className="size-full object-contain"
+                      <img src={webUrl(candidate.url)} alt="" width={56} height={56} referrerPolicy="no-referrer" loading="lazy" className="size-full object-contain"
                         onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }} />
                     </span>
                     <span className="font-medium">{KIND_TEXT[candidate.kind] ?? candidate.kind}</span>

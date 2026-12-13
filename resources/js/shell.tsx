@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { Button } from '@/components/ui/button';
+import { webUrl } from '@/lib/safe-url';
 import { tint } from '@/lib/tint';
 
 interface ShellData {
@@ -13,8 +14,9 @@ interface ShellData {
 }
 
 /** The provider knows every application's artwork, including icons hosted elsewhere. */
-function TileIcon({ application, src }: { application: RelyingApplication; src: string | undefined }) {
+function TileIcon({ application, icon }: { application: RelyingApplication; icon: string | undefined }) {
   const [failed, setFailed] = useState(false);
+  const src = webUrl(icon);
 
   return (
     <span aria-hidden="true" className={`relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl shadow-sm ring-1 ring-black/5 sm:size-14 dark:ring-white/10 ${tint(application.key)}`}>
@@ -45,6 +47,6 @@ const data = readData();
 if (mount !== null && data !== null) {
   createRoot(mount).render(
     <AppSwitcher config={data.switcher} components={{ Button }} copy={{ title: 'Your applications' }}
-      renderIcon={(application) => <TileIcon application={application} src={data.icons[application.key]} />} />,
+      renderIcon={(application) => <TileIcon application={application} icon={data.icons[application.key]} />} />,
   );
 }
