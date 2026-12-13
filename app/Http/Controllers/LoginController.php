@@ -11,10 +11,13 @@ use BWH\Auth\Services\TwoFactorService;
 use BWH\Auth\Support\PasswordCredentialStatus;
 use BWH\AuthManager\Http\Middleware\EnforceAuthenticationRequest;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
+use BWH\AuthManager\Models\IdentityProvider;
 use BWH\AuthManager\Models\RegisteredApplication;
+use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\TrustedDevice;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
+use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\TrustedDevices;
 use BWH\AuthManager\Support\ApplicationRegistration;
 use BWH\AuthManager\Support\SignInApplicationContext;
@@ -50,6 +53,8 @@ class LoginController extends Controller
         }
 
         return view('login', [
+            // Not while signing in again or finishing a password's emailed code: those are one person's sign-in.
+            'federation' => is_array($reauthentication) || $attempt !== null ? null : $this->federationStep($request),
             'reauthenticating' => is_array($reauthentication),
             // Not while signing in again or finishing a password's emailed code: those are one person's sign-in.
             'signUpApplications' => is_array($reauthentication) || $attempt !== null
@@ -63,6 +68,52 @@ class LoginController extends Controller
                 'trust_days' => TrustedDevices::enabled() ? (int) config('auth-manager.sign_in.trusted_device_days') : null,
             ],
         ]);
+    }
+
+    /**
+     * Which step of the email-first page to show (docs/federation.md, "Signing in"), or null for
+     * the page every installation without an enabled sign-in rule has.
+     *
+     * `email` asks for the address only and names no provider, domain or rule. The others follow
+     * a submitted address: `local` (no rule), `upstream` (a rule: its provider's name and mode),
+     * or `link` (an upstream sign-in here that is linked to no account yet).
+     *
+     * @return array{step: string, email: string|null, provider: string|null, mode: string|null, available: bool}|null
+     */
+    private function federationStep(Request $request): ?array
+    {
+        $signIn = app(FederatedSignIn::class);
+        if (! $signIn->routingActive()) {
+            return null;
+        }
+        $pending = $signIn->pendingLink($request);
+        if ($pending !== null) {
+            $provider = IdentityProvider::query()->find($pending['provider_id']);
+
+            return ['step' => 'link', 'email' => $pending['email'], 'provider' => $provider?->display_name, 'mode' => null, 'available' => false];
+        }
+        $route = $signIn->route($request);
+        if ($route === null) {
+            return ['step' => 'email', 'email' => null, 'provider' => null, 'mode' => null, 'available' => false];
+        }
+        if ($route['rule_id'] === null) {
+            return ['step' => 'local', 'email' => $route['email'], 'provider' => null, 'mode' => null, 'available' => false];
+        }
+        $rule = $signIn->routedRule($request);
+        if (! $rule instanceof SignInRule) {
+            // The rule changed since the address was submitted: ask for it again.
+            $signIn->reset($request);
+
+            return ['step' => 'email', 'email' => null, 'provider' => null, 'mode' => null, 'available' => false];
+        }
+
+        return [
+            'step' => 'upstream',
+            'email' => $route['email'],
+            'provider' => $rule->provider?->display_name,
+            'mode' => $rule->mode,
+            'available' => $signIn->usable($rule->provider),
+        ];
     }
 
     /**

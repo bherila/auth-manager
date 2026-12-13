@@ -32,7 +32,13 @@
         @if ($linkedIdentities !== null)
             <section aria-labelledby="linked-identities-heading" class="rounded-xl border border-border bg-card p-6" data-test="linked-identities">
                 <h2 id="linked-identities-heading" class="text-lg font-semibold">Linked sign-in</h2>
-                <p class="text-muted-foreground mt-2 text-sm">Other identity providers you can sign in through. They never change your account, your applications or your access here. Contact an administrator to link or unlink one.</p>
+                <p class="text-muted-foreground mt-2 text-sm">Other identity providers you can sign in through. They never change your account, your applications or your access here. To link one, choose it on the sign-in page while signed out; you then sign in here to confirm. Contact an administrator to unlink one.</p>
+                @if (session('status'))
+                    <p role="status" class="mt-3 text-sm">{{ session('status') }}</p>
+                @endif
+                @error('link')
+                    <p role="alert" class="border-destructive/40 bg-destructive/10 text-destructive mt-3 rounded-md border px-3 py-2 text-sm">{{ $message }}</p>
+                @enderror
                 @if ($linkedIdentities === [])
                     <p class="mt-4 text-sm">No other identity provider is linked to your account.</p>
                 @else

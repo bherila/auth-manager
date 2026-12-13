@@ -38,12 +38,12 @@ export function PasskeyLogin({ relatedRps = [] }: { relatedRps?: string[] }): Re
 
     // The page is about to navigate; a pending WebAuthn request would only
     // linger and block the next page's own ceremony.
-    const form = loginEl<HTMLFormElement>(LOGIN_DOM.passwordForm);
+    const forms = [LOGIN_DOM.passwordForm, LOGIN_DOM.routeForm].map((id) => loginEl<HTMLFormElement>(id));
     const onSubmit = (): void => abortPasskeyAutofill();
-    form?.addEventListener('submit', onSubmit);
+    forms.forEach((form) => form?.addEventListener('submit', onSubmit));
 
     return () => {
-      form?.removeEventListener('submit', onSubmit);
+      forms.forEach((form) => form?.removeEventListener('submit', onSubmit));
       abortPasskeyAutofill();
     };
   }, [supported]);

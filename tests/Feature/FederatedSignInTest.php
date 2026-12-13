@@ -1,0 +1,613 @@
+<?php
+
+namespace Tests\Feature;
+
+use BWH\Auth\Models\AuthAuditLog;
+use BWH\Auth\OAuth\AuthenticationRequirement;
+use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
+use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
+use BWH\AuthManager\Models\EmergencyAccessDesignation;
+use BWH\AuthManager\Models\IdentityProvider;
+use BWH\AuthManager\Models\LinkedIdentity;
+use BWH\AuthManager\Models\SignInRule;
+use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AuthenticationContext;
+use BWH\AuthManager\Services\Federation\FederatedSignIn;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Testing\TestResponse;
+use Tests\TestCase;
+
+/**
+ * The email-first sign-in page and the upstream sign-in flow (docs/federation.md, "Signing in").
+ * Issue #228, phase 1: A7, A8, A9, A19 to A21, A23 to A30, and gotchas G6, G7, G10, G13 to G16,
+ * G18, G20 and G49. Synthetic data only; the upstream Auth Manager instance is faked over HTTP.
+ */
+class FederatedSignInTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const ISSUER = 'https://kinship-id.example.test';
+
+    private const DOMAIN = 'family.example.test';
+
+    private const SUBJECT = 'UpstreamSubject7';
+
+    private const SECRET = 'synthetic-upstream-secret-marker';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        config([
+            'auth-manager.federation.enabled' => true,
+            'auth-manager.federation.allowed_issuers' => [],
+            'auth-manager.federation.client_secrets' => ['kinship-upstream' => self::SECRET],
+            'auth-manager.sign_in.code_after_password' => false,
+            'auth-manager.sign_in.trusted_devices' => false,
+        ]);
+        $this->fakeUpstream();
+    }
+
+    public function test_a9_a19_without_federation_or_an_enabled_rule_the_sign_in_page_is_unchanged(): void
+    {
+        $provider = $this->provider();
+        $rule = $this->rule($provider, enabled: false);
+        $this->get('/login')->assertOk()->assertSee('id="password-login-form"', false)->assertDontSee('id="email-route-form"', false);
+
+        $rule->forceFill(['enabled' => true])->save();
+        config(['auth-manager.federation.enabled' => false]);
+        $this->get('/login')->assertOk()->assertSee('id="password-login-form"', false)->assertDontSee('id="email-route-form"', false);
+        foreach (['/login/continue', '/login/change-email', '/login/federation/start'] as $url) {
+            $this->post($url, ['email' => 'person@'.self::DOMAIN])->assertNotFound();
+        }
+        $this->get('/login/federation/kinship/callback?code=c&state=s')->assertNotFound();
+    }
+
+    public function test_a20_g17_the_first_step_names_no_provider_issuer_domain_or_rule(): void
+    {
+        $this->rule($this->provider());
+
+        $this->get('/login')->assertOk()
+            ->assertSee('id="email-route-form"', false)
+            ->assertSee('id="passkey-login-mount"', false)
+            ->assertSee('autocomplete="username webauthn"', false)
+            ->assertDontSee('id="password-login-form"', false)
+            ->assertDontSee('Kinship')
+            ->assertDontSee('kinship')
+            ->assertDontSee(self::DOMAIN)
+            ->assertDontSee('sign_in_rule');
+    }
+
+    public function test_g18_known_and_unknown_addresses_in_a_routed_domain_get_the_same_answer(): void
+    {
+        $this->rule($this->provider());
+        User::factory()->create(['email' => 'known@'.self::DOMAIN]);
+
+        $known = $this->post('/login/continue', ['email' => 'known@'.self::DOMAIN]);
+        $knownPage = $this->get('/login')->getContent();
+        $this->post('/login/change-email');
+        $unknown = $this->post('/login/continue', ['email' => 'unknown@'.self::DOMAIN]);
+        $unknownPage = $this->get('/login')->getContent();
+
+        $this->assertSame($known->getStatusCode(), $unknown->getStatusCode());
+        $this->assertSame($known->headers->get('Location'), $unknown->headers->get('Location'));
+        $this->assertSame(
+            $this->withoutTokens(str_replace('known@', 'unknown@', $knownPage)),
+            $this->withoutTokens($unknownPage),
+        );
+    }
+
+    public function test_a21_an_address_that_matches_no_rule_continues_to_the_local_methods(): void
+    {
+        $this->rule($this->provider());
+        $person = User::factory()->create(['email' => 'person@elsewhere.example.test']);
+
+        $this->post('/login/continue', ['email' => 'person@elsewhere.example.test'])->assertRedirect('/login');
+        $this->get('/login')->assertOk()
+            ->assertSee('id="password-login-form"', false)
+            ->assertSee('value="person@elsewhere.example.test"', false)
+            ->assertSee('id="change-email"', false)
+            ->assertDontSee('Kinship');
+
+        $this->post('/login', ['email' => $person->email, 'password' => 'password'])->assertRedirect();
+        $this->assertAuthenticatedAs($person);
+    }
+
+    public function test_a24_a_linked_account_signs_in_as_the_same_local_subject(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+        $subject = $person->providerSubject();
+        $link = $this->link($person, $provider);
+
+        [$state, $query] = $this->startFlow('person@'.self::DOMAIN);
+        $this->assertSame('synthetic-client', $query['client_id']);
+        $this->assertSame(FederatedSignIn::callbackUrl($provider), $query['redirect_uri']);
+        $this->assertSame('identity:read', $query['scope']);
+        // G20: nothing about the typed address goes upstream.
+        $this->assertArrayNotHasKey('login_hint', $query);
+
+        $this->upstreamCallback($state)->assertRedirect();
+        $this->assertAuthenticatedAs($person);
+        $this->assertSame($subject, $person->fresh()->providerSubject());
+        $this->assertNotNull($link->fresh()->last_authenticated_at);
+        $this->assertNotNull($link->fresh()->window_renewed_at);
+        $this->assertSame('federated', AuthAuditLog::query()->where('event', AuthAuditLog::EVENT_LOGIN_SUCCEEDED)->sole()->auth_method);
+    }
+
+    public function test_a29_a_federated_sign_in_is_single_at_the_callback_time_whatever_the_upstream_reports(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+        $this->link($person, $provider);
+        $this->fakeUpstream(['acr' => 'phishing-resistant', 'amr' => ['hwk', 'otp'], 'auth_time' => now()->subDay()->timestamp]);
+
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->travel(30)->seconds();
+        $this->upstreamCallback($state)->assertRedirect();
+
+        $context = AuthenticationContext::for(request()->setUserResolver(fn () => $person), $person);
+        $this->assertNotNull($context);
+        $this->assertSame(AuthenticationRequirement::ACR_SINGLE, $context['acr']);
+        $this->assertSame(['fed'], $context['amr']);
+        $this->assertSame(now()->timestamp, $context['auth_time']);
+    }
+
+    public function test_a25_preferred_mode_keeps_the_local_methods_offered_and_working(): void
+    {
+        $this->rule($this->provider());
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+
+        $this->post('/login/continue', ['email' => $person->email])->assertRedirect('/login');
+        $this->get('/login')->assertOk()
+            ->assertSee('id="federation-start-form"', false)
+            ->assertSee('Continue with Kinship Directory')
+            ->assertSee('id="password-login-form"', false)
+            ->assertSee('id="passkey-login-mount"', false);
+
+        $this->post('/login', ['email' => $person->email, 'password' => 'password'])->assertRedirect();
+        $this->assertAuthenticatedAs($person);
+    }
+
+    public function test_the_redirect_prompt_goes_upstream_straight_after_the_address(): void
+    {
+        $this->rule($this->provider(), prompt: 'redirect');
+
+        $response = $this->post('/login/continue', ['email' => 'person@'.self::DOMAIN]);
+        $this->assertStringStartsWith(self::ISSUER.'/oauth/authorize?', (string) $response->headers->get('Location'));
+    }
+
+    public function test_a26_g6_an_unlinked_upstream_identity_is_never_linked_automatically_and_its_owner_links_it(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        // Same address upstream as an account here: still nothing links or signs in by address.
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->upstreamCallback($state)->assertRedirect('/login');
+        $this->assertGuest();
+        $this->assertSame(0, LinkedIdentity::query()->count());
+        $this->get('/login')->assertOk()
+            ->assertSee("isn't linked to an account here yet", false)
+            ->assertSee('id="password-login-form"', false);
+
+        $this->post('/login', ['email' => $person->email, 'password' => 'password'])
+            ->assertRedirect(route('auth-manager.settings.linked-identities.confirm'));
+        $this->assertSame(0, LinkedIdentity::query()->count());
+        $this->get('/settings/linked-identities/confirm')->assertOk()->assertSee('Link Kinship Directory');
+
+        $this->post('/settings/linked-identities')->assertRedirect(route('auth-manager.settings.account'));
+        $link = LinkedIdentity::query()->sole();
+        $this->assertSame($person->id, $link->user_id);
+        $this->assertSame(self::SUBJECT, $link->upstream_subject);
+        $this->assertSame('self', $link->linked_by);
+        $this->assertSame('upstream_sign_in', $link->verification_source);
+        $this->assertSame('person@'.self::DOMAIN, $link->verified_email);
+        $this->assertNotNull($link->last_authenticated_at);
+        $this->assertDatabaseHas('auth_audit_log', ['event' => 'linked_identity_bound']);
+
+        // The pending link is spent: it can't be linked again or to anyone else.
+        $this->post('/settings/linked-identities')->assertRedirect(route('auth-manager.settings.account'));
+        $this->assertSame(1, LinkedIdentity::query()->count());
+    }
+
+    public function test_a7_linking_needs_a_fresh_local_sign_in_and_a_federated_session_is_not_one(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+        $pending = [
+            FederatedSignIn::PENDING_LINK_KEY => [
+                'provider_id' => $provider->id, 'issuer' => self::ISSUER, 'subject' => self::SUBJECT,
+                'email' => 'person@'.self::DOMAIN, 'email_verified' => true, 'intended' => null, 'at' => now()->timestamp,
+            ],
+        ];
+
+        // A session without a recent credential presentation.
+        $this->signedIn($person, $pending)->post('/settings/linked-identities')
+            ->assertRedirect(route('auth-manager.settings.linked-identities.confirm'));
+        $this->assertSame(0, LinkedIdentity::query()->count());
+
+        // A federated sign-in, just now, is no proof for this account's own credentials either.
+        $this->signedIn($person, [...$pending, AuthenticationContext::SESSION_KEY => [
+            'user_id' => (string) $person->id, 'auth_time' => now()->timestamp, 'amr' => ['fed'], 'acr' => AuthenticationRequirement::ACR_SINGLE, 'presentation' => 'p',
+        ]])->post('/settings/linked-identities')->assertRedirect(route('auth-manager.settings.linked-identities.confirm'));
+        $this->assertSame(0, LinkedIdentity::query()->count());
+
+        // Without a completed upstream sign-in in this browser there is nothing to link.
+        $this->flushSession();
+        $this->signedIn($person, $this->fresh($person))->post('/settings/linked-identities')
+            ->assertRedirect(route('auth-manager.settings.account'));
+        $this->assertSame(0, LinkedIdentity::query()->count());
+    }
+
+    public function test_declining_the_link_returns_the_sign_in_to_where_it_was_going(): void
+    {
+        $this->rule($this->provider());
+        $person = User::factory()->create(['email' => 'person@elsewhere.example.test']);
+        $consent = 'http://localhost/oauth/authorize?client_id=synthetic&state=outer';
+
+        session(['url.intended' => $consent]);
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->upstreamCallback($state)->assertRedirect('/login');
+        $this->post('/login/federation/link/cancel')->assertRedirect('/login');
+        $this->get('/login')->assertDontSee("isn't linked to an account here yet", false);
+
+        $this->post('/login', ['email' => $person->email, 'password' => 'password'])->assertRedirect($consent);
+        $this->assertSame(0, LinkedIdentity::query()->count());
+    }
+
+    public function test_an_unlinked_upstream_sign_in_can_be_linked_for_ten_minutes_only(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->upstreamCallback($state)->assertRedirect('/login');
+        $this->travel(FederatedSignIn::PENDING_LINK_TTL + 1)->seconds();
+        $this->signedIn($person, $this->fresh($person))->post('/settings/linked-identities')
+            ->assertRedirect(route('auth-manager.settings.account'))->assertSessionHasErrors('link');
+        $this->assertSame(0, LinkedIdentity::query()->count());
+    }
+
+    public function test_an_emergency_access_administrator_cannot_link_itself(): void
+    {
+        $provider = $this->provider();
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        EmergencyAccessDesignation::query()->forceCreate(['user_id' => $admin->id, 'designated_by' => $admin->id, 'designated_at' => now()]);
+
+        $this->signedIn($admin, [...$this->fresh($admin), FederatedSignIn::PENDING_LINK_KEY => [
+            'provider_id' => $provider->id, 'issuer' => self::ISSUER, 'subject' => self::SUBJECT,
+            'email' => 'admin@'.self::DOMAIN, 'email_verified' => true, 'intended' => null, 'at' => now()->timestamp,
+        ]])->post('/settings/linked-identities')->assertRedirect(route('auth-manager.settings.account'))->assertSessionHasErrors('link');
+        $this->assertSame(0, LinkedIdentity::query()->count());
+    }
+
+    public function test_a6_a_retired_pair_neither_signs_in_nor_links_without_an_administrator(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $former = User::factory()->create();
+        $link = $this->link($former, $provider);
+        $link->forceFill(['user_id' => null, 'former_user_id' => $former->id, 'retired_at' => now(), 'retired_reason' => 'unlinked'])->save();
+
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->upstreamCallback($state)->assertRedirect('/login')->assertSessionHasErrors('federation');
+        $this->assertGuest();
+        $this->assertNull(session(FederatedSignIn::PENDING_LINK_KEY));
+    }
+
+    public function test_a_disabled_account_with_a_link_is_refused(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN, 'user_role' => 'disabled']);
+        $this->link($person, $provider);
+
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->upstreamCallback($state)->assertRedirect('/login')->assertSessionHasErrors('federation');
+        $this->assertGuest();
+    }
+
+    public function test_a23_change_email_leaves_no_pending_flow_usable(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $this->link(User::factory()->create(), $provider);
+
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->post('/login/change-email')->assertRedirect('/login');
+        $this->get('/login')->assertSee('id="email-route-form"', false);
+
+        $this->upstreamCallback($state)->assertRedirect('/login')->assertSessionHasErrors('federation');
+        $this->assertGuest();
+        $this->assertTokenNeverRequested();
+    }
+
+    public function test_a8_g15_a_callback_without_this_browsers_pending_flow_is_refused_before_the_code_is_used(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $this->link(User::factory()->create(), $provider);
+
+        $this->upstreamCallback('forged-state')->assertRedirect('/login')->assertSessionHasErrors('federation');
+
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        // Another browser: a session without this one's flow or binding.
+        $this->flushSession();
+        $this->upstreamCallback($state)->assertRedirect('/login')->assertSessionHasErrors('federation');
+        $this->assertGuest();
+        $this->assertTokenNeverRequested();
+    }
+
+    public function test_g7_a_callback_reaching_a_signed_in_browser_signs_nobody_in(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $other = User::factory()->create();
+        $this->link(User::factory()->create(), $provider);
+
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->actingAs($other);
+        $this->upstreamCallback($state)->assertRedirect(route('auth-manager.home'));
+        $this->assertAuthenticatedAs($other);
+        $this->assertTokenNeverRequested();
+    }
+
+    public function test_g10_a_missing_or_wrong_issuer_is_refused_before_the_code_is_used(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $this->link(User::factory()->create(), $provider);
+
+        foreach ([null, 'https://other-id.example.test'] as $issuer) {
+            [$state] = $this->startFlow('person@'.self::DOMAIN);
+            $this->upstreamCallback($state, $issuer)->assertRedirect('/login')->assertSessionHasErrors('federation');
+            $this->assertGuest();
+            $this->post('/login/change-email');
+        }
+        $this->assertTokenNeverRequested();
+    }
+
+    public function test_a_cancelled_upstream_sign_in_returns_to_the_routed_step(): void
+    {
+        $this->rule($this->provider());
+
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->get('/login/federation/kinship/callback?'.http_build_query(['error' => 'access_denied', 'state' => $state, 'iss' => self::ISSUER]))
+            ->assertRedirect('/login');
+        $this->get('/login')->assertSee('Sign-in with Kinship Directory was cancelled.')->assertSee('id="federation-start-form"', false);
+        $this->assertGuest();
+    }
+
+    public function test_a27_g13_each_flow_returns_to_the_request_it_started_from(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+        $this->link($person, $provider);
+        $first = 'http://localhost/oauth/authorize?client_id=first&redirect_uri=https%3A%2F%2Ffirst.example.test%2Fcb&scope=identity%3Aread&state=outer-one';
+        $second = 'http://localhost/oauth/authorize?client_id=second&redirect_uri=https%3A%2F%2Fsecond.example.test%2Fcb&scope=identity%3Aread&state=outer-two';
+
+        session(['url.intended' => $first]);
+        [$firstState, $firstQuery] = $this->startFlow('person@'.self::DOMAIN);
+        // A second tab starts its own authorization request and flow.
+        session(['url.intended' => $second]);
+        $response = $this->post('/login/federation/start');
+        $this->assertStringStartsWith(self::ISSUER.'/oauth/authorize?', (string) $response->headers->get('Location'));
+
+        // G11: the outer request's state never reaches the upstream.
+        $this->assertNotSame('outer-one', $firstQuery['state']);
+        $this->upstreamCallback($firstState)->assertRedirect($first);
+        $this->assertAuthenticatedAs($person);
+    }
+
+    public function test_g14_a_return_address_in_the_request_is_ignored(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $this->link(User::factory()->create(['email' => 'person@'.self::DOMAIN]), $provider);
+
+        $this->post('/login/continue', ['email' => 'person@'.self::DOMAIN, 'redirect' => 'https://attacker.example.test/']);
+        $start = $this->post('/login/federation/start?return=https%3A%2F%2Fattacker.example.test%2F', ['intended' => 'https://attacker.example.test/']);
+        parse_str((string) parse_url((string) $start->headers->get('Location'), PHP_URL_QUERY), $query);
+        $done = $this->upstreamCallback($query['state']);
+        $this->assertStringStartsNotWith('https://attacker.example.test', (string) $done->headers->get('Location'));
+    }
+
+    public function test_g16_a28_g38_no_upstream_artifact_or_secret_reaches_the_browser_or_the_session(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+        $this->link($person, $provider);
+
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $done = $this->upstreamCallback($state);
+        $location = (string) $done->headers->get('Location');
+        foreach (['upstream-code', $state, 'upstream-access-marker', 'upstream-refresh-marker', self::ISSUER, self::SUBJECT, self::SECRET] as $artifact) {
+            $this->assertStringNotContainsString($artifact, $location);
+        }
+        // The session keeps no upstream token, subject or secret (`_previous` is the browser's own
+        // request URL, which held the spent code).
+        $session = json_encode(array_diff_key(session()->all(), ['_previous' => true]), JSON_UNESCAPED_SLASHES) ?: '';
+        foreach (['upstream-code', 'upstream-access-marker', 'upstream-refresh-marker', self::ISSUER, self::SUBJECT, self::SECRET] as $artifact) {
+            $this->assertStringNotContainsString($artifact, $session);
+        }
+        foreach (AuthAuditLog::query()->get() as $row) {
+            $this->assertStringNotContainsString(self::SECRET, json_encode($row->toArray(), JSON_UNESCAPED_SLASHES) ?: '');
+            $this->assertStringNotContainsString('upstream-access-marker', json_encode($row->toArray(), JSON_UNESCAPED_SLASHES) ?: '');
+        }
+    }
+
+    public function test_g49_the_upstreams_email_verified_never_proves_the_local_address(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $person = User::factory()->unverified()->create(['email' => 'person@'.self::DOMAIN]);
+        $this->link($person, $provider);
+
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->upstreamCallback($state)->assertRedirect();
+        $this->assertAuthenticatedAs($person);
+        $this->assertNull($person->fresh()->email_verified_at);
+    }
+
+    public function test_a10_a17_a_provider_outside_the_deployment_limits_cannot_start(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider, prompt: 'redirect');
+        config(['auth-manager.federation.allowed_issuers' => ['https://other-id.example.test']]);
+
+        $this->post('/login/continue', ['email' => 'person@'.self::DOMAIN])->assertRedirect('/login');
+        $this->get('/login')->assertSee("Kinship Directory isn't available right now.", false)->assertDontSee('id="federation-start-form"', false);
+        $this->post('/login/federation/start')->assertRedirect('/login')->assertSessionHasErrors('email');
+
+        // A provider naming this instance's own issuer is refused as a second hop.
+        config(['auth-manager.federation.allowed_issuers' => []]);
+        $provider->forceFill(['issuer' => rtrim((string) config('app.url'), '/')])->save();
+        $this->post('/login/federation/start')->assertRedirect('/login')->assertSessionHasErrors('email');
+    }
+
+    public function test_a30_every_new_route_has_a_named_or_prefixed_throttle(): void
+    {
+        $names = [
+            'auth-manager.login.continue', 'auth-manager.login.change-email', 'auth-manager.login.federation.start',
+            'auth-manager.login.federation.callback', 'auth-manager.login.federation.link.cancel', 'auth-manager.settings.linked-identities.store',
+        ];
+        foreach ($names as $name) {
+            $route = Route::getRoutes()->getByName($name);
+            $this->assertNotNull($route, $name);
+            $throttles = array_filter($route->gatherMiddleware(), static fn (mixed $middleware): bool => is_string($middleware) && str_starts_with($middleware, 'throttle:'));
+            $this->assertCount(1, $throttles, $name);
+            $throttle = array_values($throttles)[0];
+            $this->assertTrue(str_starts_with($throttle, 'throttle:auth-manager.') || preg_match('/\Athrottle:\d+,\d+,auth-manager\./', $throttle) === 1, $name);
+        }
+    }
+
+    public function test_g19_routing_is_throttled_per_address(): void
+    {
+        $this->rule($this->provider());
+
+        for ($i = 0; $i < 5; $i++) {
+            $this->post('/login/continue', ['email' => 'person@'.self::DOMAIN])->assertRedirect('/login')->assertSessionDoesntHaveErrors();
+        }
+        $this->post('/login/continue', ['email' => 'Person@'.self::DOMAIN])->assertStatus(302)->assertSessionHasErrors('email');
+    }
+
+    public function test_the_administrator_payload_shows_the_callback_to_register_upstream(): void
+    {
+        $this->provider();
+        $admin = User::factory()->create(['user_role' => 'admin']);
+
+        $this->actingAs($admin)->getJson('/api/admin/federation')->assertOk()
+            ->assertJsonPath('providers.0.redirect_uri', url('/login/federation/kinship/callback'));
+    }
+
+    /**
+     * Fake the upstream instance's token and identity endpoints.
+     *
+     * @param  array<string, mixed>  $identity
+     */
+    private function fakeUpstream(array $identity = []): void
+    {
+        Http::fake([
+            self::ISSUER.'/oauth/token' => Http::response(['token_type' => 'Bearer', 'access_token' => 'upstream-access-marker', 'refresh_token' => 'upstream-refresh-marker', 'expires_in' => 300]),
+            self::ISSUER.'/api/oauth/user' => Http::response([
+                'sub' => self::SUBJECT, 'name' => 'Synthetic Person', 'email' => 'person@'.self::DOMAIN, 'email_verified' => true,
+                ...$identity,
+            ]),
+        ]);
+    }
+
+    private function assertTokenNeverRequested(): void
+    {
+        Http::assertNotSent(static fn (HttpRequest $request): bool => str_ends_with($request->url(), '/oauth/token'));
+    }
+
+    private function provider(): IdentityProvider
+    {
+        $provider = new IdentityProvider;
+        $provider->forceFill([
+            'key' => 'kinship', 'display_name' => 'Kinship Directory', 'type' => 'auth_manager', 'issuer' => self::ISSUER,
+            'client_id' => 'synthetic-client', 'client_secret_reference' => 'kinship-upstream', 'enabled' => true,
+            'callback_issuer_policy' => 'required',
+        ])->save();
+
+        return $provider;
+    }
+
+    private function rule(IdentityProvider $provider, bool $enabled = true, string $prompt = 'confirm'): SignInRule
+    {
+        $rule = new SignInRule;
+        $rule->forceFill([
+            'identity_provider_id' => $provider->id, 'enabled' => $enabled, 'mode' => 'preferred', 'upstream_prompt' => $prompt,
+            'fallback_mode' => 'never', 'fallback_methods' => null, 'refresh_window_days' => 7,
+        ])->save();
+        DB::table('sign_in_rule_domains')->insert([
+            'sign_in_rule_id' => $rule->id, 'domain' => self::DOMAIN, 'alias' => false,
+        ]);
+
+        return $rule;
+    }
+
+    private function link(User $user, IdentityProvider $provider): LinkedIdentity
+    {
+        $link = new LinkedIdentity;
+        $link->forceFill([
+            'user_id' => $user->id, 'identity_provider_id' => $provider->id, 'issuer' => $provider->issuer,
+            'upstream_subject' => self::SUBJECT, 'linked_by' => 'admin', 'linked_at' => now(), 'verification_source' => 'administrator',
+        ])->save();
+
+        return $link;
+    }
+
+    /** @return array{0: string, 1: array<string, string>} the upstream `state` and the authorization request's query */
+    private function startFlow(string $email): array
+    {
+        $this->post('/login/continue', ['email' => $email])->assertRedirect('/login');
+        $response = $this->post('/login/federation/start');
+        $location = (string) $response->headers->get('Location');
+        $this->assertStringStartsWith(self::ISSUER.'/oauth/authorize?', $location);
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+
+        return [(string) $query['state'], $query];
+    }
+
+    private function upstreamCallback(string $state, ?string $issuer = self::ISSUER): TestResponse
+    {
+        return $this->get('/login/federation/kinship/callback?'.http_build_query(array_filter(
+            ['code' => 'upstream-code', 'state' => $state, 'iss' => $issuer],
+            static fn (?string $value): bool => $value !== null,
+        )));
+    }
+
+    /** @param  array<string, mixed>  $session */
+    private function signedIn(User $user, array $session): static
+    {
+        // The stored row: defaults such as the role exist only once read back from the database.
+        $stored = $user->fresh();
+        $this->assertInstanceOf(User::class, $stored);
+
+        return $this->actingAs($stored)->withSession([EnsureCredentialVersion::SESSION_KEY => (int) $stored->credential_version, ...$session]);
+    }
+
+    /** @return array<string, mixed> a recent local credential presentation, as a sign-in records it */
+    private function fresh(User $user): array
+    {
+        return [RequireRecentPasskeyAuthentication::SESSION_KEY => ['user_id' => (string) $user->id, 'authenticated_at' => now()->timestamp]];
+    }
+
+    private function withoutTokens(string $html): string
+    {
+        return (string) preg_replace('/name="_token" value="[^"]*"|<meta name="csrf-token" content="[^"]*"/', '', $html);
+    }
+}

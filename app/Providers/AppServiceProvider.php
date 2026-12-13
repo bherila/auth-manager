@@ -100,6 +100,22 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        // The email-first sign-in step (docs/federation.md). Submitting any address at a routed domain
+        // reveals the rule, so this is the documented limit on that discovery: per address and per
+        // IP, the same answer whether or not an account exists.
+        RateLimiter::for('auth-manager.login-route', static function (Request $request): array {
+            $blocked = static fn (Request $request, array $headers) => redirect()->route('auth-manager.login')
+                ->withErrors(['email' => 'Too many sign-in attempts. Please try again in a minute.'])
+                ->withHeaders($headers);
+            $input = $request->input('email');
+            $email = hash('sha256', mb_strtolower(trim(is_string($input) ? $input : '')));
+
+            return [
+                Limit::perMinute(20)->by('login-route-ip:'.$request->ip())->response($blocked),
+                Limit::perMinute(5)->by('login-route-address:'.$email)->response($blocked),
+            ];
+        });
+
         // Self-service password reset. The address budgets apply whether or not an account
         // exists, so being throttled reveals nothing about the address.
         $resetBlocked = static fn (Request $request, array $headers) => back()
