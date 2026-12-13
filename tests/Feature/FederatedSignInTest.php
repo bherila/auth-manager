@@ -15,6 +15,7 @@ use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
@@ -303,6 +304,50 @@ class FederatedSignInTest extends TestCase
         $this->upstreamCallback($state)->assertRedirect('/login')->assertSessionHasErrors('federation');
         $this->assertGuest();
         $this->assertNull(session(FederatedSignIn::PENDING_LINK_KEY));
+    }
+
+    public function test_a_link_retired_while_the_callback_runs_signs_nobody_in(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+        $link = $this->link($person, $provider);
+
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        // An administrator unlinks it just after the callback found it and before it signs in.
+        $retired = false;
+        LinkedIdentity::retrieved(static function (LinkedIdentity $found) use (&$retired, $link): void {
+            if (! $retired && $found->is($link)) {
+                $retired = true;
+                DB::table('linked_identities')->where('id', $link->id)
+                    ->update(['user_id' => null, 'former_user_id' => $link->user_id, 'retired_at' => now(), 'retired_reason' => 'unlinked']);
+                DB::table('users')->where('id', $link->user_id)->increment('credential_version');
+            }
+        });
+
+        $this->upstreamCallback($state)->assertRedirect('/login')->assertSessionHasErrors('federation');
+        $this->assertTrue($retired);
+        $this->assertGuest();
+        $this->assertNull($link->fresh()->last_authenticated_at);
+    }
+
+    public function test_an_unlink_after_the_sign_in_ends_the_new_session_at_its_next_request(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+        $this->link($person, $provider);
+
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->upstreamCallback($state)->assertRedirect();
+        $this->assertSame((int) $person->fresh()->credential_version, session(EnsureCredentialVersion::SESSION_KEY));
+
+        // The unlink commits after the sign-in: it advances the generation the session carries.
+        DB::table('users')->where('id', $person->id)->increment('credential_version');
+        // A new request reads the account again, as a real one does.
+        Auth::forgetGuards();
+        $this->get('/settings')->assertRedirect();
+        $this->assertGuest();
     }
 
     public function test_a_disabled_account_with_a_link_is_refused(): void

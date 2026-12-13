@@ -81,6 +81,36 @@ final class LinkedIdentities
     }
 
     /**
+     * Confirm a link is still active for a sign-in through it and record that sign-in, under the
+     * locks unlinking takes in the same order (the account, then the link). Returns the account as
+     * read under that lock, whose credential generation the new session must carry: an unlink that
+     * commits later advances it and so ends the session at its next request. Null when the link was
+     * retired or rebound since it was found. An account that cannot sign in is returned unrecorded.
+     */
+    public function lockForSignIn(LinkedIdentity $link, IdentityProvider $provider): ?User
+    {
+        return DB::transaction(function () use ($link, $provider): ?User {
+            $user = $link->user_id === null ? null : User::query()->whereKey($link->user_id)->lockForUpdate()->first();
+            $locked = LinkedIdentity::query()->whereKey($link->getKey())->lockForUpdate()->first();
+            $lockedProvider = IdentityProvider::query()->whereKey($provider->getKey())->first();
+            if (! $user instanceof User || ! $locked instanceof LinkedIdentity || $locked->retired_at !== null
+                || $locked->user_id !== (int) $user->getKey()
+                || (int) $locked->identity_provider_id !== (int) $provider->getKey()
+                || ! $lockedProvider instanceof IdentityProvider || ! $lockedProvider->enabled
+                || ! hash_equals($lockedProvider->issuer, $locked->issuer)
+                || ! hash_equals($link->issuer, $locked->issuer)
+                || ! hash_equals($link->upstream_subject, $locked->upstream_subject)) {
+                return null;
+            }
+            if ($user->canLogin()) {
+                $this->recordUpstreamSignIn($locked, now());
+            }
+
+            return $user;
+        }, 3);
+    }
+
+    /**
      * Whether an issuer + subject pair has ever been linked, including a retired link. A claimed
      * pair is never taken over by its owner's own linking: only an administrator's binding does.
      */

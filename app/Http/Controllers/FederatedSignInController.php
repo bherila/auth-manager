@@ -162,14 +162,20 @@ class FederatedSignInController extends Controller
 
         $link = $this->links->activeLink($provider, $issuer, $subject);
         if ($link instanceof LinkedIdentity) {
-            $user = User::query()->find($link->user_id);
-            if (! $user instanceof User || ! $user->canLogin()) {
+            // Checked again under the locks unlinking takes: a link retired in between signs nobody in.
+            $user = $this->links->lockForSignIn($link, $provider);
+            if (! $user instanceof User) {
+                $this->auditLoginFailed($request, null, null, 'Federated sign-in through a retired link', 'federated');
+
+                return $this->failed("This {$provider->display_name} account can't sign in here. Ask an administrator.");
+            }
+            if (! $user->canLogin()) {
                 $this->auditLoginFailed($request, $user, null, 'Account disabled', 'federated');
 
                 return $this->failed('Your account is disabled. Please contact an administrator.');
             }
 
-            return $this->signInAs($request, $user, $link);
+            return $this->signInAs($request, $user);
         }
 
         // Linked once and retired: the pair stays claimed, and only an administrator binds it again.
@@ -194,7 +200,8 @@ class FederatedSignInController extends Controller
         return redirect()->route('auth-manager.login');
     }
 
-    private function signInAs(Request $request, User $user, LinkedIdentity $link): RedirectResponse
+    /** `$user` is the account as read under the link's lock: its credential generation goes into the session. */
+    private function signInAs(Request $request, User $user): RedirectResponse
     {
         $this->signIn->forgetPendingLink($request);
         Auth::login($user);
@@ -202,7 +209,6 @@ class FederatedSignInController extends Controller
         // The time of this callback, at the `single` rung, whatever the upstream reported. It is no
         // fresh proof for changing this account's own credentials (RequireRecentPasskeyAuthentication).
         AuthenticationContext::record($request, $user, self::AMR, AuthenticationRequirement::ACR_SINGLE);
-        $this->links->recordUpstreamSignIn($link, now());
         $this->signIn->finish($request);
         $this->auditLoginSucceeded($request, $user, 'federated');
 
