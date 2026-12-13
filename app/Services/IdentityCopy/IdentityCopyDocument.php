@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Services\IdentityCopy;
 
+use BWH\AuthManager\Models\User;
 use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 
@@ -172,7 +173,7 @@ final class IdentityCopyDocument
                 $user[$column] = self::timestamp($user[$column]);
             }
 
-            $email = strtolower(trim($user['email']));
+            $email = User::emailKey($user['email']);
             if (isset($ids[$id]) || isset($emails[$email])) {
                 throw new InvalidArgumentException("Subject {$id} is listed twice, or shares an email address with another entry.");
             }

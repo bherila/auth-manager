@@ -404,7 +404,7 @@ final class DirectoryTransfer
         }
         $emails = [];
         foreach ($tables['users'] as $user) {
-            $email = mb_strtolower(trim((string) $user['email']));
+            $email = User::emailKey((string) $user['email']);
             if ($email === '' || isset($emails[$email])) {
                 throw new InvalidArgumentException('Directory archive contains conflicting identity addresses.');
             }

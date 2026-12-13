@@ -127,6 +127,35 @@ class EmailKeyTest extends TestCase
         $this->assertFalse(User::query()->whereEmailKey('former@example.test')->exists());
     }
 
+    public function test_current_key_lookup_needs_only_the_indexed_query(): void
+    {
+        $user = User::factory()->create(['email' => 'ÉLAN@example.test']);
+        DB::enableQueryLog();
+        try {
+            $this->assertSame($user->id, User::firstHoldingEmail(User::query(), 'élan@example.test')?->id);
+            $queries = DB::getQueryLog();
+            $this->assertCount(1, $queries);
+            $this->assertStringContainsString('email_key', $queries[0]['query']);
+            $this->assertStringNotContainsString('auth_manager_email_key(', $queries[0]['query']);
+        } finally {
+            DB::disableQueryLog();
+            DB::flushQueryLog();
+        }
+    }
+
+    public function test_unicode_and_whitespace_match_before_a_missing_or_stale_key_is_repaired(): void
+    {
+        $user = User::factory()->create(['email' => 'previous@example.test']);
+        foreach ([null, 'previous@example.test'] as $key) {
+            DB::table('users')->where('id', $user->id)->update(['email' => "\tÉLAN@Example.test ", 'email_key' => $key]);
+
+            $this->assertSame($user->id, User::firstHoldingEmail(User::query(), 'élan@example.test')?->id);
+            $this->assertTrue(User::query()->whereEmailKey('élan@example.test')->exists());
+            $this->assertNull(User::firstHoldingEmail(User::query(), 'previous@example.test'));
+            $this->assertNull(User::firstHoldingEmail(User::query(), 'elan@example.test'));
+        }
+    }
+
     public function test_the_key_alone_decides_a_keyed_account_whatever_the_database_lower_cases(): void
     {
         Mail::fake();

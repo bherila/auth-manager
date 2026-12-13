@@ -147,6 +147,33 @@ class IdentityCopyTest extends TestCase
         $this->assertDatabaseCount('webauthn_credentials', 0);
     }
 
+    public function test_unicode_duplicates_are_refused_before_planning_or_raising_the_sequence(): void
+    {
+        $this->writeDocument(35, [$this->entry(1, 'ÉLAN@example.test'), $this->entry(2, ' élan@EXAMPLE.test ')]);
+        $before = $this->sequence()->next('users');
+        foreach ([false, true] as $apply) {
+            $this->assertSame(1, Artisan::call('identity:import', ['--input' => $this->documentPath, '--apply' => $apply]));
+            $this->assertStringContainsString('shares an email address', Artisan::output());
+            $this->assertStringNotContainsString('example.test', strtolower(Artisan::output()));
+            $this->assertSame($before, $this->sequence()->next('users'));
+            $this->assertDatabaseCount('users', 0);
+        }
+    }
+
+    public function test_unicode_case_only_reimport_keeps_the_subject_and_grant(): void
+    {
+        $entry = $this->entry(7, 'ÉLAN@example.test');
+        $this->writeDocument(35, [$entry]);
+        $arguments = ['--input' => $this->documentPath, '--apply' => true, '--grant-client' => [$this->client()]];
+        $this->artisan('identity:import', $arguments)->assertSuccessful();
+
+        $entry['email'] = 'élan@EXAMPLE.test';
+        $this->writeDocument(35, [$entry]);
+        $this->artisan('identity:import', $arguments)->expectsOutputToContain('users     created 0, unchanged 1')->assertSuccessful();
+        $this->assertDatabaseHas('users', ['id' => 7, 'subject' => '7', 'email' => 'ÉLAN@example.test']);
+        $this->assertDatabaseCount('oauth_client_grants', 1);
+    }
+
     public function test_rerun_after_apply_changes_nothing(): void
     {
         $client = $this->client();

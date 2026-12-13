@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Models;
 
 use BWH\AuthManager\Database\Factories\UserFactory;
+use BWH\AuthManager\Support\EmailAddressMatch;
 use BWH\AuthManager\Support\ProviderSubjects;
 use BWH\AuthManager\Support\SignInApplicationContext;
 use BWH\AuthManager\Support\TestLoginAddresses;
@@ -129,6 +130,14 @@ class User extends Authenticatable implements OAuthenticatable
      */
     public static function firstHoldingEmail(Builder $query, string $email): ?self
     {
+        // Use the unique index on the common path. Only a missing or stale key
+        // needs a scan of current addresses during a rolling upgrade.
+        $key = self::emailKey($email);
+        $user = (clone $query)->where('email_key', $key)->first();
+        if ($user !== null && self::emailKey((string) $user->email) === $key) {
+            return $user;
+        }
+
         return self::holdingEmail($query, $email)->first();
     }
 
@@ -158,9 +167,11 @@ class User extends Authenticatable implements OAuthenticatable
      */
     public static function constrainToEmailKey(Builder|QueryBuilder $query, string $email): Builder|QueryBuilder
     {
+        [$sql, $bindings] = EmailAddressMatch::predicate($query->getConnection(), 'email', $email);
+
         return $query->where(fn (Builder|QueryBuilder $inner) => $inner
             ->where('email_key', self::emailKey($email))
-            ->orWhereRaw('lower(trim(email)) = lower(?)', [trim($email)]));
+            ->orWhereRaw($sql, $bindings));
     }
 
     /**
