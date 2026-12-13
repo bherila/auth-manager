@@ -24,7 +24,8 @@ class EmbeddedIndexNamesTest extends EmbeddedTestCase
      * Tables created by a migration later than 2026_12_06_000000_prefix_provider_index_names. No
      * release ever left their indexes unprefixed, so the upgrade test does not pretend one did.
      */
-    private const CREATED_AFTER_THE_RENAME = ['provider_impersonations'];
+    private const CREATED_AFTER_THE_RENAME = ['provider_impersonations', 'identity_providers', 'sign_in_rules',
+        'sign_in_rule_domains', 'linked_identities', 'emergency_access_designations'];
 
     /**
      * Index names an earlier release let Laravel generate, spelled out since because the default
