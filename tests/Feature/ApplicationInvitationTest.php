@@ -507,6 +507,27 @@ class ApplicationInvitationTest extends TestCase
         $this->get('/invitations/accepted')->assertOk()->assertDontSee('could not be set up yet');
     }
 
+    /**
+     * The create-account form on an invitation or sign-up link stacks each label above its own
+     * full-width field, as the sign-in and password reset pages do. With labels wrapped inline
+     * around bare inputs, every field sat at its own ragged indent.
+     */
+    public function test_create_account_form_labels_each_field_above_it(): void
+    {
+        $created = $this->create('person@example.test')->json('invitation');
+        $link = $this->path($created['link']);
+        $this->assertNotNull($this->requestCode($link));
+
+        $page = $this->get($link)->assertOk()->assertSee('data-test="invitation-create-account"', false)->getContent();
+
+        foreach (['invitation-code', 'invitation-email', 'invitation-name', 'invitation-password', 'invitation-password-confirmation'] as $id) {
+            $this->assertMatchesRegularExpression('/<label[^>]*for="'.$id.'"/', $page, "No label points at {$id}.");
+            $this->assertSame(1, preg_match('/<input\b[^>]*\bid="'.$id.'"[^>]*>/', $page, $input), "No field {$id}.");
+            $this->assertMatchesRegularExpression('/\bclass="[^"]*\bw-full\b/', $input[0], "{$id} is not a full-width field.");
+        }
+        $this->assertStringNotContainsString('<label class="block">', $page);
+    }
+
     public function test_invitation_password_uses_instance_minimum_without_bypassing_email_verification(): void
     {
         config(['auth-manager.password_min_length' => 8]);
