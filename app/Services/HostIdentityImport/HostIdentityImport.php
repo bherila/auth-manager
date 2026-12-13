@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Services\HostIdentityImport;
 use BWH\AuthManager\Embedded\EmbeddedContext;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\IdentityCopy\TableSequence;
+use BWH\AuthManager\Support\EmailAddressMatch;
 use BWH\AuthManager\Support\Mount;
 use BWH\AuthManager\Support\ProviderSubjects;
 use Illuminate\Database\Connection;
@@ -274,10 +275,9 @@ class HostIdentityImport
         ])->fails()) {
             return $this->result($id, 'unsupported', 'invalid_profile');
         }
-        $email = mb_strtolower((string) $email);
-        $emailColumn = $this->host->getQueryGrammar()->wrap((string) $this->settings->column('email'));
-        if (User::constrainToEmailKey($this->provider->table('users'), $email)->exists()
-            || $this->host->table($this->settings->table)->whereRaw("lower({$emailColumn}) = ?", [$email])->count() !== 1) {
+        [$sql, $bindings] = EmailAddressMatch::predicate($this->host, (string) $this->settings->column('email'), (string) $email);
+        if (User::constrainToEmailKey($this->provider->table('users'), (string) $email)->exists()
+            || $this->host->table($this->settings->table)->whereRaw($sql, $bindings)->count() !== 1) {
             return $this->result($id, 'conflict', 'email_occupied_or_ambiguous');
         }
         $algorithm = match (config('hashing.driver', 'bcrypt')) {

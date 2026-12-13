@@ -251,6 +251,24 @@ class HostIdentityImportTest extends EmbeddedTestCase
         $this->assertSame('checkpoint_mismatch', $this->import(true, [$good])['accounts'][0]['reason']);
     }
 
+    public function test_unicode_host_address_includes_unselected_accounts_in_the_ambiguity_check(): void
+    {
+        $first = $this->hostUser(['email' => 'ÉLAN@example.test']);
+        $this->assertSame('new_identity', $this->import(false)['accounts'][0]['reason']);
+
+        $this->hostUser(['email' => 'élan@EXAMPLE.test']);
+        $this->assertSame('email_occupied_or_ambiguous', $this->import(true, [$first])['accounts'][0]['reason']);
+        $this->assertSame(['email_occupied_or_ambiguous', 'email_occupied_or_ambiguous'], array_column($this->import(false)['accounts'], 'reason'));
+        $this->assertNothingImported();
+    }
+
+    public function test_unicode_host_address_is_copied_with_its_directory_key(): void
+    {
+        $id = $this->hostUser(['email' => 'ÉLAN@example.test']);
+        $this->assertFalse($this->import(true)['failed']);
+        $this->assertDatabaseHas('users', ['id' => $id, 'email_key' => 'élan@example.test'], 'auth-manager');
+    }
+
     public function test_a_second_host_account_with_the_same_address_is_ambiguous(): void
     {
         $this->hostUser(['email' => 'shared@example.test']);

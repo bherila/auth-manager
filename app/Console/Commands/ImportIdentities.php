@@ -242,7 +242,7 @@ class ImportIdentities extends Command
                 }
 
                 return $column === 'email'
-                    ? strtolower(trim((string) $here)) !== strtolower(trim((string) $there))
+                    ? User::emailKey((string) $here) !== User::emailKey((string) $there)
                     : (string) $here !== (string) $there;
             });
 

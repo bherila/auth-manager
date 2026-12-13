@@ -318,8 +318,18 @@ without a key and changes addresses without updating it. The current release
 recomputes the key whenever it saves an account, and its lookups also match an
 account on its address, keeping only an account whose current address has the
 key, so a stale key neither hides an account at its current address nor
-reaches it through its former one. A later release recomputes every key and
-drops the address match.
+reaches it through its former one. An ordinary lookup tries the unique key
+first and checks the current address. The SQLite fallback and embedded host
+import use the same PHP comparison as the directory, including Unicode case
+conversion. Selected identity imports check the same keys before reserving
+subjects, both in preview and when applying a copy.
+
+After the last older writer has stopped, check all rows, including deleted
+accounts, for conflicts using the trimmed, lower-cased addresses. Resolve
+conflicts before repairing the affected records. Saving a complete user model
+recomputes its key. Keep the fallback and nullable column until a follow-up
+migration has recomputed all remaining keys and verified that every key
+matches its address. Never combine accounts to clear a conflict.
 
 ## Identity and session lifecycle
 
