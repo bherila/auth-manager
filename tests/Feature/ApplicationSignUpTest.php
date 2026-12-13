@@ -76,6 +76,33 @@ class ApplicationSignUpTest extends TestCase
         $this->assertMatchesRegularExpression('/\bclass="[^"]*\bw-full\b/', $field[0]);
     }
 
+    /**
+     * Every state of the sign-up page sits in the same card as the sign-in page and the
+     * sign-up link it leads to, with the shared primary button rather than a bare outline.
+     */
+    public function test_every_sign_up_state_uses_the_sign_in_card_and_primary_button(): void
+    {
+        $assertCard = function (string $page, string $state): void {
+            $this->assertStringContainsString('data-test="sign-up-card"', $page, "{$state}: not in the card.");
+            $this->assertStringNotContainsString('rounded border px-4 py-2', $page, "{$state}: a bare outline button.");
+        };
+
+        $assertCard($this->get(self::PAGE)->assertOk()->getContent(), 'signed out');
+        $this->post(self::PAGE, ['email' => 'Newcomer@example.test'])->assertRedirect(self::PAGE);
+        $assertCard($this->get(self::PAGE)->assertOk()->assertSee('data-test="sign-up-sent"', false)->getContent(), 'link sent');
+
+        app(ApplicationAccessLists::class)->remove($this->application, ApplicationAccessEntry::keyFor(ApplicationAccessEntry::PRINCIPAL_EVERYONE));
+        app(AccessListAdministration::class)->deactivate($this->application->fresh());
+        $person = User::factory()->create(['user_role' => 'user']);
+        $this->actingAs($person)->withSession([EnsureCredentialVersion::SESSION_KEY => (int) $person->credential_version]);
+
+        $assertCard($this->get(self::PAGE)->assertOk()->assertSee('Sign up with this account')->getContent(), 'signed in');
+        $this->post(self::PAGE)->assertRedirect(self::PAGE);
+        $joined = $this->get(self::PAGE)->assertOk()->assertSee('data-test="sign-up-joined"', false)->getContent();
+        $assertCard($joined, 'joined');
+        $this->assertMatchesRegularExpression('/<a\b[^>]*href="https:\/\/app\.example\.test[^"]*"[^>]*class="[^"]*\bbg-primary\b/', $joined);
+    }
+
     public function test_someone_without_an_account_signs_up_through_an_emailed_link_and_is_admitted_as_a_registration(): void
     {
         $this->get(self::PAGE)->assertOk()->assertSee('Sign up for Synthetic Application')->assertSee('Email me a link');
