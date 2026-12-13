@@ -29,6 +29,21 @@
             <p class="text-muted-foreground my-3 text-sm">Passkeys belong to the domain where you register them. They are never copied between providers. Keep access to your email or password before removing a passkey. A passkey sign-in may require signing in again on your next visit.</p>
             <x-ui.button :href="route('auth-manager.settings.passkeys')" variant="outline">Manage passkeys</x-ui.button>
         </section>
+        @if ($linkedIdentities !== null)
+            <section aria-labelledby="linked-identities-heading" class="rounded-xl border border-border bg-card p-6" data-test="linked-identities">
+                <h2 id="linked-identities-heading" class="text-lg font-semibold">Linked sign-in</h2>
+                <p class="text-muted-foreground mt-2 text-sm">Other identity providers you can sign in through. They never change your account, your applications or your access here. Contact an administrator to link or unlink one.</p>
+                @if ($linkedIdentities === [])
+                    <p class="mt-4 text-sm">No other identity provider is linked to your account.</p>
+                @else
+                    <ul class="mt-4 space-y-2">
+                        @foreach ($linkedIdentities as $linked)
+                            <li class="text-sm"><span class="font-medium">{{ $linked['provider']['display_name'] ?? 'Removed provider' }}</span> <span class="text-muted-foreground">linked {{ $linked['linked_at'] }}</span></li>
+                        @endforeach
+                    </ul>
+                @endif
+            </section>
+        @endif
         @if ($trustedDevices !== null)
             <section aria-labelledby="trusted-devices-heading" class="rounded-xl border border-border bg-card p-6">
                 <h2 id="trusted-devices-heading" class="text-lg font-semibold">Trusted browsers</h2>

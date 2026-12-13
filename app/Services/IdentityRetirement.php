@@ -7,6 +7,7 @@ use BWH\AuthManager\Models\IdentityTombstone;
 use BWH\AuthManager\Models\IdentityTombstoneClient;
 use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Federation\LinkedIdentities;
 use BWH\AuthManager\Support\ReconciliationClientRegistry;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -41,6 +42,9 @@ final class IdentityRetirement
                 'oauth_client_name' => (string) $client->name,
             ]);
         }
+        // Its upstream identities resolve to nothing from now on, and stay claimed so they are
+        // never linked to anyone else without an explicit new binding (docs/federation.md).
+        app(LinkedIdentities::class)->retireForAccount($locked);
         $locked->disabled_at ??= $now;
         $this->administrators->invalidateAuthority($locked);
         app(RememberedProviderLogins::class)->forgetUser((string) $locked->getAuthIdentifier());
