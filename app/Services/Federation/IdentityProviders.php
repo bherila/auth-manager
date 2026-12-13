@@ -1,0 +1,131 @@
+<?php
+
+namespace BWH\AuthManager\Services\Federation;
+
+use BWH\AuthManager\Models\IdentityProvider;
+use BWH\AuthManager\Models\LinkedIdentity;
+use BWH\AuthManager\Models\SignInRule;
+use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\ProviderAdministrators;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Administering upstream identity providers (docs/federation.md, "Identity providers"). Every change
+ * needs recent authentication and stays inside the deployment limits ({@see FederationLimits}):
+ * the issuer must be permitted and never this provider's own, and the client secret is a reference
+ * deployment configuration declares. Every change is audited with the names of the changed fields.
+ */
+final class IdentityProviders
+{
+    /** Fields an administrator may change after creation. The key and type are fixed. */
+    public const MUTABLE = ['display_name', 'issuer', 'client_id', 'client_secret_reference', 'enabled', 'callback_issuer_policy'];
+
+    public function __construct(
+        private readonly ProviderAdministrators $administrators,
+        private readonly FederationLimits $limits,
+        private readonly FederationAudit $audit,
+    ) {}
+
+    /**
+     * @param  array{key: string, display_name: string, type: string, issuer: string, client_id: string, client_secret_reference: string|null, enabled: bool, callback_issuer_policy: string}  $attributes
+     */
+    public function create(Request $request, User $actor, array $attributes): IdentityProvider
+    {
+        return DB::transaction(function () use ($request, $actor, $attributes): IdentityProvider {
+            $this->administrators->actor($this->administrators->lockDirectory(), $actor, $request, recent: true);
+            $this->assertWithinLimits($attributes['issuer'], $attributes['client_secret_reference']);
+            if (IdentityProvider::query()->where('key', $attributes['key'])->exists()) {
+                throw ValidationException::withMessages(['key' => 'Another identity provider already uses this key.']);
+            }
+            $this->assertIssuerUnclaimed($attributes['issuer'], null);
+            $provider = new IdentityProvider;
+            $provider->forceFill($attributes);
+            $this->save($provider);
+            $this->audit->provider($request, $actor, FederationAudit::EVENT_PROVIDER_CREATED, $provider, array_keys($attributes));
+
+            return $provider;
+        }, 3);
+    }
+
+    /** @param array<string, mixed> $changes a subset of {@see self::MUTABLE} */
+    public function update(Request $request, User $actor, IdentityProvider $provider, array $changes): IdentityProvider
+    {
+        return DB::transaction(function () use ($request, $actor, $provider, $changes): IdentityProvider {
+            $this->administrators->actor($this->administrators->lockDirectory(), $actor, $request, recent: true);
+            $locked = IdentityProvider::query()->whereKey($provider->getKey())->lockForUpdate()->firstOrFail();
+            $locked->forceFill(array_intersect_key($changes, array_flip(self::MUTABLE)));
+            $changed = array_keys($locked->getDirty());
+            if ($changed === []) {
+                return $locked;
+            }
+            $this->assertWithinLimits($locked->issuer, $locked->client_secret_reference);
+            if ($locked->isDirty('issuer')) {
+                $this->assertIssuerUnclaimed($locked->issuer, (int) $locked->getKey());
+                // Links record the issuer they were made under; changing it would orphan them.
+                if (LinkedIdentity::query()->where('identity_provider_id', $locked->getKey())->exists()) {
+                    throw ValidationException::withMessages(['issuer' => 'This provider has linked identities, so its issuer cannot change. Add a new provider instead.']);
+                }
+            }
+            $this->save($locked);
+            $this->audit->provider($request, $actor, FederationAudit::EVENT_PROVIDER_UPDATED, $locked, $changed);
+
+            return $locked;
+        }, 3);
+    }
+
+    /**
+     * Delete a provider no rule and no active link uses. Its retired links keep their issuer and
+     * subject, so the pairs stay claimed and resolve to no account.
+     */
+    public function delete(Request $request, User $actor, IdentityProvider $provider): void
+    {
+        DB::transaction(function () use ($request, $actor, $provider): void {
+            $this->administrators->actor($this->administrators->lockDirectory(), $actor, $request, recent: true);
+            $locked = IdentityProvider::query()->whereKey($provider->getKey())->lockForUpdate()->firstOrFail();
+            if (SignInRule::query()->where('identity_provider_id', $locked->getKey())->exists()) {
+                throw ValidationException::withMessages(['provider' => 'Delete or move the sign-in rules that use this provider first.']);
+            }
+            if (LinkedIdentity::query()->active()->where('identity_provider_id', $locked->getKey())->exists()) {
+                throw ValidationException::withMessages(['provider' => 'Unlink the identities linked through this provider first, or disable it instead.']);
+            }
+            // Explicit, not left to the foreign key, so every connection behaves alike.
+            LinkedIdentity::query()->where('identity_provider_id', $locked->getKey())->update(['identity_provider_id' => null]);
+            $locked->delete();
+            $this->audit->provider($request, $actor, FederationAudit::EVENT_PROVIDER_DELETED, $locked, []);
+        }, 3);
+    }
+
+    private function assertWithinLimits(string $issuer, ?string $secretReference): void
+    {
+        $issuerRefusal = $this->limits->issuerRefusal($issuer);
+        if ($issuerRefusal !== null) {
+            throw ValidationException::withMessages(['issuer' => $issuerRefusal]);
+        }
+        $secretRefusal = $this->limits->secretReferenceRefusal($secretReference);
+        if ($secretRefusal !== null) {
+            throw ValidationException::withMessages(['client_secret_reference' => $secretRefusal]);
+        }
+    }
+
+    /** Two providers with one issuer would make a callback ambiguous. */
+    private function assertIssuerUnclaimed(string $issuer, ?int $own): void
+    {
+        $holder = IdentityProvider::query()->where('issuer', $issuer)->get(['id', 'issuer'])
+            ->first(static fn (IdentityProvider $provider): bool => $provider->issuer === $issuer && (int) $provider->getKey() !== $own);
+        if ($holder !== null) {
+            throw ValidationException::withMessages(['issuer' => 'Another identity provider already has this issuer.']);
+        }
+    }
+
+    private function save(IdentityProvider $provider): void
+    {
+        try {
+            $provider->save();
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(['key' => 'Another identity provider already uses this key or issuer.']);
+        }
+    }
+}

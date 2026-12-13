@@ -6,6 +6,7 @@ use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
+use BWH\AuthManager\Services\Federation\EmergencyAccessGuard;
 use BWH\AuthManager\Services\Invitations\RequestingClient;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -80,6 +81,9 @@ final class ProviderAdministrators
     /** @param Collection<int, User> $users */
     public function preserveRecoveryAdministrator(Collection $users, User $target, string $action): void
     {
+        // While a required sign-in rule exists, one designated emergency-access administrator must
+        // still be able to sign in locally (docs/federation.md).
+        app(EmergencyAccessGuard::class)->preserve($users, $target, $action);
         if ($target->canLogin() && $target->hasRole('admin')
             && $users->filter(static fn (User $user): bool => $user->canLogin() && $user->hasRole('admin'))->count() <= 1) {
             throw ValidationException::withMessages(['user' => "The last active provider administrator cannot be {$action}."]);

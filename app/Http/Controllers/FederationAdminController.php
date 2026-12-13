@@ -1,0 +1,214 @@
+<?php
+
+namespace BWH\AuthManager\Http\Controllers;
+
+use BWH\AuthManager\Models\IdentityProvider;
+use BWH\AuthManager\Models\SignInRule;
+use BWH\AuthManager\Models\SignInRuleDomain;
+use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Federation\FederationLimits;
+use BWH\AuthManager\Services\Federation\IdentityProviders;
+use BWH\AuthManager\Services\Federation\SignInRules;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Identity providers and sign-in rules for provider administrators (docs/federation.md). Reads
+ * always answer, so the screens can show the configuration read-only; writes answer 404 while
+ * federation is off (the route group's RequireFederation) and need recent authentication.
+ */
+final class FederationAdminController extends Controller
+{
+    public function __construct(
+        private readonly FederationLimits $limits,
+        private readonly IdentityProviders $providers,
+        private readonly SignInRules $rules,
+    ) {}
+
+    public function index(): JsonResponse
+    {
+        return response()->json([
+            'deployment' => $this->limits->payload(),
+            'providers' => IdentityProvider::query()->orderBy('key')->get()
+                ->map(fn (IdentityProvider $provider): array => $this->providerPayload($provider))->values(),
+            'rules' => SignInRule::query()->with(['provider', 'domains'])->orderBy('id')->get()
+                ->map(fn (SignInRule $rule): array => $this->rulePayload($rule))->values(),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function storeProvider(Request $request): JsonResponse
+    {
+        $input = $request->validate([
+            'key' => ['required', 'string', 'max:64', 'regex:'.IdentityProvider::KEY_PATTERN],
+            'display_name' => ['required', 'string', 'max:120'],
+            'type' => ['required', 'string', Rule::in(IdentityProvider::TYPES)],
+            'issuer' => ['required', 'string', 'max:255'],
+            'client_id' => ['required', 'string', 'max:191'],
+            'client_secret_reference' => ['present', 'nullable', 'string', 'max:64'],
+            'enabled' => ['required', 'boolean'],
+            'callback_issuer_policy' => ['required', 'string', Rule::in(IdentityProvider::CALLBACK_ISSUER_POLICIES)],
+        ]);
+        $provider = $this->providers->create($request, $this->actor($request), [
+            'key' => $input['key'],
+            'display_name' => $input['display_name'],
+            'type' => $input['type'],
+            'issuer' => $input['issuer'],
+            'client_id' => $input['client_id'],
+            'client_secret_reference' => $input['client_secret_reference'],
+            'enabled' => (bool) $input['enabled'],
+            'callback_issuer_policy' => $input['callback_issuer_policy'],
+        ]);
+
+        return response()->json(['provider' => $this->providerPayload($provider)], 201);
+    }
+
+    public function updateProvider(Request $request, IdentityProvider $provider): JsonResponse
+    {
+        $input = $request->validate([
+            'key' => ['prohibited'],
+            'type' => ['prohibited'],
+            'display_name' => ['sometimes', 'string', 'max:120'],
+            'issuer' => ['sometimes', 'string', 'max:255'],
+            'client_id' => ['sometimes', 'string', 'max:191'],
+            'client_secret_reference' => ['sometimes', 'nullable', 'string', 'max:64'],
+            'enabled' => ['sometimes', 'boolean'],
+            'callback_issuer_policy' => ['sometimes', 'string', Rule::in(IdentityProvider::CALLBACK_ISSUER_POLICIES)],
+        ]);
+        if (array_key_exists('enabled', $input)) {
+            $input['enabled'] = (bool) $input['enabled'];
+        }
+        $updated = $this->providers->update($request, $this->actor($request), $provider, $input);
+
+        return response()->json(['provider' => $this->providerPayload($updated)]);
+    }
+
+    public function destroyProvider(Request $request, IdentityProvider $provider): Response
+    {
+        $this->providers->delete($request, $this->actor($request), $provider);
+
+        return response()->noContent();
+    }
+
+    public function storeRule(Request $request): JsonResponse
+    {
+        $input = $request->validate([
+            'provider' => ['required', 'string', 'max:64'],
+            ...$this->ruleRules(required: true),
+        ]);
+        $rule = $this->rules->create($request, $this->actor($request), $this->provider($input['provider']), [
+            'domain' => $input['domain'],
+            'aliases' => array_values($input['aliases'] ?? []),
+            'enabled' => (bool) $input['enabled'],
+            'mode' => $input['mode'],
+            'upstream_prompt' => $input['upstream_prompt'],
+            'fallback_mode' => $input['fallback_mode'],
+            'fallback_methods' => array_values($input['fallback_methods'] ?? []),
+            'refresh_window_days' => (int) ($input['refresh_window_days'] ?? SignInRule::REFRESH_WINDOW_DEFAULT_DAYS),
+        ]);
+
+        return response()->json(['rule' => $this->rulePayload($rule)], 201);
+    }
+
+    public function updateRule(Request $request, SignInRule $rule): JsonResponse
+    {
+        $input = $request->validate([
+            'provider' => ['sometimes', 'string', 'max:64'],
+            ...$this->ruleRules(required: false),
+        ]);
+        $provider = array_key_exists('provider', $input) ? $this->provider($input['provider']) : null;
+        unset($input['provider']);
+        $updated = $this->rules->update($request, $this->actor($request), $rule, $provider, $input);
+
+        return response()->json(['rule' => $this->rulePayload($updated)]);
+    }
+
+    public function destroyRule(Request $request, SignInRule $rule): Response
+    {
+        $this->rules->delete($request, $this->actor($request), $rule);
+
+        return response()->noContent();
+    }
+
+    /** @return array<string, list<mixed>> */
+    private function ruleRules(bool $required): array
+    {
+        $presence = $required ? 'required' : 'sometimes';
+
+        return [
+            'domain' => [$presence, 'string', 'max:253'],
+            'aliases' => ['sometimes', 'array', 'max:'.(SignInRule::MAX_DOMAINS - 1)],
+            'aliases.*' => ['string', 'max:253'],
+            'enabled' => [$presence, 'boolean'],
+            'mode' => [$presence, 'string', Rule::in(SignInRule::MODES)],
+            'upstream_prompt' => [$presence, 'string', Rule::in(SignInRule::UPSTREAM_PROMPTS)],
+            'fallback_mode' => [$presence, 'string', Rule::in(SignInRule::FALLBACK_MODES)],
+            'fallback_methods' => ['sometimes', 'array', 'max:'.count(SignInRule::FALLBACK_METHODS)],
+            'fallback_methods.*' => ['string', 'distinct', Rule::in(SignInRule::FALLBACK_METHODS)],
+            'refresh_window_days' => ['sometimes', 'integer', 'min:1', 'max:'.SignInRule::REFRESH_WINDOW_MAX_DAYS],
+            // Automatic linking is not part of this release (docs/federation.md): refused, not ignored.
+            'automatic_linking' => ['prohibited'],
+        ];
+    }
+
+    private function provider(string $key): IdentityProvider
+    {
+        $provider = IdentityProvider::query()->where('key', $key)->first();
+        if (! $provider instanceof IdentityProvider || $provider->key !== $key) {
+            throw ValidationException::withMessages(['provider' => 'No identity provider has this key.']);
+        }
+
+        return $provider;
+    }
+
+    /** @return array<string, mixed> Never the secret itself: only its reference and whether deployment configuration holds it. */
+    private function providerPayload(IdentityProvider $provider): array
+    {
+        return [
+            'key' => $provider->key,
+            'display_name' => $provider->display_name,
+            'type' => $provider->type,
+            'issuer' => $provider->issuer,
+            'client_id' => $provider->client_id,
+            'client_secret_reference' => $provider->client_secret_reference,
+            'client_secret_configured' => $provider->client_secret_reference !== null
+                && $this->limits->secretReferenceRefusal($provider->client_secret_reference) === null,
+            'enabled' => $provider->enabled,
+            'callback_issuer_policy' => $provider->callback_issuer_policy,
+            'created_at' => $provider->created_at?->toISOString(),
+            'updated_at' => $provider->updated_at?->toISOString(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function rulePayload(SignInRule $rule): array
+    {
+        $domains = $rule->domains;
+        $own = $domains->first(static fn (SignInRuleDomain $domain): bool => ! $domain->alias);
+
+        return [
+            'id' => (int) $rule->getKey(),
+            'provider' => $rule->provider->key,
+            'domain' => $own?->domain,
+            'aliases' => $domains->filter(static fn (SignInRuleDomain $domain): bool => $domain->alias)->pluck('domain')->values()->all(),
+            'enabled' => $rule->enabled,
+            'mode' => $rule->mode,
+            'upstream_prompt' => $rule->upstream_prompt,
+            'fallback_mode' => $rule->fallback_mode,
+            'fallback_methods' => $rule->fallback_methods ?? [],
+            'refresh_window_days' => $rule->refresh_window_days,
+            'created_at' => $rule->created_at?->toISOString(),
+            'updated_at' => $rule->updated_at?->toISOString(),
+        ];
+    }
+
+    private function actor(Request $request): User
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        return $actor;
+    }
+}
