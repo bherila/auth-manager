@@ -64,18 +64,18 @@ final class AuditLogBrowser
             } else {
                 // '!' escapes on every engine; a backslash would need doubling on MySQL only.
                 $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
-                $people = User::withTrashed()->where(fn (Builder $where) => $where->whereRaw('lower(name) like ? escape \'!\'', [$like])->orWhereRaw('lower(email) like ? escape \'!\'', [$like]))
-                    ->limit(200)->get(['id', 'email']);
+                // Matched in the database, however many people match: pagination applies to the
+                // events alone.
+                $people = fn (string $column) => User::withTrashed()->select($column)
+                    ->where(fn (Builder $where) => $where->whereRaw('lower(name) like ? escape \'!\'', [$like])->orWhereRaw('lower(email) like ? escape \'!\'', [$like]));
                 $query->where(function (Builder $where) use ($like, $people): void {
                     $where->whereRaw('lower(event) like ? escape \'!\'', [$like])
                         ->orWhereRaw('lower(email) like ? escape \'!\'', [$like])
-                        ->orWhereRaw('lower(reason) like ? escape \'!\'', [$like]);
-                    if ($people->isNotEmpty()) {
+                        ->orWhereRaw('lower(reason) like ? escape \'!\'', [$like])
+                        ->orWhereIn('user_id', $people('id'))
+                        ->orWhereIn('acting_user_id', $people('id'))
                         // A failed sign-in names the person only by the address that was typed.
-                        $ids = $people->pluck('id')->all();
-                        $where->orWhereIn('user_id', $ids)->orWhereIn('acting_user_id', $ids)
-                            ->orWhereIn('email', $people->pluck('email')->filter()->values()->all());
-                    }
+                        ->orWhereIn('email', $people('email')->whereNotNull('email'));
                 });
             }
         }

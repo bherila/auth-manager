@@ -68,6 +68,19 @@ class AuditLogBrowserTest extends TestCase
         $this->assertCount(5, $this->ids(['from' => '2026-05-01']));
     }
 
+    public function test_a_name_search_finds_events_of_every_matching_person(): void
+    {
+        // More matching people than any fixed cap: the newest event belongs to the last one.
+        $people = User::factory()->count(205)->sequence(fn ($sequence) => ['name' => 'Sam Sample '.$sequence->index, 'email' => 'person'.$sequence->index.'@example.test'])->create();
+        $last = $people->last();
+        $event = $this->event('logged_out', ['user_id' => $last->id]);
+        $typed = $this->event('login_failed', ['email' => $last->email, 'succeeded' => false]);
+        $this->event('logged_out', ['user_id' => $this->person->id]);
+
+        $this->assertSame([$typed, $event], $this->ids(['q' => 'sam sample']));
+        $this->assertSame([$typed, $event], $this->ids(['q' => 'Sam Sample 204']));
+    }
+
     public function test_pages_follow_a_cursor(): void
     {
         $ids = [];
