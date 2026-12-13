@@ -3,10 +3,12 @@
 namespace BWH\AuthManager\Http\Controllers;
 
 use BWH\Auth\Models\PasskeyCredential;
+use BWH\AuthManager\Models\EmergencyAccessDesignation;
 use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\DirectoryAdminService;
+use BWH\AuthManager\Services\Federation\LinkedIdentities;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use BWH\AuthManager\Support\ProviderSubjects;
 use Closure;
@@ -371,7 +373,7 @@ class DirectoryAdminController extends Controller
     }
 
     /**
-     * Payloads for a page of people, from four queries in all rather than four per person.
+     * Payloads for a page of people, from a fixed number of queries in all rather than several per person.
      *
      * @param  list<User>  $users
      * @return list<array{
@@ -391,7 +393,9 @@ class DirectoryAdminController extends Controller
      *     client_ids:list<string>,
      *     direct_client_ids:list<string>,
      *     group_ids:list<int>,
-     *     opted_out_group_ids:list<int>
+     *     opted_out_group_ids:list<int>,
+     *     linked_identities:list<array<string, mixed>>,
+     *     emergency_access:bool
      * }>
      */
     private function userPayloads(array $users): array
@@ -425,8 +429,12 @@ class DirectoryAdminController extends Controller
             ->pluck('aggregate', 'user_id');
         $administrators = app(ProviderAdministrators::class);
         $bounces = self::bounceReasons($users);
+        // Federation (docs/federation.md): a list in every contract, empty while nothing is linked.
+        $links = app(LinkedIdentities::class)->payloads($ids);
+        $emergency = EmergencyAccessDesignation::query()->whereIn('user_id', $ids)->pluck('user_id')
+            ->map(static fn (mixed $id): int => (int) $id)->all();
 
-        return array_map(static function (User $user) use ($grants, $groups, $optOuts, $passkeys, $administrators, $bounces): array {
+        return array_map(static function (User $user) use ($grants, $groups, $optOuts, $passkeys, $administrators, $bounces, $links, $emergency): array {
             $id = (int) $user->getKey();
             $own = $grants->get($id, collect());
 
@@ -461,6 +469,8 @@ class DirectoryAdminController extends Controller
                     ->map(static fn (object $optOut): int => (int) $optOut->access_group_id)
                     ->values()
                     ->all(),
+                'linked_identities' => $links[$id] ?? [],
+                'emergency_access' => in_array($id, $emergency, true),
             ];
         }, $users);
     }

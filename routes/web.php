@@ -12,11 +12,14 @@ use BWH\AuthManager\Http\Controllers\ConfirmApplicationAccessController;
 use BWH\AuthManager\Http\Controllers\ConfirmProviderAdministrationController;
 use BWH\AuthManager\Http\Controllers\DirectoryAdminController;
 use BWH\AuthManager\Http\Controllers\EmailProofController;
+use BWH\AuthManager\Http\Controllers\EmergencyAccessAdminController;
+use BWH\AuthManager\Http\Controllers\FederationAdminController;
 use BWH\AuthManager\Http\Controllers\HomeController;
 use BWH\AuthManager\Http\Controllers\IdentityLifecycleController;
 use BWH\AuthManager\Http\Controllers\ImpersonationAdminController;
 use BWH\AuthManager\Http\Controllers\InvitationAcceptanceController;
 use BWH\AuthManager\Http\Controllers\InviteCodeController;
+use BWH\AuthManager\Http\Controllers\LinkedIdentityAdminController;
 use BWH\AuthManager\Http\Controllers\LoginController;
 use BWH\AuthManager\Http\Controllers\MailDeliveryController;
 use BWH\AuthManager\Http\Controllers\OAuthUserController;
@@ -24,6 +27,7 @@ use BWH\AuthManager\Http\Controllers\PasswordResetController;
 use BWH\AuthManager\Http\Controllers\SignUpController;
 use BWH\AuthManager\Http\Middleware\ApplicationAccessResponse;
 use BWH\AuthManager\Http\Middleware\Authenticate;
+use BWH\AuthManager\Http\Middleware\RequireFederation;
 use BWH\AuthManager\Http\Middleware\RequireProviderAdmin;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
 use BWH\AuthManager\Support\Mount;
@@ -111,6 +115,33 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
         Route::put('/groups/{group}/auto-join', [AccessGroupAdminController::class, 'setAutoJoin'])->whereNumber('group');
         Route::put('/groups/{group}/clients/{client}', [AccessGroupAdminController::class, 'addClient'])->whereNumber('group');
         Route::delete('/groups/{group}/clients/{client}', [AccessGroupAdminController::class, 'removeClient'])->whereNumber('group');
+        // Identity federation (docs/federation.md). Reads always answer, read-only while it is off;
+        // writes answer 404 until AUTH_MANAGER_FEDERATION_ENABLED. Each write has its own bucket.
+        Route::get('/federation', [FederationAdminController::class, 'index']);
+        Route::middleware(RequireFederation::class)->prefix('/federation')->group(function (): void {
+            Route::post('/providers', [FederationAdminController::class, 'storeProvider'])
+                ->middleware('throttle:20,1,auth-manager.federation.providers.store');
+            Route::patch('/providers/{provider}', [FederationAdminController::class, 'updateProvider'])
+                ->where('provider', '[a-z][a-z0-9-]{0,63}')->middleware('throttle:20,1,auth-manager.federation.providers.update');
+            Route::delete('/providers/{provider}', [FederationAdminController::class, 'destroyProvider'])
+                ->where('provider', '[a-z][a-z0-9-]{0,63}')->middleware('throttle:20,1,auth-manager.federation.providers.destroy');
+            Route::post('/rules', [FederationAdminController::class, 'storeRule'])
+                ->middleware('throttle:20,1,auth-manager.federation.rules.store');
+            Route::patch('/rules/{rule}', [FederationAdminController::class, 'updateRule'])
+                ->whereNumber('rule')->middleware('throttle:20,1,auth-manager.federation.rules.update');
+            Route::delete('/rules/{rule}', [FederationAdminController::class, 'destroyRule'])
+                ->whereNumber('rule')->middleware('throttle:20,1,auth-manager.federation.rules.destroy');
+        });
+        Route::get('/users/{user}/linked-identities', [LinkedIdentityAdminController::class, 'index'])->whereNumber('user');
+        Route::post('/users/{user}/linked-identities', [LinkedIdentityAdminController::class, 'store'])
+            ->whereNumber('user')->middleware([RequireFederation::class, 'throttle:10,1,auth-manager.linked-identities.store']);
+        Route::delete('/users/{user}/linked-identities/{linkedIdentity}', [LinkedIdentityAdminController::class, 'destroy'])
+            ->whereNumber('user')->whereNumber('linkedIdentity')->middleware('throttle:10,1,auth-manager.linked-identities.destroy');
+        Route::get('/emergency-access', [EmergencyAccessAdminController::class, 'index']);
+        Route::put('/users/{user}/emergency-access', [EmergencyAccessAdminController::class, 'update'])
+            ->whereNumber('user')->middleware('throttle:10,1,auth-manager.emergency-access.update');
+        Route::delete('/users/{user}/emergency-access', [EmergencyAccessAdminController::class, 'destroy'])
+            ->whereNumber('user')->middleware('throttle:10,1,auth-manager.emergency-access.destroy');
         Route::get('/access-lists', [AccessListAdminController::class, 'applications']);
         Route::prefix('/applications/{application:key}/access')->group(function (): void {
             Route::get('/', [AccessListAdminController::class, 'index']);

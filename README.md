@@ -77,6 +77,13 @@ Restoring the provider database from a backup follows the
 [restore runbook](docs/recovery.md): raise the recovery epoch and reapply what the
 backup lost from the hourly off-box audit copy.
 
+## Identity federation
+
+An installation can delegate sign-in for selected email domains to another Auth Manager instance
+while keeping its own directory and subjects. It is off by default, and this release has only the
+data model, deployment limits, administrator endpoints and the stored emergency-access designation:
+nobody signs in through an upstream yet. See [identity federation](docs/federation.md).
+
 ## Stack
 
 Laravel 13 on PHP 8.5, with [`bherila/auth-laravel`](https://github.com/bherila/auth-laravel)

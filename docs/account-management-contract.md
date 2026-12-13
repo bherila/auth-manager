@@ -62,7 +62,10 @@ continues to the provider normally; settings and administration are unchanged.
 
 Bound consumers link to provider credential controls and reject local credential
 mutations. Keep a tested, explicitly designated, unbound local emergency
-administrator before restricting local sign-in. Passkey credentials remain bound
+administrator before restricting local sign-in. The designation is stored and
+audited (`PUT /api/admin/users/{user}/emergency-access`, see
+[identity federation](federation.md#emergency-access)), and a designated account
+cannot be linked to an upstream identity. Passkey credentials remain bound
 to their original RP ID and subject/user handle. A
 [portable whole-directory move](portable-directory.md) may copy compatible
 credentials with those values unchanged; mismatches fail closed or require an

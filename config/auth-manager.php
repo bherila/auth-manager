@@ -100,6 +100,33 @@ if ($impersonationMinutes === false) {
     throw new InvalidArgumentException('AUTH_MANAGER_IMPERSONATION_MINUTES must be an integer from 1 to 60.');
 }
 
+// Identity federation (docs/federation.md): limits the administrator screens cannot exceed.
+// Issuers an upstream provider may have, comma-separated and compared exactly. Embedded, the list is
+// mandatory: an empty list permits no upstream at all.
+$federationIssuers = [];
+foreach (array_filter(array_map('trim', explode(',', (string) env('AUTH_MANAGER_FEDERATION_ISSUERS', ''))), static fn (string $issuer): bool => $issuer !== '') as $federationIssuer) {
+    AuthManagerProfile::validatedAbsoluteUrl($federationIssuer, 'AUTH_MANAGER_FEDERATION_ISSUERS');
+    if (str_ends_with($federationIssuer, '/')) {
+        throw new InvalidArgumentException('AUTH_MANAGER_FEDERATION_ISSUERS entries must not end in a slash.');
+    }
+    $federationIssuers[] = $federationIssuer;
+}
+// Client secrets for upstream providers, by reference. A provider stores only a reference name;
+// the secret is read from AUTH_MANAGER_FEDERATION_SECRET_<NAME> (upper case, dashes as
+// underscores) for each name listed here, and from nowhere else.
+$federationSecrets = [];
+foreach (array_filter(array_map('trim', explode(',', (string) env('AUTH_MANAGER_FEDERATION_SECRET_REFERENCES', ''))), static fn (string $name): bool => $name !== '') as $secretReference) {
+    if (preg_match('/\A[a-z][a-z0-9-]{0,62}\z/', $secretReference) !== 1) {
+        throw new InvalidArgumentException('AUTH_MANAGER_FEDERATION_SECRET_REFERENCES must list names of lowercase letters, digits and dashes.');
+    }
+    $secretVariable = 'AUTH_MANAGER_FEDERATION_SECRET_'.strtoupper(str_replace('-', '_', $secretReference));
+    $secretValue = env($secretVariable);
+    if (! is_string($secretValue) || $secretValue === '') {
+        throw new InvalidArgumentException("{$secretVariable} must be set for the listed secret reference.");
+    }
+    $federationSecrets[$secretReference] = $secretValue;
+}
+
 return [
     'password_min_length' => $passwordMinLength,
     // New accounts get a random ULID as their subject instead of their id (docs/identity-subjects.md).
@@ -182,6 +209,13 @@ return [
         'minutes' => $impersonationMinutes,
         'allow_admin_targets' => $signInSetting('AUTH_MANAGER_IMPERSONATION_ALLOW_ADMIN_TARGETS', false),
         'notify_target' => $signInSetting('AUTH_MANAGER_IMPERSONATION_NOTIFY_TARGET', true),
+    ],
+    // Identity federation (docs/federation.md). Off: the provider and rule screens are read-only,
+    // every federation write answers 404, and sign-in is unchanged.
+    'federation' => [
+        'enabled' => $signInSetting('AUTH_MANAGER_FEDERATION_ENABLED', false),
+        'allowed_issuers' => $federationIssuers,
+        'client_secrets' => $federationSecrets,
     ],
     'profile' => $profile->value,
     'application_registration' => [

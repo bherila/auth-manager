@@ -215,6 +215,10 @@ host can act as the signed-in person at the provider:
 This is accepted for a single-application instance. An installation that needs the
 boundary should run the provider on its own origin (standalone).
 
+For the same reason, [identity federation](federation.md) changes always need recent
+authentication, and embedded an upstream's issuer must be listed in
+`AUTH_MANAGER_FEDERATION_ISSUERS`: with the list empty, no upstream can be configured at all.
+
 ## Tables
 
 Tables are created on the `auth-manager` connection, so they carry its prefix

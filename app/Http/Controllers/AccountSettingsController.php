@@ -4,6 +4,8 @@ namespace BWH\AuthManager\Http\Controllers;
 
 use BWH\AuthManager\Models\TrustedDevice;
 use BWH\AuthManager\Services\AccountSettingsService;
+use BWH\AuthManager\Services\Federation\FederationLimits;
+use BWH\AuthManager\Services\Federation\LinkedIdentities;
 use BWH\AuthManager\Services\TrustedDevices;
 use Closure;
 use Illuminate\Http\JsonResponse;
@@ -18,6 +20,10 @@ final class AccountSettingsController extends Controller
     {
         return response()->view('settings.account', [
             'person' => $request->user(),
+            // Shown only while federation is enabled (docs/federation.md); always a list.
+            'linkedIdentities' => app(FederationLimits::class)->enabled()
+                ? app(LinkedIdentities::class)->payloads([(int) $request->user()->getKey()])[(int) $request->user()->getKey()]
+                : null,
             'trustedDevices' => TrustedDevices::enabled()
                 ? $trustedDevices->listFor($request->user())->map(static fn (TrustedDevice $device): array => [
                     'device' => $device,
