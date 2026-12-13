@@ -284,6 +284,24 @@ class LoginController extends Controller
         return redirect()->intended(app(SignInApplicationContext::class)->landingUrl($request));
     }
 
+    /**
+     * End a password's emailed-code challenge left open in this browser (another tab), when the
+     * person signs in another way: its attempt can no longer be used, and the package's pending
+     * second-factor keys go, so nothing treats the new session as half signed in.
+     */
+    public static function retireOpenPasswordChallenge(Request $request): void
+    {
+        $token = $request->session()->get(self::PASSWORD_CHALLENGE_SESSION_KEY.'.token');
+        if (is_string($token) && $token !== '') {
+            TwoFactorAttempt::query()->where('token', $token)->update(['is_used' => true]);
+        }
+        $request->session()->forget([
+            self::PASSWORD_CHALLENGE_SESSION_KEY,
+            (string) config('bherila-auth.two_factor.session_user_key'),
+            (string) config('bherila-auth.two_factor.session_remember_key'),
+        ]);
+    }
+
     private function livePasswordChallenge(Request $request): ?TwoFactorAttempt
     {
         $token = $request->session()->get(self::PASSWORD_CHALLENGE_SESSION_KEY.'.token');

@@ -87,12 +87,15 @@ class FederatedSignInController extends Controller
 
     public function callback(Request $request, IdentityProvider $provider): RedirectResponse
     {
-        // A callback reaching a signed-in browser is never someone's sign-in: auth-laravel would
-        // refuse it too, and nothing here is exchanged.
-        if ($request->user() !== null) {
-            return redirect()->route('auth-manager.home');
-        }
         $flow = $this->signIn->pullFlow($request, $provider);
+        // A callback reaching a signed-in browser is never a sign-in: auth-laravel would refuse it
+        // too, and its code is never exchanged. When this browser started the flow (a second tab,
+        // finished after the first signed in), it still returns to the request it started from.
+        if ($request->user() !== null) {
+            return $flow !== null && $flow['intended'] !== null
+                ? redirect()->to($flow['intended'])
+                : redirect()->route('auth-manager.home');
+        }
         if ($flow === null || ! $this->signIn->usable($provider)) {
             $this->auditLoginFailed($request, null, null, 'Federated sign-in has no pending flow', 'federated');
 
@@ -122,14 +125,18 @@ class FederatedSignInController extends Controller
     {
         // The sign-in returns where it was going before the link was offered, not to the link page.
         $pending = $this->signIn->pendingLink($request);
-        if ($pending !== null && $request->user() === null) {
-            $this->restoreIntended($request, $pending['intended']);
-        }
         $this->signIn->forgetPendingLink($request);
+        if ($request->user() === null) {
+            if ($pending !== null) {
+                $this->restoreIntended($request, $pending['intended']);
+            }
 
-        return $request->user() !== null
-            ? redirect()->route('auth-manager.settings.account')
-            : redirect()->route('auth-manager.login');
+            return redirect()->route('auth-manager.login');
+        }
+
+        return ($pending['intended'] ?? null) !== null
+            ? redirect()->to($pending['intended'])
+            : redirect()->route('auth-manager.settings.account');
     }
 
     private function startFor(Request $request, SignInRule $rule): RedirectResponse
@@ -204,6 +211,9 @@ class FederatedSignInController extends Controller
     private function signInAs(Request $request, User $user): RedirectResponse
     {
         $this->signIn->forgetPendingLink($request);
+        // A password's emailed-code challenge left open in another tab would hold this session as
+        // half signed in, as LoginController::finishOnTrustedDevice() also prevents.
+        LoginController::retireOpenPasswordChallenge($request);
         Auth::login($user);
         $request->session()->regenerate();
         // The time of this callback, at the `single` rung, whatever the upstream reported. It is no

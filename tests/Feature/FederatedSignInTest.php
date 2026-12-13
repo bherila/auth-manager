@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use BWH\Auth\Models\AuthAuditLog;
+use BWH\Auth\Models\TwoFactorAttempt;
 use BWH\Auth\OAuth\AuthenticationRequirement;
+use BWH\AuthManager\Http\Controllers\LoginController;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\EmergencyAccessDesignation;
@@ -18,6 +20,8 @@ use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -265,6 +269,23 @@ class FederatedSignInTest extends TestCase
         $this->assertSame(0, LinkedIdentity::query()->count());
     }
 
+    public function test_declining_the_link_after_signing_in_resumes_the_application(): void
+    {
+        $this->rule($this->provider());
+        $person = User::factory()->create(['email' => 'person@elsewhere.example.test']);
+        $consent = 'http://localhost/oauth/authorize?client_id=synthetic&state=outer';
+
+        session(['url.intended' => $consent]);
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->upstreamCallback($state)->assertRedirect('/login');
+        $this->post('/login', ['email' => $person->email, 'password' => 'password'])
+            ->assertRedirect(route('auth-manager.settings.linked-identities.confirm'));
+
+        $this->post('/login/federation/link/cancel')->assertRedirect($consent);
+        $this->assertAuthenticatedAs($person);
+        $this->assertSame(0, LinkedIdentity::query()->count());
+    }
+
     public function test_an_unlinked_upstream_sign_in_can_be_linked_for_ten_minutes_only(): void
     {
         $provider = $this->provider();
@@ -453,6 +474,52 @@ class FederatedSignInTest extends TestCase
         $this->assertNotSame('outer-one', $firstQuery['state']);
         $this->upstreamCallback($firstState)->assertRedirect($first);
         $this->assertAuthenticatedAs($person);
+    }
+
+    public function test_a27_a_second_tab_finishing_after_the_first_signed_in_returns_to_its_own_request(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+        $this->link($person, $provider);
+        $first = 'http://localhost/oauth/authorize?client_id=first&state=outer-one';
+        $second = 'http://localhost/oauth/authorize?client_id=second&state=outer-two';
+
+        session(['url.intended' => $first]);
+        [$firstState] = $this->startFlow('person@'.self::DOMAIN);
+        session(['url.intended' => $second]);
+        $location = (string) $this->post('/login/federation/start')->headers->get('Location');
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $secondQuery);
+
+        $this->upstreamCallback($firstState)->assertRedirect($first);
+        $this->assertAuthenticatedAs($person);
+        // The second callback signs nobody in and spends no code, but its tab resumes its request.
+        $this->upstreamCallback($secondQuery['state'])->assertRedirect($second);
+        $this->assertAuthenticatedAs($person);
+        Http::assertSentCount(2);
+    }
+
+    public function test_a_password_challenge_left_open_in_another_tab_ends_with_a_federated_sign_in(): void
+    {
+        Mail::fake();
+        Notification::fake();
+        config(['auth-manager.sign_in.code_after_password' => true]);
+        $provider = $this->provider();
+        $this->rule($provider);
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+        $this->link($person, $provider);
+
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        // Another tab: a password accepted, its emailed code not yet entered.
+        $this->post('/login', ['email' => $person->email, 'password' => 'password'])->assertRedirect('/login');
+        $token = session(LoginController::PASSWORD_CHALLENGE_SESSION_KEY.'.token');
+        $this->assertIsString($token);
+
+        $this->upstreamCallback($state)->assertRedirect();
+        $this->assertAuthenticatedAs($person);
+        $this->assertNull(session(LoginController::PASSWORD_CHALLENGE_SESSION_KEY));
+        $this->assertNull(session((string) config('bherila-auth.two_factor.session_user_key')));
+        $this->assertTrue((bool) TwoFactorAttempt::query()->where('token', $token)->value('is_used'));
     }
 
     public function test_g14_a_return_address_in_the_request_is_ignored(): void
