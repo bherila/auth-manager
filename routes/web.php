@@ -6,8 +6,10 @@ use BWH\AuthManager\Http\Controllers\AccessInvitationController;
 use BWH\AuthManager\Http\Controllers\AccessListAdminController;
 use BWH\AuthManager\Http\Controllers\AccountSettingsController;
 use BWH\AuthManager\Http\Controllers\ApplicationAccessController;
+use BWH\AuthManager\Http\Controllers\ApplicationIconAdminController;
 use BWH\AuthManager\Http\Controllers\ApplicationRegistryController;
 use BWH\AuthManager\Http\Controllers\ApplicationSignInReturnController;
+use BWH\AuthManager\Http\Controllers\AuditLogController;
 use BWH\AuthManager\Http\Controllers\ConfirmApplicationAccessController;
 use BWH\AuthManager\Http\Controllers\ConfirmProviderAdministrationController;
 use BWH\AuthManager\Http\Controllers\DirectoryAdminController;
@@ -97,9 +99,11 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
     Route::get('/admin/applications', [ApplicationRegistryController::class, 'page'])->name('admin.applications');
     Route::get('/admin/identity-lifecycle', [IdentityLifecycleController::class, 'page'])->name('admin.identity-lifecycle');
     Route::get('/admin/mail-delivery', [MailDeliveryController::class, 'page'])->name('admin.mail-delivery');
+    Route::get('/admin/audit-log', [AuditLogController::class, 'page'])->name('admin.audit-log');
 
     Route::prefix('/api/admin')->group(function (): void {
         Route::post('/confirm', ConfirmProviderAdministrationController::class)->middleware('throttle:5,1');
+        Route::get('/applications', [ApplicationRegistryController::class, 'index'])->name('admin.applications.index');
         Route::post('/applications', [ApplicationRegistryController::class, 'store'])->name('admin.applications.store');
         Route::put('/applications/{application}', [ApplicationRegistryController::class, 'update'])->name('admin.applications.update');
         Route::get('/identity-lifecycle', [IdentityLifecycleController::class, 'index']);
@@ -159,9 +163,24 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
             ->whereNumber('user')->middleware('throttle:10,1,auth-manager.emergency-access.update');
         Route::delete('/users/{user}/emergency-access', [EmergencyAccessAdminController::class, 'destroy'])
             ->whereNumber('user')->middleware('throttle:10,1,auth-manager.emergency-access.destroy');
+        Route::get('/users/{user}/applications', [AccessListAdminController::class, 'personApplications'])->whereNumber('user');
+        // The audit log, read-only (docs/audit-log.md). An export is its own, smaller budget.
+        Route::get('/audit-log', [AuditLogController::class, 'index'])->middleware('throttle:120,1,auth-manager.audit-log.index');
+        Route::get('/audit-log/export', [AuditLogController::class, 'export'])->middleware('throttle:5,1,auth-manager.audit-log.export');
+        // Launcher icons (docs/application-registry.md, "Icons"). A lookup and an import fetch from
+        // the application's own site, so they share a small budget.
+        Route::prefix('/applications/{application:key}/icon')->group(function (): void {
+            Route::post('/lookup', [ApplicationIconAdminController::class, 'lookup'])->middleware('throttle:10,1,auth-manager.application-icon.fetch');
+            Route::post('/import', [ApplicationIconAdminController::class, 'import'])->middleware('throttle:10,1,auth-manager.application-icon.fetch');
+            Route::post('/upload', [ApplicationIconAdminController::class, 'upload'])->middleware('throttle:20,1,auth-manager.application-icon.upload');
+            Route::put('/', [ApplicationIconAdminController::class, 'update'])->middleware('throttle:20,1,auth-manager.application-icon.update');
+            Route::delete('/', [ApplicationIconAdminController::class, 'destroy'])->middleware('throttle:20,1,auth-manager.application-icon.destroy');
+        });
         Route::get('/access-lists', [AccessListAdminController::class, 'applications']);
         Route::prefix('/applications/{application:key}/access')->group(function (): void {
             Route::get('/', [AccessListAdminController::class, 'index']);
+            Route::post('/activation', [AccessListAdminController::class, 'activate'])->middleware('throttle:20,1,auth-manager.access-list.activate');
+            Route::delete('/activation', [AccessListAdminController::class, 'deactivate'])->middleware('throttle:20,1,auth-manager.access-list.deactivate');
             Route::put('/entries', [AccessListAdminController::class, 'update']);
             Route::delete('/entries/{entry}', [AccessListAdminController::class, 'destroy'])->whereNumber('entry');
             Route::get('/effective/{user}', [AccessListAdminController::class, 'effective'])->whereNumber('user');

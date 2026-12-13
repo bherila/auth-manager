@@ -9,6 +9,9 @@ export default defineConfig({
             input: [
                 'resources/css/app.css',
                 'resources/js/app.js',
+                'resources/js/shell.tsx',
+                'resources/js/admin-applications.tsx',
+                'resources/js/audit-log.tsx',
                 'resources/js/login.tsx',
                 'resources/js/admin-directory.tsx',
                 'resources/js/passkey-management.tsx',

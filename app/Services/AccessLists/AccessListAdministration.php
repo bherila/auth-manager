@@ -120,7 +120,7 @@ class AccessListAdministration
     {
         $signUp = in_array($application->key, (array) config('auth-manager.application_registration.applications', []), true);
         if ($apply && $signUp && $everyone === null) {
-            throw ValidationException::withMessages(['application' => "Sign-up through {$application->key} is enabled. Its list keeps it open only by allowing Everyone, which also allows every existing account: choose --everyone or --close-sign-up."]);
+            throw ValidationException::withMessages(['application' => "Sign-up through {$application->key} is enabled. Its list keeps it open only by allowing Everyone, which also allows every existing account: choose whether to allow Everyone or to close sign-up (--everyone or --close-sign-up from the command line)."]);
         }
 
         try {

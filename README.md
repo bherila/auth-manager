@@ -28,6 +28,11 @@ may sign in and who may invite. The same document covers admissions, invite allo
 invite codes (provider-owned or created by the application, with an optional payload)
 and the redemption ledger applications read with their client credentials.
 
+Provider administrators manage applications, their access lists and icons on one
+**Applications** page, browse and export the [audit log](docs/audit-log.md), and move between
+the provider's pages with a shared [navigation](docs/navigation.md) that carries the same
+application switcher relying applications use.
+
 ## Directory administration
 
 Active provider administrators can use `/admin/users` to create people, change

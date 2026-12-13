@@ -371,7 +371,7 @@ class ApplicationAccessRolesUiTest extends TestCase
     {
         $this->actor->update(['user_role' => 'user']);
 
-        $this->get('/applications/manage')->assertOk()->assertDontSee('Example Application');
+        $this->assertStringNotContainsString('Example Application', $this->mainContent($this->get('/applications/manage')->assertOk()));
         $this->get('/applications/example-app/access')->assertForbidden();
         Http::assertNothingSent();
     }
@@ -874,5 +874,14 @@ class ApplicationAccessRolesUiTest extends TestCase
         $response = $this->post('/applications/example-app/access/browse', $input)->assertRedirect();
 
         return $this->get($response->headers->get('Location'));
+    }
+
+    /** The page's own content: the shared navigation lists the person's applications on every page. */
+    private function mainContent(TestResponse $response): string
+    {
+        $html = (string) $response->getContent();
+        $start = strpos($html, '<main');
+
+        return $start === false ? $html : substr($html, $start, (int) strrpos($html, '</main>') - $start);
     }
 }

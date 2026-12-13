@@ -107,7 +107,7 @@ final class DefaultApplicationHomeTest extends TestCase
     public function test_provider_administrators_keep_the_provider_home(string $roles): void
     {
         $this->user->update(['user_role' => $roles]);
-        $this->actingAs($this->user)->get('/')->assertOk()->assertViewIs('welcome')->assertSee('Directory administration');
+        $this->actingAs($this->user)->get('/')->assertOk()->assertViewIs('welcome')->assertSee('data-nav="people"', false);
     }
 
     public static function administratorRoles(): array

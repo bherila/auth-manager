@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends('layouts.shell')
 
 @push('head')
     <meta name="robots" content="noindex, nofollow, noarchive" />
@@ -6,7 +6,7 @@
 
 @section('title', 'Account and security')
 
-@section('content')
+@section('page')
     <main class="mx-auto max-w-2xl space-y-8 px-4 py-10">
         <a href="{{ route('auth-manager.home') }}" class="text-muted-foreground text-sm underline">Back to home</a>
         <header>

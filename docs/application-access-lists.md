@@ -118,10 +118,41 @@ chooses `--everyone` (keep sign-up open, which also allows every existing accoun
 Default groups keep working: they are ordinary groups, and joining one recomputes access. To open an
 application to everyone, allow **All users** instead of backfilling a default group.
 
+### From the Applications page
+
+An administrator can do the same from **Administration → Applications**, on an application's
+**Security** tab. **Preview the switch** runs the import without writing anything and shows the
+entries it would create and who would gain or lose sign-in. An application with sign-up enabled asks
+the same question as the command: allow Everyone, or close sign-up. **Switch to the access list**
+applies it. **Turn off the access list**, under *Advanced*, is `deactivate`, with the same refusals.
+
+The API behind it:
+
+- `POST /api/admin/applications/{key}/access/activation` with `{"apply": false}` previews;
+  `{"apply": true, "everyone": true|false|null}` applies. The response holds `activation`
+  (`proposed` entries, `granted` and `revoked` with names, at most 500 each, and their totals) and,
+  once applied, the list itself.
+- `DELETE /api/admin/applications/{key}/access/activation` deactivates.
+
 ## Administration
 
-Provider administrators manage lists in **Directory administration** and through
-`/api/admin/applications/{key}/access`, where `{key}` is the registry key:
+Provider administrators manage lists on the **Applications** page and through
+`/api/admin/applications/{key}/access`, where `{key}` is the registry key.
+
+The Security tab works like a file-permissions dialog: a list of principals (built-ins, groups and
+people, each marked with its own icon), and for the one selected a grid of **Allow** and **Deny** for
+*Sign in* (`access`) and *Invite others* (`invite`). Principals are added from one picker that finds
+people and groups together and can be narrowed to either. Changes are staged: **Apply** shows a
+summary of what each does, then saves them one entry at a time, allows and denies before removals,
+so nobody passes through a moment with less access than either side intends. If one fails, the
+ones before it stay applied and the page says how many. Everyone and All users cannot be denied,
+and Everyone cannot invite.
+
+A person's page under **People** lists every application with whether they can sign in and what
+decides it: the deciding entries of an application with a list, or their direct grant and groups
+(`GET /api/admin/users/{id}/applications`).
+
+The API:
 
 - `GET` returns the list and whether it is active.
 - `PUT /entries` sets one entry: `{principal, group_id?, subject?, effect}`. The response lists

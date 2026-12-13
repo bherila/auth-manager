@@ -1,7 +1,6 @@
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { AccessListsPanel } from '@/admin-directory/AccessListsPanel';
 import { GroupsPanel } from '@/admin-directory/GroupsPanel';
 import { NewPersonForm } from '@/admin-directory/NewPersonForm';
 import { PeopleList } from '@/admin-directory/PeopleList';
@@ -15,18 +14,25 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
+import { markNav, onNav } from '@/lib/shell-nav';
 
 const PER_PAGE = 50;
 const SEARCH_DELAY_MS = 300;
 
-type Tab = 'people' | 'groups' | 'access' | 'new';
+type Tab = 'people' | 'groups' | 'new';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'people', label: 'People' },
   { id: 'groups', label: 'Groups' },
-  { id: 'access', label: 'Access lists' },
   { id: 'new', label: 'Add a person' },
 ];
+
+/** The sidebar opens Groups by address: /admin/users?tab=groups. */
+function initialTab(search: string): Tab {
+  const tab = new URLSearchParams(search).get('tab');
+
+  return tab === 'groups' || tab === 'new' ? tab : 'people';
+}
 
 const EMPTY: DirectoryResponse = {
   users: [],
@@ -77,7 +83,7 @@ function ConfirmAdministration({ onMessage, onError }: { onMessage: (message: st
 }
 
 function DirectoryAdminPage() {
-  const [tab, setTab] = useState<Tab>('people');
+  const [tab, setTab] = useState<Tab>(() => initialTab(window.location.search));
   const [query, setQuery] = useState<DirectoryQuery>(() => readQuery(window.location.search));
   const [searchText, setSearchText] = useState(query.search);
   const [data, setData] = useState<DirectoryResponse>(EMPTY);
@@ -86,7 +92,7 @@ function DirectoryAdminPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ people: null, groups: null, access: null, new: null });
+  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ people: null, groups: null, new: null });
 
   const updateQuery = useCallback((next: Partial<DirectoryQuery>): void => {
     setQuery((current) => ({ ...current, ...next }));
@@ -94,8 +100,20 @@ function DirectoryAdminPage() {
 
   // The address follows the view, so a reload or a shared link reopens it.
   useEffect(() => {
-    window.history.replaceState(null, '', `${window.location.pathname}${pageQueryString(query)}`);
-  }, [query]);
+    const search = new URLSearchParams(pageQueryString(query));
+    if (tab !== 'people') search.set('tab', tab);
+    const text = search.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${text === '' ? '' : `?${text}`}`);
+    // The sidebar's People and Groups are this page's tabs.
+    markNav(tab === 'groups' ? 'groups' : 'people');
+  }, [query, tab]);
+
+  useEffect(() => {
+    const offPeople = onNav('people', () => setTab('people'));
+    const offGroups = onNav('groups', () => setTab('groups'));
+
+    return () => { offPeople(); offGroups(); };
+  }, []);
 
   useEffect(() => {
     if (searchText.trim() === query.search.trim()) return undefined;
@@ -220,8 +238,8 @@ function DirectoryAdminPage() {
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-primary text-sm font-semibold">Identity provider</p>
-          <h1 className="text-2xl font-bold tracking-tight">Directory administration</h1>
+          <p className="text-primary text-sm font-semibold">Administration</p>
+          <h1 className="text-2xl font-bold tracking-tight">People and groups</h1>
           <p className="text-muted-foreground mt-1 max-w-3xl text-sm">
             Manage provider sign-in, credentials, and coarse application grants here. Each connected application owns its own accounts and permissions.
           </p>
@@ -277,10 +295,6 @@ function DirectoryAdminPage() {
             updateQuery({ group: group.id, search: '', status: '', page: 1, subject: null });
             setTab('people');
           }} />
-      </div>
-
-      <div role="tabpanel" id="panel-access" aria-labelledby="tab-access" hidden={tab !== 'access'}>
-        <AccessListsPanel groups={groups} onChanged={changed} onError={reportError} />
       </div>
 
       <div role="tabpanel" id="panel-new" aria-labelledby="tab-new" hidden={tab !== 'new'}>

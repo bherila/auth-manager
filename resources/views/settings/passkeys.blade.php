@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends('layouts.shell')
 
 @push('head')
     <meta name="robots" content="noindex, nofollow, noarchive" />
@@ -6,7 +6,7 @@
 
 @section('title', 'Manage passkeys')
 
-@section('content')
+@section('page')
     <main class="mx-auto max-w-2xl px-4 py-10">
         <a href="{{ route('auth-manager.settings.account') }}" class="text-muted-foreground text-sm underline hover:text-foreground">Back to account</a>
 

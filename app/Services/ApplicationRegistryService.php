@@ -35,6 +35,10 @@ class ApplicationRegistryService
                     $record->key = $attributes['key'];
                 }
                 $record->fill(collect($attributes)->only(['name', 'launch_url', 'icon_url', 'enabled'])->all());
+                // A typed address is the administrator's choice; leaving it as it was keeps its source.
+                if ($record->isDirty('icon_url')) {
+                    $record->icon_source = $record->icon_url === null || $record->icon_url === '' ? null : ApplicationIcons::SOURCE_URL;
+                }
                 $record->save();
                 $record->clients()->sync($clientIds);
 

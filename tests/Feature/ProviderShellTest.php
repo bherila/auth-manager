@@ -1,0 +1,94 @@
+<?php
+
+namespace Tests\Feature;
+
+use BWH\AuthManager\Models\RegisteredApplication;
+use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\OAuthClientGrantService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+/** Signed-in pages share one navigation: the application switcher, the account, and a sidebar. */
+class ProviderShellTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+    }
+
+    public function test_a_member_sees_their_own_pages_and_their_applications_in_the_switcher(): void
+    {
+        $person = User::factory()->create(['user_role' => 'user', 'name' => 'Pat Example']);
+        $granted = $this->application('notes', 'Notes', 'https://notes.example.test/icon.png');
+        $this->application('files', 'Files', null);
+        app(OAuthClientGrantService::class)->grant((string) $person->id, $granted);
+
+        $page = $this->actingAs($person)->get('/settings')->assertOk()
+            ->assertSee('data-provider-shell', false)
+            ->assertSee('data-nav="account" aria-current="page"', false)
+            ->assertDontSee('data-nav="people"', false)
+            ->assertDontSee('data-nav="audit-log"', false);
+
+        $data = $this->shellData((string) $page->getContent());
+        $this->assertSame([['key' => 'notes', 'name' => 'Notes', 'url' => 'https://notes.example.test/start']], $data['switcher']['applications']);
+        $this->assertSame(['notes' => 'https://notes.example.test/icon.png'], $data['icons']);
+        $this->assertSame('/applications', $data['switcher']['launcherPath']);
+    }
+
+    public function test_an_administrator_also_sees_administration_and_the_current_page(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+
+        $this->actingAs($admin)->get('/admin/audit-log')->assertOk()
+            ->assertSee('data-nav="audit-log" aria-current="page"', false)
+            ->assertSee('data-nav="people"', false)
+            ->assertSee('data-nav="mail-delivery"', false);
+        $this->actingAs($admin)->get('/admin/users?tab=groups')->assertOk()
+            ->assertSee('data-nav="groups" aria-current="page"', false)
+            ->assertDontSee('data-nav="people" aria-current="page"', false);
+    }
+
+    public function test_a_guest_gets_the_page_without_navigation(): void
+    {
+        $this->get('/')->assertOk()->assertDontSee('data-provider-shell', false)->assertDontSee('provider-shell-data', false);
+    }
+
+    public function test_artwork_that_is_not_https_never_reaches_the_switcher(): void
+    {
+        $person = User::factory()->create(['user_role' => 'user']);
+        $client = $this->application('notes', 'Notes', 'http://notes.example.test/icon.png');
+        app(OAuthClientGrantService::class)->grant((string) $person->id, $client);
+
+        $data = $this->shellData((string) $this->actingAs($person)->get('/settings')->assertOk()->getContent());
+        $this->assertSame([], $data['icons']);
+    }
+
+    /** @return array{switcher: array<string, mixed>, icons: array<string, string>} */
+    private function shellData(string $html): array
+    {
+        $this->assertSame(1, preg_match('~<script type="application/json" id="provider-shell-data">(.*?)</script>~s', $html, $matches));
+
+        return json_decode($matches[1], true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    private function application(string $key, string $name, ?string $icon): string
+    {
+        $application = RegisteredApplication::query()->create(['key' => $key, 'name' => $name, 'launch_url' => "https://{$key}.example.test/start", 'enabled' => true]);
+        $application->forceFill(['icon_url' => $icon])->save();
+        $clientId = (string) Str::uuid();
+        DB::table('oauth_clients')->insert([
+            'id' => $clientId, 'name' => $name, 'secret' => null,
+            'redirect_uris' => json_encode(["https://{$key}.example.test/callback"]),
+            'grant_types' => json_encode(['authorization_code', 'refresh_token']),
+            'revoked' => false, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('registered_application_clients')->insert(['registered_application_id' => $application->id, 'oauth_client_id' => $clientId]);
+
+        return $clientId;
+    }
+}
