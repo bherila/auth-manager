@@ -169,7 +169,11 @@ export function RegistrationTab({ application, registry, onSaved, onError }: Reg
   const [name, setName] = useState(application.name);
   const [launchUrl, setLaunchUrl] = useState(application.launch_url);
   const [enabled, setEnabled] = useState(application.enabled);
-  const [clientIds, setClientIds] = useState<string[]>(application.client_ids);
+  // A mapped client that is no longer eligible cannot be saved again: it is left out of the
+  // selection and named below, as the form without JavaScript does.
+  const eligible = new Set(registry.clients.map((client) => client.id));
+  const unavailable = application.client_ids.filter((id) => !eligible.has(id));
+  const [clientIds, setClientIds] = useState<string[]>(() => application.client_ids.filter((id) => eligible.has(id)));
   const [busy, setBusy] = useState(false);
 
   async function save(event: FormEvent): Promise<void> {
@@ -233,6 +237,9 @@ export function RegistrationTab({ application, registry, onSaved, onError }: Reg
               ))}
             </ul>
           )}
+          {unavailable.map((id) => (
+            <p key={id} className="text-destructive text-sm">Client <span className="font-mono">{id.slice(0, 8)}</span> is no longer eligible. Saving removes this mapping.</p>
+          ))}
           <p className="text-muted-foreground text-xs">Registration never creates a client or grants sign-in.</p>
         </fieldset>
         <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save registration'}</Button>

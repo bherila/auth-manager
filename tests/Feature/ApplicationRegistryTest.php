@@ -67,6 +67,28 @@ class ApplicationRegistryTest extends TestCase
         $this->assertDatabaseMissing('auth_audit_log', ['event' => 'application_registered']);
     }
 
+    public function test_a_mapping_that_is_no_longer_eligible_is_listed_and_dropped_on_save(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $kept = $this->client();
+        $gone = $this->client();
+        $this->actingAs($admin)->postJson('/api/admin/applications', $this->payload([$kept->id, $gone->id]))->assertCreated();
+        $application = RegisteredApplication::firstOrFail();
+        $gone->update(['revoked' => true]);
+
+        // The page sees the mapping but cannot offer the client: it must leave it out to save.
+        $registry = $this->getJson('/api/admin/applications')->assertOk();
+        $this->assertNotContains($gone->id, array_column($registry->json('clients'), 'id'));
+        $mapped = collect($registry->json('applications'))->firstWhere('key', 'example-app')['client_ids'];
+        $this->assertEqualsCanonicalizing([$kept->id, $gone->id], $mapped);
+
+        $this->putJson('/api/admin/applications/'.$application->id, [...$this->payload([$kept->id, $gone->id]), 'key' => null])
+            ->assertUnprocessable()->assertJsonValidationErrors('client_ids');
+        $this->putJson('/api/admin/applications/'.$application->id, [...$this->payload([$kept->id]), 'key' => null, 'name' => 'Renamed'])->assertOk();
+        $this->assertSame([$kept->id], $application->fresh()->clients->modelKeys());
+        $this->assertSame('Renamed', $application->fresh()->name);
+    }
+
     public function test_registry_launches_require_enabled_entries_and_current_subject_grants(): void
     {
         config(['application-registry.launch_enabled' => true]);
