@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Services\HostIdentityImport;
 
 use BWH\AuthManager\Embedded\EmbeddedContext;
+use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\IdentityCopy\TableSequence;
 use BWH\AuthManager\Support\Mount;
 use BWH\AuthManager\Support\ProviderSubjects;
@@ -275,7 +276,7 @@ class HostIdentityImport
         }
         $email = mb_strtolower((string) $email);
         $emailColumn = $this->host->getQueryGrammar()->wrap((string) $this->settings->column('email'));
-        if ($this->provider->table('users')->whereRaw('lower(email) = ?', [$email])->exists()
+        if (User::constrainToEmailKey($this->provider->table('users'), $email)->exists()
             || $this->host->table($this->settings->table)->whereRaw("lower({$emailColumn}) = ?", [$email])->count() !== 1) {
             return $this->result($id, 'conflict', 'email_occupied_or_ambiguous');
         }
@@ -421,6 +422,7 @@ class HostIdentityImport
         $this->provider->table('users')->insert([
             'id' => $id, 'subject' => (string) $id,
             'name' => $this->value($user, 'name'), 'email' => $this->value($user, 'email'),
+            'email_key' => User::emailKey((string) $this->value($user, 'email')),
             'email_verified_at' => $this->value($user, 'email_verified_at'),
             'password' => $this->value($user, 'password'), 'remember_token' => null,
             'user_role' => 'user', 'disabled_at' => $disabled === [] ? null : $now,

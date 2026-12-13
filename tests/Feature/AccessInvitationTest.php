@@ -571,7 +571,10 @@ class AccessInvitationTest extends TestCase
     public function test_an_address_matching_several_accounts_case_insensitively_cannot_accept(): void
     {
         $lower = User::factory()->create(['email' => 'person@example.test', 'user_role' => 'user']);
-        $upper = User::factory()->create(['email' => 'PERSON@example.test', 'user_role' => 'user']);
+        $upper = User::factory()->create(['email' => 'upper@example.test', 'user_role' => 'user']);
+        // Only the previous release can still write this, without a key, while the key's migration runs.
+        DB::table('users')->where('id', $upper->id)->update(['email' => 'PERSON@example.test', 'email_key' => null]);
+        $upper->refresh();
         $this->confirm();
         $this->invite('Person@example.test')->assertSessionHas('invitation_notice');
         $link = $this->lastMailedLink();

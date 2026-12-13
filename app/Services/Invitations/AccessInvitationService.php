@@ -436,7 +436,7 @@ final class AccessInvitationService
      */
     public function accountFor(AccessInvitation $invitation, bool $lock = false): ?User
     {
-        $query = User::withTrashed()->whereRaw('lower(email) = ?', [$invitation->email_normalized])->orderBy('id')->limit(2);
+        $query = User::withTrashed()->whereEmailKey($invitation->email_normalized)->orderBy('id')->limit(2);
         if ($lock) {
             $query->lockForUpdate();
         }

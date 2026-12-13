@@ -202,6 +202,11 @@ final class DirectoryTransfer
                 'created_at' => now(),
             ]);
             foreach ($tables as $name => $rows) {
+                if ($name === 'users') {
+                    // Derived here, never carried in the archive: the key is how this directory
+                    // keeps one account per address (User::emailKey()).
+                    $rows = array_map(static fn (array $row): array => $row + ['email_key' => User::emailKey((string) $row['email'])], $rows);
+                }
                 foreach (array_chunk($rows, 100) as $chunk) {
                     $db->table($this->table($name))->insert($chunk);
                 }

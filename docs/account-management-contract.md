@@ -291,6 +291,29 @@ actor, target, application, operation, outcome and correlation identifier;
 application audit entries commit with the authorization change. Do not log
 assertions, secrets or unrelated directory/domain data.
 
+## One address, one account
+
+An address belongs to at most one account, deleted accounts included, however it
+is capitalized and on every database. `users.email_key` holds the address
+trimmed and lower-cased under a unique index; the address itself is kept as
+entered. SQLite and PostgreSQL compare `users.email` byte for byte, so the key,
+not that column, is what keeps `Person@example.test` and `person@example.test`
+one account. Password sign-in, password reset, emailed codes, invitations,
+test logins, role management and every import find an account by its key, and
+administrators cannot create an account or change an address onto one another
+account holds. Upstream sign-in never creates an account: a link is unique per
+upstream identity and per account and provider, so signing in upstream again
+reaches the same account.
+
+The migration that adds the key
+(`2026_12_14_000000_add_users_email_key`) refuses, before changing anything,
+when existing accounts already share an address apart from capitalization, and
+names their account ids. Accounts are never merged: each has its own subject,
+grants, links and credentials. Resolve each group by giving one account another
+address or deleting the account that should not exist, then migrate again. The
+previous release may write accounts without a key while the migration runs; the
+current one matches those on their address and fills the key at the next save.
+
 ## Identity and session lifecycle
 
 The login identity response adds `credential_version`. The shared consumer

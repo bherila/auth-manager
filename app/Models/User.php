@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Validation\ValidationException;
@@ -24,7 +25,7 @@ use Laravel\Passport\HasApiTokens;
 use RuntimeException;
 
 #[Fillable(['name', 'email', 'password', 'user_role', 'disabled_at', 'last_login_date'])]
-#[Hidden(['password', 'remember_token', 'is_test_login', 'test_login_expires_at'])]
+#[Hidden(['password', 'remember_token', 'is_test_login', 'test_login_expires_at', 'email_key'])]
 #[UseFactory(UserFactory::class)]
 class User extends Authenticatable implements OAuthenticatable
 {
@@ -59,6 +60,11 @@ class User extends Authenticatable implements OAuthenticatable
             if ($user->exists && $user->isDirty('email')) {
                 $user->email_proven_at = null;
             }
+            // One address, one account, however it is capitalized (docs/account-management-contract.md).
+            // On every save, so a key the previous release left missing or stale is repaired.
+            if (array_key_exists('email', $user->attributes)) {
+                $user->attributes['email_key'] = self::emailKey((string) $user->attributes['email']);
+            }
         });
 
         // Reset tokens are found by address alone, so an outstanding link must not outlive the
@@ -83,6 +89,48 @@ class User extends Authenticatable implements OAuthenticatable
         $subject = $this->attributes['subject'] ?? null;
 
         return is_string($subject) && $subject !== '' ? $subject : (string) $this->getKey();
+    }
+
+    /**
+     * The form of an address two accounts may never share: trimmed and lower-cased, so
+     * `Person@Example.test` and `person@example.test` are one account on every database,
+     * whatever its collation. The address itself is kept as entered.
+     */
+    public static function emailKey(string $email): string
+    {
+        return mb_strtolower(trim($email));
+    }
+
+    /**
+     * The account an address belongs to, compared by {@see emailKey()}. The key finds it; the
+     * address itself must still match apart from capitalization, so a key the previous release
+     * left stale by changing the address (while this release's migration ran) cannot reach the
+     * account through its former address. An account it wrote without a key is matched on its
+     * address alone.
+     *
+     * @param  Builder<User>  $query
+     */
+    public function scopeWhereEmailKey(Builder $query, string $email): void
+    {
+        self::constrainToEmailKey($query, $email);
+    }
+
+    /**
+     * {@see scopeWhereEmailKey()} for a query on the `users` table that is not built from this
+     * model, such as another connection's or a raw import's.
+     *
+     * @template TQuery of Builder<User>|QueryBuilder
+     *
+     * @param  TQuery  $query
+     * @return TQuery
+     */
+    public static function constrainToEmailKey(Builder|QueryBuilder $query, string $email): Builder|QueryBuilder
+    {
+        $key = self::emailKey($email);
+
+        return $query->where(fn (Builder|QueryBuilder $inner) => $inner
+            ->where(fn (Builder|QueryBuilder $keyed) => $keyed->where('email_key', $key)->whereRaw('lower(email) = lower(?)', [trim($email)]))
+            ->orWhere(fn (Builder|QueryBuilder $unkeyed) => $unkeyed->whereNull('email_key')->whereRaw('lower(email) = ?', [$key])));
     }
 
     /**

@@ -145,6 +145,30 @@ class FederatedSignInTest extends TestCase
         $this->assertSame('federated', AuthAuditLog::query()->where('event', AuthAuditLog::EVENT_LOGIN_SUCCEEDED)->sole()->auth_method);
     }
 
+    public function test_signing_in_upstream_twice_reaches_the_same_account_and_creates_none(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+        $this->link($person, $provider);
+        $accounts = User::withTrashed()->count();
+
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->upstreamCallback($state)->assertRedirect();
+        $this->assertAuthenticatedAs($person);
+
+        Auth::logout();
+        $this->flushSession();
+        // The second time typed in another case, with the upstream reporting another case too.
+        $this->fakeUpstream(['email' => 'PERSON@'.strtoupper(self::DOMAIN)]);
+        [$state] = $this->startFlow('Person@'.strtoupper(self::DOMAIN));
+        $this->upstreamCallback($state)->assertRedirect();
+
+        $this->assertAuthenticatedAs($person);
+        $this->assertSame($accounts, User::withTrashed()->count());
+        $this->assertSame(1, LinkedIdentity::query()->count());
+    }
+
     public function test_a29_a_federated_sign_in_is_single_at_the_callback_time_whatever_the_upstream_reports(): void
     {
         $provider = $this->provider();

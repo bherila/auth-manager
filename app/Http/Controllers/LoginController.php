@@ -377,7 +377,7 @@ class LoginController extends Controller
 
         $email = trim($validated['email']);
         $remember = $request->boolean('remember');
-        $user = User::where('email', $email)->first();
+        $user = User::query()->whereEmailKey((string) $email)->first();
 
         if ($user && $user->canLogin()) {
             $attempt = $twoFactor->startChallenge($user, $request, $remember);
@@ -406,7 +406,7 @@ class LoginController extends Controller
         ]);
 
         $email = $request->input('email');
-        $user = User::where('email', $email)->first();
+        $user = User::query()->whereEmailKey((string) $email)->first();
 
         if (! $user) {
             $this->auditLoginFailed($request, null, $email, 'User not found', 'dev');

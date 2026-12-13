@@ -67,7 +67,7 @@ final class TestLoginService
         return DB::transaction(function () use ($name, $email, $expiry, $clientIds, $deliverCredentials): User {
             $this->administrators->lockDirectory();
             $expiry = $this->futureExpiry($expiry);
-            if (User::withTrashed()->whereRaw('lower(email) = ?', [$email])->exists()) {
+            if (User::withTrashed()->whereEmailKey($email)->exists()) {
                 throw ValidationException::withMessages(['email' => 'An identity already uses that address; test provisioning never adopts existing identities.']);
             }
             foreach ($clientIds as $id) {
