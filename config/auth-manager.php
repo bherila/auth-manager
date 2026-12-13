@@ -143,6 +143,8 @@ return [
     // authenticated client then has its own budget per operation, so one busy or broken
     // consumer cannot starve another's status checks.
     'reconciliation' => [
+        'icon_uploads_per_client_per_minute' => 6,
+        'artwork_per_client_per_minute' => 120,
         // Operator-approved static clients may learn current provider authority.
         // This conveys a provider fact, never an application permission.
         'provider_authority_clients' => array_values(array_filter(array_map('trim', explode(',', (string) env('AUTH_MANAGER_PROVIDER_AUTHORITY_CLIENTS', ''))))),

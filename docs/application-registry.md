@@ -25,6 +25,40 @@ entries for which the subject holds an existing grant to an eligible mapped clie
 Revoked, deleted or dynamically registered clients cannot make an entry visible.
 Application keys come from the registry and survive display-name changes.
 
+## Application icons
+
+For an instance that accepts published icons, install PHP GD with PNG support and
+set `AUTH_MANAGER_ICON_PUBLISHERS` to a comma-separated list of registry keys.
+The default is empty. Only enable applications whose static confidential clients
+are trusted to replace that application's public icon. Use a persistent, private
+local storage disk shared across releases. Back up its `application-icons/`
+directory with the registry. No database migration is required.
+
+Both POST endpoints below use the same server-side HTTP Basic client authentication
+as identity status. Neither endpoint accepts a user credential. The issuer uses the
+existing mapping to an enabled registration. The client cannot choose a target key.
+
+- POST raw `image/png` to `/api/reconciliation/application-icon` when deploying
+  new artwork. Send a square PNG, 16–512 pixels, up to 128 KiB. The provider decodes
+  and re-encodes the image, accepts up to 256 KiB after encoding, and returns
+  `{"digest":"…"}` with the lowercase SHA-256 of the served image. One source
+  supplies all tile sizes. Publication is idempotent and audits changes to
+  `icon_url`. The provider never fetches supplied URLs.
+- POST JSON such as `{"urls":["https://app.example.test/start"]}` to
+  `/api/reconciliation/application-artwork` with up to 32 registered launch URLs.
+  The `artwork` array contains `url`, `key` and `digest` for unambiguous enabled
+  matches. A null digest selects the tinted fallback. This is public artwork
+  metadata and confers no access. Only render entries matching the current
+  person's signed-in shortcuts. Refresh metadata separately from sign-in.
+
+GET `/api/application-icons/{digest}.png` serves a published icon without credentials.
+Use the configured issuer and mount path for all three routes. Applications can proxy
+the PNG through their own origin and cache it by digest. On failure, show the fallback
+glyph. Already cached public images may persist after replacement.
+
+To stop uploads, remove the key from the allowlist. Use the audited registry command
+or administration screen to restore the previous URL or clear the icon.
+
 ## Default destination after sign-in
 
 An instance may set `AUTH_MANAGER_DEFAULT_APPLICATION` to a registry key, such as

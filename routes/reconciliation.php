@@ -2,12 +2,16 @@
 
 use BWH\AuthManager\Http\Controllers\ApplicationAdmissionsController;
 use BWH\AuthManager\Http\Controllers\ApplicationCodeRedemptionsController;
+use BWH\AuthManager\Http\Controllers\ApplicationIconController;
 use BWH\AuthManager\Http\Controllers\IdentityProfileController;
 use BWH\AuthManager\Http\Controllers\IdentityReconciliationController;
 use BWH\AuthManager\Http\Controllers\IdentityStatusController;
 use BWH\AuthManager\Http\Middleware\AuthenticateReconciliationClient;
 use BWH\AuthManager\Support\Mount;
 use Illuminate\Support\Facades\Route;
+
+Route::get('/api/application-icons/{digest}.png', [ApplicationIconController::class, 'show'])
+    ->where('digest', '[a-f0-9]{64}')->middleware(Mount::apiMiddleware())->name('application-icon');
 
 // The per-IP budget runs before client authentication and only bounds unauthenticated traffic.
 // Each authenticated client then has its own budget per operation, enforced by
@@ -16,6 +20,10 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('/api/reconciliation')
     ->middleware([Mount::apiMiddleware(), 'throttle:auth-manager.reconciliation-ip'])
     ->group(function (): void {
+        Route::post('/application-icon', [ApplicationIconController::class, 'publish'])
+            ->middleware(AuthenticateReconciliationClient::class.':icon')->name('reconciliation.application-icon');
+        Route::post('/application-artwork', [ApplicationIconController::class, 'artwork'])
+            ->middleware(AuthenticateReconciliationClient::class.':artwork')->name('reconciliation.application-artwork');
         Route::post('/identity-status', IdentityStatusController::class)
             ->middleware(AuthenticateReconciliationClient::class.':status')
             ->name('reconciliation.identity-status');
