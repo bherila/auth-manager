@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Embedded;
 
 use BWH\Auth\AuthServiceProvider as AuthLaravelServiceProvider;
+use BWH\AuthManager\Auth\EmailKeyUserProvider;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Support\Mount;
 use Illuminate\Contracts\Config\Repository;
@@ -70,7 +71,7 @@ final class EmbeddedConfig
         $config->set('auth-manager-embedded.overlay', $overlay);
 
         self::defineConnection($config);
-        $config->set('auth.providers.'.Mount::EMBEDDED_USER_PROVIDER, ['driver' => 'eloquent', 'model' => User::class]);
+        $config->set('auth.providers.'.Mount::EMBEDDED_USER_PROVIDER, ['driver' => EmailKeyUserProvider::DRIVER, 'model' => User::class]);
         $config->set('auth.guards.'.Mount::EMBEDDED_GUARD, ['driver' => 'session', 'provider' => Mount::EMBEDDED_USER_PROVIDER]);
         // Never the host's broker: that one looks up the host's own accounts.
         $config->set('auth.passwords.'.Mount::EMBEDDED_USER_PROVIDER, [

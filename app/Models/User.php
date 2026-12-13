@@ -13,8 +13,10 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Validation\ValidationException;
@@ -24,7 +26,7 @@ use Laravel\Passport\HasApiTokens;
 use RuntimeException;
 
 #[Fillable(['name', 'email', 'password', 'user_role', 'disabled_at', 'last_login_date'])]
-#[Hidden(['password', 'remember_token', 'is_test_login', 'test_login_expires_at'])]
+#[Hidden(['password', 'remember_token', 'is_test_login', 'test_login_expires_at', 'email_key'])]
 #[UseFactory(UserFactory::class)]
 class User extends Authenticatable implements OAuthenticatable
 {
@@ -59,6 +61,11 @@ class User extends Authenticatable implements OAuthenticatable
             if ($user->exists && $user->isDirty('email')) {
                 $user->email_proven_at = null;
             }
+            // One address, one account, however it is capitalized (docs/account-management-contract.md).
+            // On every save, so a key the previous release left missing or stale is repaired.
+            if (array_key_exists('email', $user->attributes)) {
+                $user->attributes['email_key'] = self::emailKey((string) $user->attributes['email']);
+            }
         });
 
         // Reset tokens are found by address alone, so an outstanding link must not outlive the
@@ -83,6 +90,77 @@ class User extends Authenticatable implements OAuthenticatable
         $subject = $this->attributes['subject'] ?? null;
 
         return is_string($subject) && $subject !== '' ? $subject : (string) $this->getKey();
+    }
+
+    /**
+     * The form of an address two accounts may never share: trimmed and lower-cased, so
+     * `Person@Example.test` and `person@example.test` are one account on every database,
+     * whatever its collation. The address itself is kept as entered.
+     */
+    public static function emailKey(string $email): string
+    {
+        return mb_strtolower(trim($email));
+    }
+
+    /**
+     * Accounts that hold the address, or its key, apart from capitalization: the account whose
+     * key matches, and any whose address matches while its key is missing or stale. The previous
+     * release, serving while this release's migration runs, writes accounts without a key and
+     * changes addresses without updating it; those keys are repaired at the next save, and a
+     * later release recomputes them all and drops the address branch.
+     *
+     * A candidate set: a stale key still names an account's former address. That is right for
+     * "is this address taken" (the unique index still holds the key), but a lookup of the person
+     * an address belongs to must use {@see firstHoldingEmail()}, which keeps only an account
+     * whose current address has the key.
+     *
+     * @param  Builder<User>  $query
+     */
+    public function scopeWhereEmailKey(Builder $query, string $email): void
+    {
+        self::constrainToEmailKey($query, $email);
+    }
+
+    /**
+     * The account among `$query`'s that holds `$email` now, compared by {@see emailKey()} in PHP,
+     * so neither a stale key nor a database's own lower-casing decides it.
+     *
+     * @param  Builder<User>  $query
+     */
+    public static function firstHoldingEmail(Builder $query, string $email): ?self
+    {
+        return self::holdingEmail($query, $email)->first();
+    }
+
+    /**
+     * Every account among `$query`'s that holds `$email` now, in id order.
+     *
+     * @param  Builder<User>  $query
+     * @return Collection<int, User>
+     */
+    public static function holdingEmail(Builder $query, string $email): Collection
+    {
+        $key = self::emailKey($email);
+
+        return $query->whereEmailKey($email)->orderBy($query->getModel()->getQualifiedKeyName())->get()
+            ->filter(static fn (User $user): bool => self::emailKey((string) $user->email) === $key)
+            ->values();
+    }
+
+    /**
+     * {@see scopeWhereEmailKey()} for a query on the `users` table that is not built from this
+     * model, such as another connection's or a raw import's.
+     *
+     * @template TQuery of Builder<User>|QueryBuilder
+     *
+     * @param  TQuery  $query
+     * @return TQuery
+     */
+    public static function constrainToEmailKey(Builder|QueryBuilder $query, string $email): Builder|QueryBuilder
+    {
+        return $query->where(fn (Builder|QueryBuilder $inner) => $inner
+            ->where('email_key', self::emailKey($email))
+            ->orWhereRaw('lower(trim(email)) = lower(?)', [trim($email)]));
     }
 
     /**

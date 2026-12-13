@@ -436,11 +436,11 @@ final class AccessInvitationService
      */
     public function accountFor(AccessInvitation $invitation, bool $lock = false): ?User
     {
-        $query = User::withTrashed()->whereRaw('lower(email) = ?', [$invitation->email_normalized])->orderBy('id')->limit(2);
+        $query = User::withTrashed();
         if ($lock) {
             $query->lockForUpdate();
         }
-        $matches = $query->get();
+        $matches = User::holdingEmail($query, $invitation->email_normalized);
         if ($matches->count() > 1) {
             throw new InvitationUnavailable('ambiguous_account');
         }

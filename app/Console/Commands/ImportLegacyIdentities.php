@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Console\Commands;
 
+use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use BWH\AuthManager\Support\ProviderSubjects;
 use Illuminate\Console\Command;
@@ -212,6 +213,7 @@ class ImportLegacyIdentities extends Command
             $attributes = [
                 'name' => $row->name,
                 'email' => $row->email,
+                'email_key' => User::emailKey((string) $row->email),
                 'email_verified_at' => $row->email_verified_at,
                 'password' => $row->password,
                 'user_role' => $role,
@@ -227,8 +229,7 @@ class ImportLegacyIdentities extends Command
                 $attributes['remember_token'] = $existing->remember_token;
             }
 
-            $collision = DB::table('users')
-                ->where('email', $row->email)
+            $collision = User::constrainToEmailKey(DB::table('users'), (string) $row->email)
                 ->where('id', '!=', $row->id)
                 ->exists();
 

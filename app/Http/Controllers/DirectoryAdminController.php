@@ -91,11 +91,30 @@ class DirectoryAdminController extends Controller
         }];
     }
 
+    /**
+     * One address, one account, apart from capitalization: refuses an address another account,
+     * deleted or not, already holds (User::emailKey()). The unique index on the key backs this.
+     */
+    private static function addressUnused(?User $except = null): Closure
+    {
+        return static function (string $attribute, mixed $value, Closure $fail) use ($except): void {
+            if (! is_string($value)) {
+                return;
+            }
+            $taken = User::withTrashed()->whereEmailKey($value)
+                ->when($except !== null, static fn ($query) => $query->whereKeyNot($except->getKey()))
+                ->exists();
+            if ($taken) {
+                $fail('The email has already been taken.');
+            }
+        };
+    }
+
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'email' => ['required', 'email', 'max:255', self::addressUnused()],
             'password' => self::passwordRules(),
             'enabled' => ['required', 'boolean'],
             'client_ids' => ['present', 'array', 'max:100'],
@@ -149,7 +168,7 @@ class DirectoryAdminController extends Controller
                 'required',
                 'email',
                 'max:255',
-                Rule::unique('users', 'email')->ignore($user->getKey()),
+                self::addressUnused($user),
             ],
         ]);
 

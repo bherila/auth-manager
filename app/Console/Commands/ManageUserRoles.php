@@ -58,7 +58,7 @@ class ManageUserRoles extends Command
         $identifier = (string) $this->argument('user');
         $user = ctype_digit($identifier)
             ? User::query()->find((int) $identifier)
-            : User::query()->whereRaw('lower(email) = ?', [strtolower($identifier)])->first();
+            : User::firstHoldingEmail(User::query(), $identifier);
         if (! $user instanceof User) {
             $this->components->error('No such person.');
 

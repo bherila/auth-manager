@@ -69,7 +69,7 @@ return [
 
     'providers' => [
         'users' => [
-            'driver' => 'eloquent',
+            'driver' => 'auth-manager-users', // EmailKeyUserProvider: addresses compared by User::emailKey()
             'model' => env('AUTH_MODEL', User::class),
         ],
 
