@@ -309,10 +309,17 @@ The migration that adds the key
 (`2026_12_14_000000_add_users_email_key`) refuses, before changing anything,
 when existing accounts already share an address apart from capitalization, and
 names their account ids. Accounts are never merged: each has its own subject,
-grants, links and credentials. Resolve each group by giving one account another
-address or deleting the account that should not exist, then migrate again. The
-previous release may write accounts without a key while the migration runs; the
-current one matches those on their address and fills the key at the next save.
+grants, links and credentials. Resolve each group by giving all but one account
+another address, then migrate again. Deleting an account is not enough: a
+deleted account keeps its row, and its address, until its identity is purged.
+
+The previous release may serve while the migration runs: it writes accounts
+without a key and changes addresses without updating it. The current release
+recomputes the key whenever it saves an account, and its lookups also match an
+account on its address, keeping only an account whose current address has the
+key, so a stale key neither hides an account at its current address nor
+reaches it through its former one. A later release recomputes every key and
+drops the address match.
 
 ## Identity and session lifecycle
 

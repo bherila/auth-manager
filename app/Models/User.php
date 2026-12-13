@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -102,17 +103,48 @@ class User extends Authenticatable implements OAuthenticatable
     }
 
     /**
-     * The account an address belongs to, compared by {@see emailKey()}. The key finds it; the
-     * address itself must still match apart from capitalization, so a key the previous release
-     * left stale by changing the address (while this release's migration ran) cannot reach the
-     * account through its former address. An account it wrote without a key is matched on its
-     * address alone.
+     * Accounts that hold the address, or its key, apart from capitalization: the account whose
+     * key matches, and any whose address matches while its key is missing or stale. The previous
+     * release, serving while this release's migration runs, writes accounts without a key and
+     * changes addresses without updating it; those keys are repaired at the next save, and a
+     * later release recomputes them all and drops the address branch.
+     *
+     * A candidate set: a stale key still names an account's former address. That is right for
+     * "is this address taken" (the unique index still holds the key), but a lookup of the person
+     * an address belongs to must use {@see firstHoldingEmail()}, which keeps only an account
+     * whose current address has the key.
      *
      * @param  Builder<User>  $query
      */
     public function scopeWhereEmailKey(Builder $query, string $email): void
     {
         self::constrainToEmailKey($query, $email);
+    }
+
+    /**
+     * The account among `$query`'s that holds `$email` now, compared by {@see emailKey()} in PHP,
+     * so neither a stale key nor a database's own lower-casing decides it.
+     *
+     * @param  Builder<User>  $query
+     */
+    public static function firstHoldingEmail(Builder $query, string $email): ?self
+    {
+        return self::holdingEmail($query, $email)->first();
+    }
+
+    /**
+     * Every account among `$query`'s that holds `$email` now, in id order.
+     *
+     * @param  Builder<User>  $query
+     * @return Collection<int, User>
+     */
+    public static function holdingEmail(Builder $query, string $email): Collection
+    {
+        $key = self::emailKey($email);
+
+        return $query->whereEmailKey($email)->orderBy($query->getModel()->getQualifiedKeyName())->get()
+            ->filter(static fn (User $user): bool => self::emailKey((string) $user->email) === $key)
+            ->values();
     }
 
     /**
@@ -126,11 +158,9 @@ class User extends Authenticatable implements OAuthenticatable
      */
     public static function constrainToEmailKey(Builder|QueryBuilder $query, string $email): Builder|QueryBuilder
     {
-        $key = self::emailKey($email);
-
         return $query->where(fn (Builder|QueryBuilder $inner) => $inner
-            ->where(fn (Builder|QueryBuilder $keyed) => $keyed->where('email_key', $key)->whereRaw('lower(email) = lower(?)', [trim($email)]))
-            ->orWhere(fn (Builder|QueryBuilder $unkeyed) => $unkeyed->whereNull('email_key')->whereRaw('lower(email) = ?', [$key])));
+            ->where('email_key', self::emailKey($email))
+            ->orWhereRaw('lower(trim(email)) = lower(?)', [trim($email)]));
     }
 
     /**

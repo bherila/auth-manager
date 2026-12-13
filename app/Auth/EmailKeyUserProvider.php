@@ -3,9 +3,10 @@
 namespace BWH\AuthManager\Auth;
 
 use BWH\AuthManager\Models\User;
+use Closure;
 use Illuminate\Auth\EloquentUserProvider;
 use Illuminate\Contracts\Auth\Authenticatable;
-use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Contracts\Support\Arrayable;
 use SensitiveParameter;
 
 /**
@@ -17,14 +18,33 @@ final class EmailKeyUserProvider extends EloquentUserProvider
 {
     public const string DRIVER = 'auth-manager-users';
 
-    /** @param  array<string, mixed>  $credentials */
+    /**
+     * The account whose current address has the key ({@see User::firstHoldingEmail()}); any
+     * other credential narrows the query as the Eloquent provider does.
+     *
+     * @param  array<string, mixed>  $credentials
+     */
     public function retrieveByCredentials(#[SensitiveParameter] array $credentials): ?Authenticatable
     {
         $email = $credentials['email'] ?? null;
-        if (is_string($email) && is_a($this->model, User::class, true)) {
-            $credentials['email'] = static fn (Builder $query) => $query->whereEmailKey($email);
+        if (! is_string($email) || ! is_a($this->model, User::class, true)) {
+            return parent::retrieveByCredentials($credentials);
         }
 
-        return parent::retrieveByCredentials($credentials);
+        $query = $this->newModelQuery();
+        foreach ($credentials as $key => $value) {
+            if ($key === 'email' || str_contains($key, 'password')) {
+                continue;
+            }
+            if (is_array($value) || $value instanceof Arrayable) {
+                $query->whereIn($key, $value);
+            } elseif ($value instanceof Closure) {
+                $value($query);
+            } else {
+                $query->where($key, $value);
+            }
+        }
+
+        return User::firstHoldingEmail($query, $email);
     }
 }

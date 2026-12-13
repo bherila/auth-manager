@@ -15,14 +15,16 @@ use Illuminate\Support\Facades\Schema;
  * compare bytes, so `Person@example.test` and `person@example.test` could be two accounts.
  *
  * Refuses, before changing anything, when existing accounts already share a key, naming the
- * account ids (never the addresses). An administrator resolves them, by changing one address
- * or deleting the account that should not exist, and runs the migration again. Accounts are
- * never merged: each has its own subject, grants, links and credentials.
+ * account ids (never the addresses). An administrator gives all but one account in each group
+ * another address and runs the migration again. Deleting an account is not enough: a deleted
+ * account keeps its row, and its address, until its identity is purged. Accounts are never
+ * merged: each has its own subject, grants, links and credentials.
  *
  * Additive for the previous release, which may serve while this runs: the column is nullable
- * and the previous release writes accounts without it. The current release fills a missing
- * key whenever it saves an account, and its lookups match an account without a key on its
- * lower-cased address. Binary collation on MySQL and MariaDB, so the index compares the key
+ * and the previous release writes accounts without it, and changes addresses without updating
+ * it. The current release recomputes the key whenever it saves an account, and its lookups also
+ * match an account on its address (User::whereEmailKey()); a later release recomputes every key
+ * and drops that branch. Binary collation on MySQL and MariaDB, so the index compares the key
  * exactly rather than folding accents.
  */
 return new class extends Migration
@@ -31,7 +33,7 @@ return new class extends Migration
     {
         $groups = EmailKeyConflicts::among(DB::table('users')->select(['id', 'email'])->orderBy('id')->lazyById(500));
         if ($groups !== []) {
-            throw new RuntimeException('Accounts share an email address apart from capitalization; give each its own address or delete the extra account, then migrate again: '.EmailKeyConflicts::describe($groups).'.');
+            throw new RuntimeException('Accounts share an email address apart from capitalization; give all but one account in each group another address (deleting an account does not free its address until its identity is purged), then migrate again: '.EmailKeyConflicts::describe($groups).'.');
         }
 
         Schema::table('users', function (Blueprint $table): void {

@@ -101,7 +101,7 @@ final class ApplicationGrantHolders
             return null;
         }
 
-        $user = $this->holders($clientIds)->whereEmailKey($email)->first();
+        $user = User::firstHoldingEmail($this->holders($clientIds), $email);
 
         return $user instanceof User && $user->canLogin() ? $user : null;
     }

@@ -104,16 +104,47 @@ class EmailKeyTest extends TestCase
         $this->assertSame('person@example.test', DB::table('users')->where('id', $user->id)->value('email_key'));
     }
 
-    public function test_a_key_left_stale_by_the_previous_release_never_reaches_the_account_through_its_former_address(): void
+    public function test_a_key_left_stale_by_the_previous_release_finds_the_account_at_its_current_address_only(): void
     {
-        $user = User::factory()->create(['email' => 'former@example.test']);
+        $user = User::factory()->create(['email' => 'former@example.test', 'password' => Hash::make('synthetic-password-value')]);
         // The previous release changes the address without knowing the key.
         DB::table('users')->where('id', $user->id)->update(['email' => 'current@example.test']);
 
-        $this->assertFalse(User::query()->whereEmailKey('former@example.test')->exists());
+        // Before anything saves the account again.
+        $this->assertNull(User::firstHoldingEmail(User::query(), 'former@example.test'));
+        $this->assertSame($user->id, User::firstHoldingEmail(User::query(), 'Current@Example.test')?->id);
+        $token = $this->postJson('/login/email-code', ['email' => 'CURRENT@example.test'])->json('attempt_token');
+        $this->assertSame($user->id, (int) TwoFactorAttempt::query()->where('token', $token)->value('user_id'));
+        config(['auth-manager.sign_in.code_only' => false, 'auth-manager.sign_in.code_after_password' => false, 'auth-manager.sign_in.trusted_devices' => false]);
+        $this->post('/login', ['email' => 'former@example.test', 'password' => 'synthetic-password-value']);
+        $this->assertGuest();
+        $this->post('/login', ['email' => 'Current@example.test', 'password' => 'synthetic-password-value']);
+        $this->assertAuthenticatedAs($user);
 
+        // The former address stays taken until the key is repaired, as the unique index holds it.
+        $this->assertTrue(User::query()->whereEmailKey('former@example.test')->exists());
         $user->fresh()->update(['name' => 'Saved Again']);
-        $this->assertTrue(User::query()->whereEmailKey('Current@Example.test')->whereKey($user->id)->exists());
+        $this->assertFalse(User::query()->whereEmailKey('former@example.test')->exists());
+    }
+
+    public function test_the_key_alone_decides_a_keyed_account_whatever_the_database_lower_cases(): void
+    {
+        Mail::fake();
+        // SQLite's lower() leaves non-ASCII letters alone; the stored address is kept as entered.
+        $accented = User::factory()->create(['email' => 'ÉLAN@example.test']);
+        $padded = User::factory()->create(['email' => '  Padded@Example.test ']);
+
+        $this->assertSame($accented->id, User::firstHoldingEmail(User::query(), 'élan@example.test')?->id);
+        $this->assertSame($padded->id, User::firstHoldingEmail(User::query(), 'padded@example.test')?->id);
+
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        foreach (['élan@example.test', 'padded@example.test'] as $taken) {
+            $this->actingAs($admin)->postJson('/api/admin/users', [
+                'name' => 'New Person', 'email' => $taken,
+                'password' => 'long-temporary-password', 'password_confirmation' => 'long-temporary-password',
+                'enabled' => true, 'client_ids' => [],
+            ])->assertUnprocessable()->assertJsonValidationErrors('email');
+        }
     }
 
     public function test_the_migration_keys_every_account(): void
@@ -146,6 +177,7 @@ class EmailKeyTest extends TestCase
             $this->fail('The migration must refuse accounts that share an address.');
         } catch (RuntimeException $e) {
             $this->assertStringContainsString("accounts {$first->id}, {$second->id}", $e->getMessage());
+            $this->assertStringContainsString('give all but one account in each group another address', $e->getMessage());
             $this->assertStringNotContainsStringIgnoringCase('example.test', $e->getMessage());
         }
 
