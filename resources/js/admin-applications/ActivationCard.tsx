@@ -43,12 +43,16 @@ function Grants({ title, grants, total }: { title: string; grants: NamedGrant[];
 export function ActivationCard({ application, base, onReload, onChanged, onError }: ActivationCardProps) {
   const [preview, setPreview] = useState<Activation | null>(null);
   const [everyone, setEveryone] = useState<boolean | null>(null);
+  // The sign-up choice the shown preview was computed with: Apply waits until it matches.
+  const [previewed, setPreviewed] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function load(): Promise<void> {
+  async function load(choice: boolean | null): Promise<void> {
     setBusy(true);
     try {
-      setPreview((await fetchWrapper.post(`${base}/activation`, { apply: false }) as { activation: Activation }).activation);
+      const response = await fetchWrapper.post(`${base}/activation`, { apply: false, ...(choice === null ? {} : { everyone: choice }) }) as { activation: Activation };
+      setPreview(response.activation);
+      setPreviewed(choice);
     } catch (caught) {
       onError(errorText(caught));
     } finally {
@@ -56,9 +60,15 @@ export function ActivationCard({ application, base, onReload, onChanged, onError
     }
   }
 
+  function choose(choice: boolean): void {
+    setEveryone(choice);
+    void load(choice);
+  }
+
+  const current = preview !== null && (!preview.sign_up_enabled || (everyone !== null && previewed === everyone));
+
   async function apply(): Promise<void> {
-    if (preview === null) return;
-    if (preview.sign_up_enabled && everyone === null) return;
+    if (preview === null || !current) return;
     if (!window.confirm(`Switch ${application.name} to its access list? From now on the list decides who may sign in.`)) return;
     setBusy(true);
     try {
@@ -86,7 +96,7 @@ export function ActivationCard({ application, base, onReload, onChanged, onError
       </div>
 
       {preview === null ? (
-        <Button type="button" onClick={() => void load()} disabled={busy}>{busy ? 'Preparing…' : 'Preview the switch'}</Button>
+        <Button type="button" onClick={() => void load(null)} disabled={busy}>{busy ? 'Preparing…' : 'Preview the switch'}</Button>
       ) : (
         <div className="space-y-4">
           <div>
@@ -120,23 +130,23 @@ export function ActivationCard({ application, base, onReload, onChanged, onError
           {preview.sign_up_enabled ? (
             <fieldset className="border-border space-y-2 rounded-md border p-3 text-sm">
               <legend className="px-1 font-medium">Sign-up through {application.name} is enabled</legend>
-              <p className="text-muted-foreground text-xs">A list keeps sign-up open only by allowing Everyone, which also allows every existing account. Choose one:</p>
+              <p className="text-muted-foreground text-xs">A list keeps sign-up open only by allowing Everyone, which also allows every existing account. Choose one; the entries and changes above follow your choice:</p>
               <label className="flex items-start gap-2">
-                <input type="radio" name={`${application.key}-signup`} checked={everyone === true} onChange={() => setEveryone(true)} className="mt-1" />
+                <input type="radio" name={`${application.key}-signup`} checked={everyone === true} onChange={() => choose(true)} disabled={busy} className="mt-1" />
                 <span>Allow Everyone, and keep sign-up open</span>
               </label>
               <label className="flex items-start gap-2">
-                <input type="radio" name={`${application.key}-signup`} checked={everyone === false} onChange={() => setEveryone(false)} className="mt-1" />
+                <input type="radio" name={`${application.key}-signup`} checked={everyone === false} onChange={() => choose(false)} disabled={busy} className="mt-1" />
                 <span>Close sign-up; only the entries above may sign in</span>
               </label>
             </fieldset>
           ) : null}
 
           <div className="flex flex-wrap gap-2">
-            <Button type="button" onClick={() => void apply()} disabled={busy || (preview.sign_up_enabled && everyone === null)}>
+            <Button type="button" onClick={() => void apply()} disabled={busy || !current}>
               {busy ? 'Switching…' : 'Switch to the access list'}
             </Button>
-            <Button type="button" variant="outline" onClick={() => { setPreview(null); setEveryone(null); }} disabled={busy}>Cancel</Button>
+            <Button type="button" variant="outline" onClick={() => { setPreview(null); setEveryone(null); setPreviewed(null); }} disabled={busy}>Cancel</Button>
           </div>
         </div>
       )}

@@ -79,8 +79,16 @@ class AccessListActivationApiTest extends TestCase
         config(['auth-manager.application_registration.applications' => [$application->key]]);
         $person = User::factory()->create(['user_role' => 'user']);
 
-        $this->actingAs($this->admin)->postJson("/api/admin/applications/{$application->key}/access/activation", ['apply' => false])
+        $closed = $this->actingAs($this->admin)->postJson("/api/admin/applications/{$application->key}/access/activation", ['apply' => false])
             ->assertOk()->assertJsonPath('activation.sign_up_enabled', true);
+        // The preview follows the sign-up choice, so what it shows is what Apply will do.
+        $open = $this->actingAs($this->admin)->postJson("/api/admin/applications/{$application->key}/access/activation", ['apply' => false, 'everyone' => true])
+            ->assertOk()->assertJsonPath('activation.proposed.0.principal', 'everyone');
+        $this->assertNotContains('everyone', array_column($closed->json('activation.proposed'), 'principal'));
+        $this->assertContains((string) $person->id, array_column($open->json('activation.granted'), 'subject'));
+        $this->assertGreaterThan($closed->json('activation.granted_total'), $open->json('activation.granted_total'));
+        $this->assertFalse($application->fresh()->hasActiveAccessList());
+        $this->assertFalse(app(OAuthClientGrantService::class)->allows((string) $person->id, $clientId));
         $this->actingAs($this->admin)->postJson("/api/admin/applications/{$application->key}/access/activation", ['apply' => true])
             ->assertUnprocessable()->assertJsonValidationErrors('application');
         $this->assertFalse($application->fresh()->hasActiveAccessList());

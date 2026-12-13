@@ -9,6 +9,7 @@ import { fetchWrapper } from '@/fetchWrapper';
 
 import { ActivationCard } from './ActivationCard';
 import { IdentityPicker } from './IdentityPicker';
+import { applyOrder } from './apply-order';
 import { PrincipalIcon } from './PrincipalIcon';
 import type { Principal, RegisteredApplication } from './types';
 import { BUILT_IN_LABELS, entryPrincipal, principalKey, principalName } from './types';
@@ -168,8 +169,8 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
     let revoked = 0;
     let done = 0;
     try {
-      // Allows and denies first, removals last: nobody passes through a moment with less access than either side intends.
-      const ordered = [...changes].sort((a, b) => Number(a.to === null) - Number(b.to === null));
+      // Narrowing before widening: see applyOrder.
+      const ordered = applyOrder(changes);
       for (const change of ordered) {
         let response: AccessListResponse;
         if (change.to === null) {
