@@ -3,13 +3,15 @@
 An installation can delegate sign-in for selected email domains to an upstream identity provider
 while keeping its own directory, local subjects, application access and consent. The design and its
 acceptance criteria are in issue #228. This page describes what is built: the data model, the
-deployment limits and the administrator endpoints. **Nobody can sign in through an upstream yet**:
-the sign-in page, the upstream sign-in flow and every rule's enforcement come in later changes (see
-[What is not built yet](#what-is-not-built-yet)).
+deployment limits, the administrator endpoints, the email-first sign-in page, the upstream sign-in
+flow and linking by the account owner. **Rules route; they don't enforce yet**: a rule offers its
+provider after an address is submitted, but local methods stay available in every mode, and
+`required` cannot be saved (see [What is not built yet](#what-is-not-built-yet)).
 
 Federation is off by default. With it off, an installation behaves exactly as before: the sign-in
 page is unchanged, the provider and rule configuration is readable but cannot be changed, and every
-federation write answers 404.
+federation route other than the read-only configuration answers 404. With it on but no rule
+enabled, the sign-in page is also unchanged.
 
 The first upstream type is another Auth Manager instance, signing in through its existing OAuth
 identity contract (`GET /api/oauth/user`). Google Workspace and automatic account linking are a
@@ -110,6 +112,81 @@ does not convert cleanly matches nothing.
 `EmailDomains` and `DomainRouting` are pure; `SignInRules::forEmail()` resolves an address against
 the enabled rules, and always answers null while federation is off.
 
+## Signing in
+
+While federation is enabled and at least one rule is, `/login` asks for the address first.
+
+1. **Email address.** The first step shows an email field, **Continue** and **Sign in with a
+   passkey**; passkey autofill works on the email field as before. Its HTML names no provider,
+   issuer, domain or rule. `POST /login/continue` resolves the rule on the server, by domain only
+   ([Domain matching](#domain-matching)), so every address in a domain, with or without an account,
+   gets the same answer.
+2. **The routed step.** An address that matches no rule continues to the existing local methods with
+   the address filled in. One that matches shows **Continue with *provider*** above the local methods,
+   in every mode in this release. A rule whose `upstream_prompt` is `redirect` skips this step and
+   goes upstream straight after **Continue**; cancelling there returns to it. **Change email**
+   (`POST /login/change-email`) returns to the first step and forgets every pending upstream flow.
+3. **Upstream.** `POST /login/federation/start` starts a sign-in through the routed rule's provider
+   with `auth-laravel`'s guest flow (`OAuthClient::redirectForSignIn()`): `state`, PKCE and the
+   flow's binding to this browser are the package's. The provider is never taken from the request,
+   and nothing from the request reaches the upstream: no `login_hint`, and no `state`, PKCE challenge
+   or `nonce` of an application's pending authorization request. It asks for `identity:read`.
+4. **Callback.** `GET /login/federation/{provider}/callback`, one per provider. Register it at the
+   upstream as the client's redirect URI; the administrator payload shows it as `redirect_uri`. The
+   callback is refused before its code is exchanged unless this browser started that flow, through
+   this provider, and hasn't changed its address since. Then `auth-laravel` checks the flow, the
+   RFC 9207 `iss` under the provider's `callback_issuer_policy`, and the browser binding, exchanges the
+   code and reads the identity. The upstream tokens are dropped; nothing upstream is stored but the
+   link's timestamps.
+
+The identity's issuer and subject choose the account, never an address:
+
+- **Linked** to an active account: it signs in as that account, with its own subject, grants and
+  roles. The session records `amr` `fed` at the `single` rung and the callback's time as `auth_time`,
+  whatever the upstream reported; an application asking for `mfa` or a passkey is asked for one here.
+  `last_authenticated_at` and the refresh window's renewal move. The audit row's method is
+  `federated`.
+- **Linked to a disabled account**, or a **retired** pair: refused. A retired pair is taken over only
+  by an administrator's binding.
+- **Not linked**: nobody signs in, and nothing links automatically. The person is asked to sign in to
+  their account here to link it ([below](#linking-your-own-account)).
+
+The page to return to is the one the flow started from: each flow keeps its own copy of the pending
+authorization request (`url.intended`), so two tabs each return to their own consent screen. Only a
+value this application stored is followed; no route here reads a return address from the request.
+
+A federated sign-in is no proof for changing the account's own credentials: managing passkeys and
+linking need a local passkey or emailed code (or, where trusted browsers are off, a password), as
+they do after a trusted browser skipped the code. Administrator changes need a password confirmation.
+
+Submitting an address at a routed domain reveals that the domain has a rule and which provider it
+uses. That is the documented limit of domain discovery; `auth-manager.login-route` limits it to 20
+addresses a minute per IP and 5 a minute per address, with the same answer either way.
+
+| Route | Throttle bucket |
+| --- | --- |
+| `POST /login/continue` | `auth-manager.login-route` (per IP and per address) |
+| `POST /login/change-email` | `auth-manager.login.change-email`, 30/min |
+| `POST /login/federation/start` | `auth-manager.federation.start`, 20/min, plus `auth-laravel`'s per-browser and per-IP guest-flow limits |
+| `GET /login/federation/{provider}/callback` | `auth-manager.federation.callback`, 30/min |
+| `POST /login/federation/link/cancel` | `auth-manager.federation.link.cancel`, 30/min |
+| `POST /settings/linked-identities` | `auth-manager.linked-identities.self`, 10/min |
+
+### Linking your own account
+
+An upstream identity linked to no account is kept in the browser's session for 10 minutes. The
+sign-in page says so and offers the local methods; after signing in, the person is shown
+`/settings/linked-identities/confirm` and links it explicitly (`POST /settings/linked-identities`).
+The link records `linked_by` `self`, `verification_source` `upstream_sign_in`, the upstream's address
+as `verified_email` only when it reported `email_verified` (linking evidence, never local proof), and
+the upstream sign-in's time as `last_authenticated_at`.
+
+Linking needs both halves in the same browser: the upstream sign-in, and a fresh local sign-in with
+the proof managing passkeys needs. It is refused for a test login, an emergency-access
+administrator, an account already linked at that provider, and an upstream identity that was ever
+linked. An account cannot start an upstream sign-in while signed in, so linking always starts from
+the sign-in page while signed out.
+
 ## Emergency access
 
 An emergency-access administrator is a provider administrator designated to keep local sign-in,
@@ -177,13 +254,12 @@ other row.
 
 ## What is not built yet
 
-- The email-first sign-in page, the upstream sign-in flow and its callbacks. They wait for an
-  `auth-laravel` release that binds a guest's flow to its browser (issue #228, "Upstream flow
-  binding"). Until then no route signs anyone in through an upstream, and `/login` is unchanged.
-- Interactive linking by the account owner (`linked_by` `self`), which needs a completed upstream
-  sign-in in the same browser and fresh authentication. Only administrators bind links today.
 - Enforcement of any rule: modes, fallback, the refresh window and the lockout guards of phase 2 and
-  3. A rule is stored and resolved but changes nothing at sign-in.
+  3. A rule routes the sign-in page, but local methods stay available in every mode, at every other
+  entry point (passkey-first sign-in, reset, remembered logins) and for every address.
+- After a local sign-out, the next upstream redirect does not yet send `prompt=login` or force the
+  confirmation step.
+- Upstream sign-out.
 - The test sign-in that must succeed before a rule becomes `required`; until it exists, `required`
   cannot be saved.
 - Refusing an upstream that would itself redirect upstream, which needs the upstream's metadata at
