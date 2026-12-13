@@ -156,7 +156,30 @@ class ApplicationIconAdminTest extends TestCase
         $this->actingAs($this->admin)->postJson('/api/admin/applications/notes/icon/import', ['url' => 'https://notes.example.test/touch.png'])
             ->assertOk()->assertJsonPath('icon.source', 'site');
         $this->assertSame('site', $this->notes->refresh()->icon_source);
-        $this->assertStringStartsWith('https://identity.example.test/api/application-icons/', (string) $this->notes->icon_url);
+        $imported = (string) $this->notes->icon_url;
+        $this->assertStringStartsWith('https://identity.example.test/api/application-icons/', $imported);
+
+        // An imported icon is the administrator's choice too.
+        $this->publish($this->image(64, 64))->assertStatus(409);
+        $this->assertSame($imported, $this->notes->refresh()->icon_url);
+        $this->assertSame('site', $this->notes->icon_source);
+    }
+
+    public function test_lookup_through_the_real_transport_treats_an_unreachable_site_as_offering_nothing(): void
+    {
+        // No fake: the pinned request goes through Guzzle's own handler selection, which must
+        // accept the cURL options, and a refused connection is not an error.
+        $this->app->instance(PublicAddresses::class, new class extends PublicAddresses
+        {
+            public function resolve(string $host): array
+            {
+                return ['127.0.0.1'];
+            }
+        });
+        $this->notes->forceFill(['launch_url' => 'https://unreachable.example.test/start'])->save();
+
+        $candidates = $this->actingAs($this->admin)->postJson('/api/admin/applications/notes/icon/lookup')->assertOk()->json('candidates');
+        $this->assertSame(['https://unreachable.example.test/apple-touch-icon.png'], array_column($candidates, 'url'));
     }
 
     public function test_import_fetches_only_an_icon_the_site_offers(): void

@@ -56,10 +56,13 @@ function allowed(principal: Principal, verb: Verb, effect: AccessEntry['effect']
   return true;
 }
 
-function describeChange(principal: Principal, verb: Verb, from: Effect, to: Effect, application: string): string {
+function describeChange(principal: Principal, verb: Verb, from: Effect, to: Effect, application: string, invitesTurnOff = false): string {
   const name = principalName(principal);
   const what = verb === 'access' ? 'sign in to' : 'invite people to';
   if (to === null) {
+    // With no invite entry left the rules stop applying; the summary says what that means.
+    if (verb === 'invite' && invitesTurnOff) return `${name}: remove the ${from} entry to ${what} ${application}.`;
+
     return `${name}: remove the ${from} entry to ${what} ${application}${from === 'allow' ? '; people it alone admitted lose it' : '; people it kept out may regain it'}.`;
   }
   if (to === 'deny') {
@@ -153,8 +156,11 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
   async function apply(): Promise<void> {
     if (changes.length === 0) return;
     const turnsOnInvites = !list.invite.in_force && changes.some((change) => change.verb === 'invite' && change.to !== null);
-    const summary = changes.map((change) => `• ${describeChange(change.principal, change.verb, change.from, change.to, application.name)}`);
+    // Removing the last invite entry switches invite rules off, as on the Invitations tab.
+    const turnsOffInvites = list.invite.in_force && changes.some((change) => change.verb === 'invite') && rows.every((row) => row.invite === null);
+    const summary = changes.map((change) => `• ${describeChange(change.principal, change.verb, change.from, change.to, application.name, turnsOffInvites)}`);
     if (turnsOnInvites) summary.push(`• Invite rules turn on: from now on only people an entry allows may invite to ${application.name}.`);
+    if (turnsOffInvites) summary.push(`• Invite rules turn off: no invite entry is left, so invitations to ${application.name} go back to the rules they had before, and people a removed deny kept out may invite again.`);
     if (!window.confirm(`Apply ${changes.length} change${changes.length === 1 ? '' : 's'} to ${application.name}?\n\n${summary.join('\n')}`)) return;
 
     setBusy(true);
@@ -188,9 +194,15 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
       setChecked(null);
       await onChanged(`${done} change${done === 1 ? '' : 's'} applied to ${application.name}.${granted + revoked > 0 ? ` ${granted} grants added, ${revoked} removed.` : ''}`);
     } catch (caught) {
-      onError(`${done} of ${changes.length} changes were applied before this failed: ${errorText(caught)}`);
+      const failure = `${done} of ${changes.length} changes were applied before this failed: ${errorText(caught)}`;
       setStaged({});
-      await onReload();
+      // Reload first: a successful reload clears the page's message, and this one must stay.
+      try {
+        await onReload();
+      } catch {
+        // The failure below is what the administrator needs to see.
+      }
+      onError(failure);
     } finally {
       setBusy(false);
     }

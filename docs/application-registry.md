@@ -34,7 +34,8 @@ An administrator chooses an application's icon on **Administration → Applicati
 - **Find on the site**: the provider reads the home page of the launch URL's origin and lists the
   icons it declares: `apple-touch-icon`, the web app manifest's icons, `rel="icon"` links, and the
   conventional `/apple-touch-icon.png`, larger first. Choosing one imports it. Only
-  HTTPS on port 443 is fetched, to an address that resolves to public IPs only, pinned for the
+  HTTPS on port 443 is fetched, directly and never through a proxy (`HTTPS_PROXY` is ignored), to an
+  address that resolves to public IPs only, pinned for the
   request, without following redirects, within byte limits (512 KiB for the page, 256 KiB for a
   manifest, 1 MB for an image), and only a URL the same lookup offered is imported. Set
   `AUTH_MANAGER_ICON_LOOKUP=false` to turn the lookup off.
@@ -43,7 +44,8 @@ An administrator chooses an application's icon on **Administration → Applicati
 An upload or import is fitted onto a transparent square of at most 512 pixels, re-encoded as PNG
 and served from `/api/application-icons/{digest}.png` like a published icon. Each change is audited
 as `application_icon_changed` with the source and the previous one. An icon an administrator chose
-wins: the application's own publication below is refused with 409 until the administrator removes
+wins, whether uploaded, imported from the site or given as an address: the application's own
+publication below is refused with 409 until the administrator removes
 it. The registry records the source in `icon_source` (`upload`, `site`, `url`, `application`);
 rows saved before it existed read theirs from the URL.
 

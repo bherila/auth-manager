@@ -29,7 +29,7 @@ final class ApplicationIcons
     }
 
     /** Sources an administrator chose; an application's own published icon never replaces them. */
-    public const ADMINISTRATOR_SOURCES = [self::SOURCE_URL, self::SOURCE_UPLOAD];
+    public const ADMINISTRATOR_SOURCES = [self::SOURCE_URL, self::SOURCE_UPLOAD, self::SOURCE_SITE];
 
     public const SOURCE_URL = 'url';
 

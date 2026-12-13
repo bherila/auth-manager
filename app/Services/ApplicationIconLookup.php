@@ -7,6 +7,7 @@ use BWH\AuthManager\Support\PublicAddresses;
 use DOMDocument;
 use DOMElement;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -205,9 +206,19 @@ class ApplicationIconLookup
         try {
             $response = Http::connectTimeout(3)->timeout(8)->withoutRedirecting()
                 ->withHeaders(['User-Agent' => 'auth-manager-icon-lookup/1', 'Accept' => $image ? 'image/png,image/webp,image/jpeg,image/gif' : 'text/html,application/manifest+json,application/json'])
-                ->withOptions(['curl' => [CURLOPT_RESOLVE => [$host.':443:'.$address]], 'stream' => true])
+                ->withOptions([
+                    // cURL connects to the address checked above. A proxy would resolve the host
+                    // itself, so none is used, whatever the environment sets.
+                    'curl' => [CURLOPT_RESOLVE => [$host.':443:'.$address]],
+                    'proxy' => ['no' => ['*']],
+                    // Abort once the body outgrows the limit. Not `stream`: Guzzle serves streamed
+                    // requests from its stream handler, which refuses cURL options.
+                    'progress' => static fn (int $expected, int $received): bool => $expected > $limit || $received > $limit,
+                ])
                 ->get($url);
-        } catch (ConnectionException) {
+        } catch (ConnectionException|RequestException) {
+            // Unreachable, or aborted for size: after an error status Laravel reports that as a
+            // RequestException.
             return null;
         }
         if ($response->status() !== 200) {
