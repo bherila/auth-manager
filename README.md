@@ -129,6 +129,9 @@ operator runbook for connecting an application: choosing a shared or dedicated
 instance, registering its OAuth client, granting users, the application registry,
 delegated access on both sides, verification, and rollback.
 
+An approved application can [publish a PNG icon](docs/application-registry.md#application-icons)
+for the launcher and for other applications' same-origin switchers.
+
 Before retiring a consumer's ordinary identity controls, follow the
 [consumer account-management cutover](docs/consumer-account-cutover.md) for its
 emergency access, lifecycle enforcement, delegated permissions and evidence.

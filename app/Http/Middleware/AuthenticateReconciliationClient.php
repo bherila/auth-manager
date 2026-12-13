@@ -22,6 +22,8 @@ class AuthenticateReconciliationClient
 
     /** Per-client budgets, by operation: the config key under auth-manager.reconciliation. */
     private const BUDGETS = [
+        'icon' => 'icon_uploads_per_client_per_minute',
+        'artwork' => 'artwork_per_client_per_minute',
         'status' => 'status_per_client_per_minute',
         'tombstones' => 'tombstones_per_client_per_minute',
         'admissions' => 'admissions_per_client_per_minute',
@@ -29,7 +31,7 @@ class AuthenticateReconciliationClient
     ];
 
     /**
-     * @param  string|null  $operation  `status`, `tombstones`, `admissions` or `profile`: which per-client budget the request
+     * @param  string|null  $operation  Which per-client budget the request
      *                                  spends once the client is authenticated
      */
     public function handle(Request $request, Closure $next, ?string $operation = null): Response
