@@ -6,6 +6,7 @@ use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\ApplicationSignUp;
+use BWH\AuthManager\Support\ServiceName;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -32,6 +33,7 @@ class SignUpController extends Controller
             'application' => $registration,
             'signedIn' => $person,
             'joined' => $person !== null && $this->signUp->joined($person, $registration),
+            'showsServiceName' => ServiceName::isShownFor($registration->name),
             'launchUrl' => $this->launchUrl($registration),
         ]);
     }

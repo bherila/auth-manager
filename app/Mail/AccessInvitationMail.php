@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Mail;
 
+use BWH\AuthManager\Support\ServiceName;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -33,6 +34,7 @@ class AccessInvitationMail extends Mailable
     {
         return new Content(markdown: $this->registration ? 'emails.sign-up' : 'emails.access-invitation', with: [
             'serviceName' => (string) config('app.name'),
+            'showsServiceName' => ServiceName::isShownFor($this->applicationName),
         ]);
     }
 }
