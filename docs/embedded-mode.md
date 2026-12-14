@@ -264,7 +264,29 @@ path from `<meta name="auth-manager-base">`, so a single build serves either mod
 - **Host deploys must run `php artisan auth-manager:migrate --force`.** The host's
   `php artisan migrate` does not touch the provider's tables. Run the command on every
   deploy, before the new code is activated, or the provider and its schema drift apart.
-  The shared deploy action has no input for it yet, so add it as a host deploy step.
+  See [Deploying provider migrations](#deploying-provider-migrations).
+
+## Deploying provider migrations
+
+If you use the [shared deploy action](https://github.com/bherila/shared-cpanel-deployment#embedded-auth-manager)
+at [v2.7.0](https://github.com/bherila/shared-cpanel-deployment/releases/tag/v2.7.0) or later,
+add these inputs to the deploy step's `with` block for embedded hosts.
+
+```yaml
+migration-order: after-upload
+run-auth-manager-migrations: true
+```
+
+The provider input defaults to `false` and works independently of `run-migrations`.
+When both are enabled, the host migrations run first. The action runs
+`php artisan auth-manager:migrate --force --no-interaction` and checks
+`php artisan auth-manager:migrate --status` for pending provider migrations.
+In atomic mode both steps run on the candidate before activation and follow the
+host's failure policy. The action rejects `before-upload` because the previous
+release may lack the new provider migrations.
+
+If your deploy runs the command directly, keep that step until you enable the
+input, then remove the duplicate step.
 
 ## Installing in a host
 
@@ -294,7 +316,7 @@ path from `<meta name="auth-manager-base">`, so a single build serves either mod
    Then route its `/login` through `RelyingPartyLoginController`. A host that signs in
    only through the provider sets `bherila-auth.routes.enabled=false`, so it serves no
    auth-laravel routes of its own at the root.
-7. Add `auth-manager:migrate --force` to the deploy, before the new code is activated.
+7. [Configure provider migrations](#deploying-provider-migrations) for every deploy.
 
 ## Standalone-only
 
