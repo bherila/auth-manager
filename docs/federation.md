@@ -75,7 +75,7 @@ are `ascii` with `ascii_bin` collation. Index and constraint names carry the pro
   [provider subject](identity-subjects.md) (1 to 64 ASCII letters and digits). Any other type is
   bounded at 191 bytes of printable ASCII, refused beyond that, never truncated.
 - `last_authenticated_at` moves only on a completed upstream sign-in through the link
-  (`LinkedIdentities::recordUpstreamSignIn()`, for the flow still to be built). The refresh window's
+  (`LinkedIdentities::recordUpstreamSignIn()`, from [Signing in](#signing-in)). The refresh window's
   renewal (`window_renewed_at`) is kept apart from it.
 - Unlinking advances the account's credential generation and ends its sessions, trusted browsers
   and OAuth credentials, like any other removal of a sign-in method
@@ -232,7 +232,7 @@ Rule saves check, besides the domains: a refresh window of 1 to 90 days; no fall
 **A rule cannot be `required` in this release.** Saving one is refused unless a designated
 emergency-access administrator can sign in locally, and then still refused, because a rule may
 become required only after a test sign-in through its provider has succeeded since its last
-configuration change, and the sign-in flow that would perform it is not built yet.
+configuration change, and that test sign-in is not built yet.
 
 Account settings (`/settings`) list the account's linked sign-in while federation is enabled.
 
@@ -264,7 +264,7 @@ other row.
   cannot be saved.
 - Refusing an upstream that would itself redirect upstream, which needs the upstream's metadata at
   flow start. Today only an issuer equal to this provider's own is refused.
-- `directory:export`, directory copy and the restore runbook do not carry or check linked
+- `identity:directory-export`, directory copy and the restore runbook do not carry or check linked
   identities, providers, rules or designations yet. A copy leaves links behind: people sign in
   locally and are linked again.
 - Administrator screens: this release has the JSON endpoints only.

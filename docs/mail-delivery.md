@@ -1,13 +1,15 @@
 # Mail delivery and bounces
 
-The provider sends four kinds of email itself, synchronously, on the default mailer:
+The provider sends six kinds of email itself, synchronously, on the default mailer:
 
 | Kind | Sent by | About |
 |---|---|---|
 | `access_invitation` | an invitation from an access page, an application's own invitation, an invite code, a sign-up link | the invitation |
 | `invitation_code` | the one-time code that proves an invited address before an account is created | the invitation |
 | `email_proof` | **Email a confirmation link** in directory administration | the account |
-| `password_reset_confirmation` | **Email a recovery link** in directory administration, and self-service password reset | the account |
+| `password_reset_confirmation` | **Email a password reset link** in directory administration, and self-service password reset | the account |
+| `impersonation_notice` | the notice that an administrator started a [view as](impersonation.md) session | the account |
+| `suspicious_sign_in_notice` | the notice after a person reported an emailed sign-in code ([account security](account-security.md)) | the account |
 
 Every one a transport accepts is recorded in `outbound_mail_messages`, so the mail provider can
 later say whether it arrived. Nothing else about sending changes: a send the transport refuses is
@@ -252,7 +254,7 @@ configuration-set event publishing (`eventType`).
   email bounced shows **Bounced**, hard or soft, with the sanitized reason, and one reported as spam
   shows **Reported as spam**. **Send again with a new link** sends a new message, which replaces it.
 - **Accounts.** A hard bounce of mail about the account's own address (`email_proof`,
-  `password_reset_confirmation`, `impersonation_notice`, and the sign-in library's kinds, an emailed
+  `password_reset_confirmation`, `impersonation_notice`, `suspicious_sign_in_notice`, and the sign-in library's kinds, an emailed
   `sign_in_code` above all) flags the account (`users.email_bounced_at`) if it still has the
   address the message went to. Directory administration shows **Mail bounced** on the person, with the reason. The flag clears when the
   address changes, when the person proves the address (a confirmation link, an emailed sign-in code,

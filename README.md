@@ -16,6 +16,9 @@ business data and authorization rules.
 Applications resolve their own fine-grained permissions locally. This service
 does not model any application's feature vocabulary.
 
+People manage their own password, passkeys and trusted browsers on the
+[account and security](docs/account-security.md) page.
+
 ## Sign-up and admission
 
 An application that takes sign-ups sends people to the provider's sign-up page,
@@ -36,7 +39,8 @@ application switcher relying applications use.
 ## Directory administration
 
 Active provider administrators can use `/admin/users` to create people, change
-provider email addresses and passwords, disable or re-enable sign-in, and manage
+display names ([directory profiles](docs/directory-profiles.md)), provider email
+addresses and passwords, disable or re-enable sign-in, and manage
 coarse OAuth client grants. The resource profile also permits active users to
 consent to dynamically registered MCP clients without a per-installation grant;
 see [deployment profiles](docs/deployment-profiles.md). They can also delete a provider identity through the
@@ -75,6 +79,8 @@ The relying-application contract for deletion feeds, acknowledgements, and the
 30-day provider retention rule is documented in
 [`docs/identity-deletion.md`](docs/identity-deletion.md). What a subject is, and how one
 is never issued twice, is in [`docs/identity-subjects.md`](docs/identity-subjects.md).
+An application revalidates a subject's liveness and credential generation between sign-ins
+through [identity status](docs/identity-status.md).
 A central name or email change can reach an application before the person's next sign-in
 through [profile refresh](docs/identity-profile-refresh.md), which needs a credential bound to
 that person's own sign-in.
@@ -85,16 +91,17 @@ backup lost from the hourly off-box audit copy.
 ## Identity federation
 
 An installation can delegate sign-in for selected email domains to another Auth Manager instance
-while keeping its own directory and subjects. It is off by default, and this release has only the
-data model, deployment limits, administrator endpoints and the stored emergency-access designation:
-nobody signs in through an upstream yet. See [identity federation](docs/federation.md).
+while keeping its own directory and subjects. It is off by default. This release has the data model,
+deployment limits, administrator endpoints (no screens yet), the stored emergency-access designation,
+an email-first sign-in page that offers a domain's upstream, and linking by the account owner. Rules
+route but don't enforce yet: local sign-in stays available. See [identity federation](docs/federation.md).
 
 ## Stack
 
 Laravel 13 on PHP 8.5, with [`bherila/auth-laravel`](https://github.com/bherila/auth-laravel)
 providing the shared authentication services and
-[`bherila/auth-react`](https://github.com/bherila/auth-react) the browser-side
-WebAuthn helpers.
+[`bherila/auth-react`](https://github.com/bherila/auth-react) (`bwh-auth`) the browser-side
+WebAuthn helpers and shared components such as the application switcher.
 
 ## Local development
 
@@ -141,6 +148,10 @@ operator runbook for connecting an application: choosing a shared or dedicated
 instance, registering its OAuth client, granting users, the application registry,
 delegated access on both sides, verification, and rollback.
 
+Where delegated access is configured, people change an application's own roles from the
+provider's [application access pages](docs/application-access-ui.md), which reach the
+application over the signed [delegated access transport](docs/delegated-access-transport.md).
+
 An approved application can [publish a PNG icon](docs/application-registry.md#application-icons)
 for the launcher and for other applications' same-origin switchers.
 
@@ -174,7 +185,8 @@ and assets stay with the operator.
 
 Start with [the deployment guide](docs/deployment.md), then use the focused
 [branding guide](docs/deployment-branding.md) and
-[OAuth profile reference](docs/deployment-profiles.md). The repository's existing
+[OAuth profile reference](docs/deployment-profiles.md); an operator activating prebuilt releases
+on its own host uses the [deployment engine](docs/deployment-engine.md). The repository's existing
 automatic deployment jobs serve configured installations; they are not a generic
 onboarding mechanism for another client. Relying deployments can install a pinned,
 attested build instead: see [provider releases](docs/releases.md). Moving people to a new

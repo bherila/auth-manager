@@ -263,7 +263,7 @@ php artisan auth-manager:delegated-access:check --show
 ```
 
 It exits non-zero and prints the same position-and-rule message if the list is malformed.
-`--show` prints each resolved application key, endpoint and contract version.
+`--show` prints each resolved application key, endpoint, contract version and signing key ID.
 Only if it succeeds, rebuild the cache and reload the PHP workers the way the deployment
 normally does:
 

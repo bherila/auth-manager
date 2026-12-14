@@ -58,7 +58,7 @@ routes. Standalone two-factor routes keep the shared library's default names;
 | Key | Env | Default |
 | --- | --- | --- |
 | `prefix` | `AUTH_MANAGER_EMBEDDED_PREFIX` | `auth` |
-| `issuer` | `AUTH_MANAGER_OAUTH_ISSUER` | `APP_URL` + `/` + prefix |
+| — (`auth-manager.issuer`) | `AUTH_MANAGER_OAUTH_ISSUER` | `APP_URL` + `/` + prefix |
 | `name` | `AUTH_MANAGER_EMBEDDED_NAME` | `APP_NAME` |
 | `home` | `AUTH_MANAGER_EMBEDDED_HOME` | none: the provider's own launcher |
 | `database.connection` | `AUTH_MANAGER_EMBEDDED_DB_CONNECTION` | the host's default connection |
@@ -404,13 +404,13 @@ the zip's `shasum` (SHA-1, which Composer verifies) and the exact version:
                 },
                 "require": {
                     "php": "^8.5",
-                    "bherila/auth-laravel": "^0.32.10",
-                    "laravel/framework": "^13.17",
-                    "laravel/passport": "^13.4",
-                    "laravel/tinker": "^3.0",
-                    "league/flysystem-aws-s3-v3": "^3.0",
-                    "symfony/brevo-mailer": "^8.0",
-                    "symfony/http-client": "^8.0"
+                    "bherila/auth-laravel": "^0.34.3",
+                    "laravel/framework": "^13.46.0",
+                    "laravel/passport": "^13.12",
+                    "laravel/tinker": "^3.2",
+                    "league/flysystem-aws-s3-v3": "^3.35.3",
+                    "symfony/brevo-mailer": "^8.2",
+                    "symfony/http-client": "^8.2"
                 },
                 "autoload": {
                     "psr-4": {

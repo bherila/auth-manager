@@ -210,7 +210,7 @@ a deleted inviter. An application without an active list gets `404 application_h
 Each client has its own budget (`AUTH_MANAGER_RECONCILIATION_ADMISSIONS_PER_CLIENT_PER_MINUTE`,
 default 60) after the shared per-IP budget. Responses carry `Cache-Control: private, no-store`.
 
-Directory administration shows a person's admission in the effective-access check.
+The Security tab's **Effective access** check shows a person's admission.
 
 ## Inviting
 
@@ -253,8 +253,8 @@ the provider's pages or the application's own invitations
 
 ## Invite codes
 
-An administrator creates a code for an application whose list is active, in **Access lists** or
-with `POST .../codes` (`max_uses`, and optionally `label`, `expires_at`, `code`, `owner`,
+An administrator creates a code for an application whose list is active, on its **Invite codes**
+tab or with `POST .../codes` (`max_uses`, and optionally `label`, `expires_at`, `code`, `owner`,
 `payload`). The response carries the code once, in `created_code`; the provider keeps only a hash
 and its first four characters. A generated code is twelve characters from an alphabet without
 easily confused ones (about 59 bits). A chosen code is 6 to 32 letters and digits, ignoring case,

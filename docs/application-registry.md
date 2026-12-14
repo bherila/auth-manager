@@ -31,7 +31,7 @@ An administrator chooses an application's icon on **Administration → Applicati
 **Registration** tab, in one of three ways:
 
 - **Upload** a PNG, JPEG, GIF or WebP up to 1 MB and 16–4096 pixels a side.
-- **Find on the site**: the provider reads the home page of the launch URL's origin and lists the
+- **Find on** the launch URL's host: the provider reads the home page of the launch URL's origin and lists the
   icons it declares: `apple-touch-icon`, the web app manifest's icons, `rel="icon"` links, and the
   conventional `/apple-touch-icon.png`, larger first. Choosing one imports it. Only
   HTTPS on port 443 is fetched, directly and never through a proxy (`HTTPS_PROXY` is ignored), to an

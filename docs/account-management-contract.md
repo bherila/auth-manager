@@ -135,7 +135,7 @@ keeps the search, filters, page and open person in its address.
 
 ## Provider administrator management
 
-The directory's **Provider administrator authority** control grants or removes the
+The directory's **Provider administrator** control grants or removes the
 provider `admin` role, with explicit confirmation. It does not change OAuth client
 grants, application administrator flags or workspace permissions. Ordinary users,
 application-only administrators and disabled/deleted accounts cannot use the API
