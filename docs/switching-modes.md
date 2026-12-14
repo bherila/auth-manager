@@ -105,8 +105,9 @@ every person their passkeys, or every application its bindings.
    provider, point them at the new issuer too, or leave this host on the standalone
    provider. An embedded provider serves its host first, and it carries the
    [same-origin caveat](embedded-mode.md#same-origin-caveat).
-6. Add `php artisan auth-manager:migrate --force` to the host's deploy, before
-   activation, then check the move and retire the standalone instance.
+6. [Configure provider migrations](embedded-mode.md#deploying-provider-migrations)
+   to run before activation on every host deploy. Then check the move and retire
+   the standalone instance.
 
 ## What to check
 
