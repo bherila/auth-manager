@@ -155,7 +155,9 @@ in, the entries that decide it, and the person's own entry, which can be set to 
 `deciding`, `own` and `invite`). Group memberships, own entries and grants on unregistered clients
 are staged like the Security tab: **Apply** saves them, additions first, and asks first when any of
 them can take access away. Buttons that name an action, such as **Set password** or **Delete
-account**, act at once after their own confirmation. A group's page lists, read only, the applications whose lists name
+account**, act at once after their own confirmation. Opening another person or application, or another
+application tab, while changes are staged asks first; so does the browser when the page is
+closed or reloaded. A group's page lists, read only, the applications whose lists name
 it or a group containing it.
 
 The API:

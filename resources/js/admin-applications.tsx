@@ -11,6 +11,7 @@ import type { AccessGroup, AccessListResponse, GroupsResponse } from '@/admin-di
 import { errorText } from '@/admin-directory/types';
 import { ConfirmProvider } from '@/components/confirm-dialog';
 import { TabList, tabIds } from '@/components/tab-list';
+import { useConfirmDiscard } from '@/components/use-unsaved-changes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { fetchWrapper } from '@/fetchWrapper';
@@ -207,6 +208,7 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
 }
 
 function ApplicationsPage() {
+  const confirmDiscard = useConfirmDiscard();
   const [registry, setRegistry] = useState<RegistryResponse>(readInitial);
   const [groups, setGroups] = useState<AccessGroup[]>([]);
   const [selection, setSelection] = useState(readSelection);
@@ -254,6 +256,11 @@ function ApplicationsPage() {
     setSelection((current) => ({ key: application?.key ?? null, tab: application === null ? 'security' : current.tab }));
   }
 
+  /** Runs a navigation that would unmount staged changes only once the person agrees to drop them. */
+  function leaving(navigate: () => void): void {
+    void confirmDiscard().then((discard) => { if (discard) navigate(); });
+  }
+
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8">
       <header>
@@ -271,20 +278,21 @@ function ApplicationsPage() {
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <div className={selected !== null || creating ? 'hidden lg:block' : ''}>
-          <ApplicationsList applications={registry.applications} selectedKey={selected?.key ?? null} onSelect={select}
-            onNew={() => { setSelection({ key: null, tab: 'security' }); setCreating(true); }} />
+          <ApplicationsList applications={registry.applications} selectedKey={selected?.key ?? null} onSelect={(application) => (application.key === selected?.key ? undefined : leaving(() => select(application)))}
+            onNew={() => leaving(() => { setSelection({ key: null, tab: 'security' }); setCreating(true); })} />
         </div>
         <div className={selected === null && !creating ? 'hidden lg:block' : ''}>
           {creating ? (
             <NewApplicationForm registry={registry} onError={reportError} onCancel={() => setCreating(false)}
               onCreated={async (application) => {
-                await changed(`${application.name} is registered. Nobody can sign in to it until a grant, group or access list allows them.`);
+                await changed(`${application.name} is registered. Nobody can sign in to it until its access list allows them.`);
                 setCreating(false);
                 setSelection({ key: application.key, tab: 'registration' });
               }} />
           ) : selected !== null ? (
             <ApplicationDetail key={selected.key} application={selected} registry={registry} groups={groups} tab={selection.tab}
-              onTab={(tab) => setSelection((current) => ({ ...current, tab }))} onBack={() => select(null)}
+              onTab={(tab) => (tab === selection.tab ? undefined : leaving(() => setSelection((current) => ({ ...current, tab }))))}
+              onBack={() => leaving(() => select(null))}
               onApplication={async (application, next) => {
                 setRegistry((current) => ({ ...current, applications: current.applications.map((item) => item.key === application.key ? application : item) }));
                 await changed(next);

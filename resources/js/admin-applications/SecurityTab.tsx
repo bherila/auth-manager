@@ -8,6 +8,7 @@ import { errorText } from '@/admin-directory/types';
 import { useConfirm } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { UnsavedBar } from '@/components/unsaved-bar';
+import { useUnsavedChanges } from '@/components/use-unsaved-changes';
 import { fetchWrapper } from '@/fetchWrapper';
 
 import { IdentityPicker } from './IdentityPicker';
@@ -122,6 +123,7 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
   const changes = useMemo(() => Object.entries(staged).flatMap(([key, next]) => VERBS
     .map(({ verb }) => ({ key, principal: next.principal, verb, from: server[key]?.[verb] ?? null, to: next[verb], id: server[key]?.ids[verb] ?? null }))
     .filter((change) => change.from !== change.to)), [staged, server]);
+  useUnsavedChanges(changes.length);
 
   const rowKeys = useMemo(() => rows.map((row) => principalKey(row.principal)), [rows]);
   const selection = useListSelection({

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use BWH\Auth\Models\AuthAuditLog;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessGroupService;
@@ -69,6 +70,47 @@ class NestedAccessGroupTest extends TestCase
         $this->assertDatabaseMissing('oauth_client_grants', ['subject' => $person->id, 'oauth_client_id' => $clientId]);
         $this->assertDatabaseHas('oauth_access_tokens', ['id' => $token, 'revoked' => true]);
         $this->assertDatabaseHas('auth_audit_log', ['event' => AccessGroupService::EVENT_GROUP_UNNESTED]);
+    }
+
+    public function test_a_deny_for_the_outer_group_takes_access_away_on_nesting_and_both_directions_are_audited(): void
+    {
+        $clientId = $this->client();
+        $key = $this->applicationOf($clientId)->key;
+        $person = User::factory()->create(['user_role' => 'user']);
+        $this->asAdmin()->putJson("/api/admin/applications/{$key}/access/entries", ['principal' => 'all_users', 'effect' => 'allow'])->assertOk();
+        $outer = $this->group('Contractors');
+        $this->asAdmin()->putJson("/api/admin/applications/{$key}/access/entries", ['principal' => 'group', 'group_id' => $outer, 'effect' => 'deny'])->assertOk();
+        $inner = $this->group('Finance', members: [$person]);
+        $this->assertTrue($this->allows($person, $clientId));
+
+        $this->asAdmin()->putJson("/api/admin/groups/{$outer}/groups/{$inner}")->assertOk();
+
+        $this->assertFalse($this->allows($person, $clientId));
+        $nested = $this->lastAudit(AccessGroupService::EVENT_GROUP_NESTED);
+        $this->assertSame([], $nested['granted_subjects']);
+        $this->assertSame([(string) $person->id], $nested['revoked_subjects']);
+        $this->assertSame([$clientId], $this->lastAudit('directory_client_revoked', $person)['oauth_client_ids']);
+
+        $this->asAdmin()->deleteJson("/api/admin/groups/{$outer}/groups/{$inner}")->assertOk();
+
+        $this->assertTrue($this->allows($person, $clientId));
+        $unnested = $this->lastAudit(AccessGroupService::EVENT_GROUP_UNNESTED);
+        $this->assertSame([(string) $person->id], $unnested['granted_subjects']);
+        $this->assertSame([], $unnested['revoked_subjects']);
+        $this->assertSame([$clientId], $this->lastAudit('directory_client_granted', $person)['oauth_client_ids']);
+
+        // The same holds for a person added to the denied group and taken out again.
+        $this->asAdmin()->putJson("/api/admin/groups/{$outer}/members/{$person->id}")->assertOk();
+        $this->assertFalse($this->allows($person, $clientId));
+        $added = $this->lastAudit(AccessGroupService::EVENT_MEMBER_ADDED, $person);
+        $this->assertSame([], $added['granted_oauth_client_ids']);
+        $this->assertSame([$clientId], $added['revoked_oauth_client_ids']);
+
+        $this->asAdmin()->deleteJson("/api/admin/groups/{$outer}/members/{$person->id}")->assertOk();
+        $this->assertTrue($this->allows($person, $clientId));
+        $removed = $this->lastAudit(AccessGroupService::EVENT_MEMBER_REMOVED, $person);
+        $this->assertSame([$clientId], $removed['granted_oauth_client_ids']);
+        $this->assertSame([], $removed['revoked_oauth_client_ids']);
     }
 
     public function test_nesting_reaches_any_depth_and_follows_later_membership_changes(): void
@@ -271,6 +313,17 @@ class NestedAccessGroupTest extends TestCase
         config(['passport.connection' => 'nesting-copy-target']);
         $this->artisan('migrate', ['--database' => 'nesting-copy-target', '--force' => true])->assertSuccessful()->run();
         app(DirectoryTransfer::class)->import($checksum, $payload, true);
+    }
+
+    /** @return array<string, mixed> the metadata of the latest event of this kind */
+    private function lastAudit(string $event, ?User $person = null): array
+    {
+        $row = AuthAuditLog::query()->where('event', $event)
+            ->when($person !== null, static fn ($query) => $query->where('user_id', $person->id))
+            ->latest('id')->first();
+        $this->assertInstanceOf(AuthAuditLog::class, $row, "No {$event} event");
+
+        return (array) $row->metadata;
     }
 
     private function asAdmin(): self
