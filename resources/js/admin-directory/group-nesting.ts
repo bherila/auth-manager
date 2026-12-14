@@ -37,3 +37,36 @@ export function joinedThrough(groups: NestedGroup[], joined: number[], inherited
 
   return joined.filter((id) => inside.has(id));
 }
+
+/**
+ * The shortest chain of groups that carries `from` up to `to`: each group in it contains the one
+ * before, starting with a group that directly contains `from` and ending with `to`. Empty when
+ * `from` is `to` or no chain exists.
+ */
+export function containmentPath(groups: NestedGroup[], from: number, to: number): number[] {
+  if (from === to) return [];
+  const parents = new Map<number, number[]>();
+  for (const group of groups) {
+    for (const child of group.member_group_ids) {
+      parents.set(child, [...(parents.get(child) ?? []), group.id]);
+    }
+  }
+  const previous = new Map<number, number>([[from, from]]);
+  const queue = [from];
+  while (queue.length > 0) {
+    const current = queue.shift() as number;
+    for (const parent of parents.get(current) ?? []) {
+      if (previous.has(parent)) continue;
+      previous.set(parent, current);
+      if (parent === to) {
+        const path = [to];
+        for (let step = current; step !== from; step = previous.get(step) as number) path.unshift(step);
+
+        return path;
+      }
+      queue.push(parent);
+    }
+  }
+
+  return [];
+}

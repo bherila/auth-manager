@@ -14,7 +14,8 @@ exactly as before.
 Only through an entry for it on the application's access list. The group itself holds no
 applications: which applications a group reaches is set on each application's **Security** tab, and
 the group's page lists them, read only, with what decides for its members (a deny on a group
-containing it wins) and which outer group the entry names, if not this one.
+containing it wins) and, when the entry names an outer group, the chain that leads to it, such as
+"Through Finance → Staff" for a group inside Finance, which is inside Staff.
 
 Sign-in reads one table, `oauth_client_grants`, a cache of the lists. Joining or leaving a group,
 nesting it, or deleting it recomputes its members against every list that names it or a group

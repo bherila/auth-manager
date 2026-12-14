@@ -13,7 +13,7 @@ import { IdentityPicker } from '@/admin-applications/IdentityPicker';
 import { PrincipalIcon } from '@/admin-applications/PrincipalIcon';
 import type { Principal } from '@/admin-applications/types';
 
-import { nestingRefusal } from './group-nesting';
+import { containmentPath, nestingRefusal } from './group-nesting';
 import { EffectPill } from './access-list-parts';
 import type { AccessGroup, DirectoryResponse, DirectoryUser, Outcome } from './types';
 import { errorText } from './types';
@@ -120,7 +120,9 @@ function NewGroupForm({ onCreated, onCancel, onError }: { onCreated: (group: Acc
 }
 
 /** Read only: access is changed on each application's list, never from the group. */
-function Reaches({ group }: { group: AccessGroup }) {
+function Reaches({ group, groups }: { group: AccessGroup; groups: AccessGroup[] }) {
+  const names = new Map(groups.map((candidate) => [candidate.id, candidate.name]));
+
   if (group.applications.length === 0) {
     return <p className="text-muted-foreground text-sm">No access list names this group yet. Add it on an application's Security tab.</p>;
   }
@@ -131,8 +133,14 @@ function Reaches({ group }: { group: AccessGroup }) {
         <li key={application.key} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
           <span className="min-w-0 flex-1">
             <span className="font-medium">{application.name}</span>
-            {application.via_group_name !== null ? (
-              <span className="text-muted-foreground block text-xs">Through {application.via_group_name}, which contains this group</span>
+            {application.via_group_id !== null ? (
+              <span className="text-muted-foreground block text-xs" data-test="admin-group-reach-path">
+                Through {(() => {
+                  const chain = containmentPath(groups, group.id, application.via_group_id).map((id) => names.get(id) ?? 'a deleted group');
+
+                  return chain.length > 0 ? chain.join(' → ') : application.via_group_name;
+                })()}
+              </span>
             ) : null}
           </span>
           <EffectPill effect={application.effect} />
@@ -438,7 +446,7 @@ function GroupDetail({ group, groups, onBack, onShowMembers, onChanged, onDelete
 
       <Section id={`${key}-applications`} title="Applications"
         description="The applications whose access lists name this group or a group it is inside. Change them on each application's Security tab.">
-        <Reaches group={group} />
+        <Reaches group={group} groups={groups} />
       </Section>
 
       <Section id={`${key}-default`} title="Default access">
