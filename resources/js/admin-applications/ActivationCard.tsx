@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { EffectPill } from '@/admin-directory/access-list-parts';
 import { errorText } from '@/admin-directory/types';
+import { useConfirm } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
 
@@ -42,6 +43,7 @@ function Grants({ title, grants, total }: { title: string; grants: NamedGrant[];
  */
 export function ActivationCard({ application, base, onReload, onChanged, onError }: ActivationCardProps) {
   const [preview, setPreview] = useState<Activation | null>(null);
+  const confirm = useConfirm();
   const [everyone, setEveryone] = useState<boolean | null>(null);
   // The sign-up choice the shown preview was computed with: Apply waits until it matches.
   const [previewed, setPreviewed] = useState<boolean | null>(null);
@@ -69,7 +71,7 @@ export function ActivationCard({ application, base, onReload, onChanged, onError
 
   async function apply(): Promise<void> {
     if (preview === null || !current) return;
-    if (!window.confirm(`Switch ${application.name} to its access list? From now on the list decides who may sign in.`)) return;
+    if (!(await confirm({ title: `Switch ${application.name} to its access list?`, description: 'From now on the list decides who may sign in.', confirmLabel: 'Switch to access list' }))) return;
     setBusy(true);
     try {
       const response = await fetchWrapper.post(`${base}/activation`, { apply: true, ...(preview.sign_up_enabled ? { everyone } : {}) }) as { activation: Activation };

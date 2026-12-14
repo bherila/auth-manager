@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 
+import { useConfirm } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -143,13 +144,18 @@ export function InviteRules({ summary, list, groups, base, busy, run }: InviteRu
   const [holder, setHolder] = useState<DirectoryUser | null>(null);
   const [remaining, setRemaining] = useState('3');
   const [expires, setExpires] = useState('');
+  const confirm = useConfirm();
   const invite = list.invite;
   const needsTarget = (principal === 'group' && groupId === '') || (principal === 'person' && person === null);
 
   async function addEntry(event: FormEvent): Promise<void> {
     event.preventDefault();
     if (needsTarget) return;
-    if (!invite.in_force && !window.confirm(`Turn on invite rules for ${summary.name}? From now on only people an entry allows may invite, through the provider or the application.`)) return;
+    if (!invite.in_force && !(await confirm({
+      title: `Turn on invite rules for ${summary.name}?`,
+      description: 'From now on only people an entry allows may invite, through the provider or the application.',
+      confirmLabel: 'Turn on invite rules',
+    }))) return;
     await run(() => fetchWrapper.put(`${base}/entries`, {
       verb: 'invite',
       principal,
@@ -197,12 +203,13 @@ export function InviteRules({ summary, list, groups, base, busy, run }: InviteRu
                 <span className="truncate">{entry.label ?? (entry.principal === 'group' ? 'Deleted group' : 'Deleted account')}</span>
               </span>
               <Button type="button" variant="outline" size="sm" disabled={busy}
-                onClick={() => {
+                onClick={() => void (async () => {
                   const last = invite.entries.length === 1;
-                  if (window.confirm(last ? `Remove the last invite entry? Invitations to ${summary.name} go back to the rules they had before.` : 'Remove this invite entry?')) {
-                    void run(() => fetchWrapper.delete(`${base}/entries/${entry.id}`, {}), 'The invite entry was removed.');
-                  }
-                }}>
+                  const answer = await confirm(last
+                    ? { title: 'Remove the last invite entry?', description: `Invite rules turn off: invitations to ${summary.name} go back to the rules they had before.`, confirmLabel: 'Remove entry', destructive: true }
+                    : { title: 'Remove this invite entry?', confirmLabel: 'Remove entry', destructive: true });
+                  if (answer) await run(() => fetchWrapper.delete(`${base}/entries/${entry.id}`, {}), 'The invite entry was removed.');
+                })()}>
                 Remove
               </Button>
             </li>
@@ -280,11 +287,14 @@ export function InviteRules({ summary, list, groups, base, busy, run }: InviteRu
                   </span>
                 </span>
                 <Button type="button" variant="outline" size="sm" disabled={busy}
-                  onClick={() => {
-                    if (window.confirm(`Remove ${allowance.label ?? 'this'} allowance? They are limited again only by the entries and the default.`)) {
-                      void run(() => fetchWrapper.delete(`${base}/allowances/${allowance.subject}`, {}), 'The allowance was removed.');
-                    }
-                  }}>
+                  onClick={() => void (async () => {
+                    if (await confirm({
+                      title: `Remove ${allowance.label ?? 'this'} allowance?`,
+                      description: 'They are limited again only by the entries and the default.',
+                      confirmLabel: 'Remove allowance',
+                      destructive: true,
+                    })) await run(() => fetchWrapper.delete(`${base}/allowances/${allowance.subject}`, {}), 'The allowance was removed.');
+                  })()}>
                   Remove
                 </Button>
               </li>
@@ -324,6 +334,7 @@ export function InviteCodes({ summary, list, base, busy, run }: Omit<InviteRules
   const [chosen, setChosen] = useState('');
   const [expires, setExpires] = useState('');
   const [created, setCreated] = useState<string | null>(null);
+  const confirm = useConfirm();
 
   async function create(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -380,11 +391,14 @@ export function InviteCodes({ summary, list, base, busy, run }: Omit<InviteRules
               </span>
               {code.revoked_at === null ? (
                 <Button type="button" variant="outline" size="sm" disabled={busy}
-                  onClick={() => {
-                    if (window.confirm('Revoke this code? Nobody else can use it, including people whose invitation from it is still unaccepted.')) {
-                      void run(() => fetchWrapper.delete(`${base}/codes/${code.id}`, {}), 'The code was revoked.');
-                    }
-                  }}>
+                  onClick={() => void (async () => {
+                    if (await confirm({
+                      title: 'Revoke this code?',
+                      description: 'Nobody else can use it, including people whose invitation from it is still unaccepted.',
+                      confirmLabel: 'Revoke code',
+                      destructive: true,
+                    })) await run(() => fetchWrapper.delete(`${base}/codes/${code.id}`, {}), 'The code was revoked.');
+                  })()}>
                   Revoke
                 </Button>
               ) : null}

@@ -1,5 +1,6 @@
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 
+import { type ConfirmOptions, useConfirm } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -39,6 +40,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
   const [password, setPassword] = useState('');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
+  const confirm = useConfirm();
   const heading = useRef<HTMLHeadingElement>(null);
   const key = `person-${user.id}`;
 
@@ -63,10 +65,8 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
     }
   }
 
-  function confirmThen(question: string, action: () => Promise<unknown>, message: string): void {
-    if (window.confirm(question)) {
-      void run(action, message);
-    }
+  function confirmThen(question: ConfirmOptions, action: () => Promise<unknown>, message: string): void {
+    void confirm(question).then((answer) => (answer ? run(action, message) : undefined));
   }
 
   async function updateName(event: FormEvent): Promise<void> {
@@ -158,7 +158,12 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
         <div className="flex flex-wrap gap-2" data-test="admin-user-sign-in-methods">
           <Button type="button" variant="outline" disabled={busy || user.passkey_count === 0} data-test="admin-user-remove-passkeys"
             onClick={() => confirmThen(
-              `Remove all ${user.passkey_count} of ${user.name}'s passkeys? Their sessions in every application end, and they sign in next with their password or a recovery link.`,
+              {
+                title: `Remove all ${user.passkey_count} of ${user.name}'s passkeys?`,
+                description: 'Their sessions in every application end, and they sign in next with their password or a recovery link.',
+                confirmLabel: 'Remove passkeys',
+                destructive: true,
+              },
               () => fetchWrapper.delete(appPath(`/api/admin/users/${user.id}/passkeys`), { expected_revision: user.administration_revision }),
               `${user.name}'s passkeys were removed and existing sessions and tokens were revoked.`,
             )}>
@@ -201,17 +206,22 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
                 <li key={group.id}>
                   <label className="hover:bg-accent flex items-start gap-2 rounded-md p-2 text-sm">
                     <input type="checkbox" className="mt-0.5" checked={member} disabled={busy}
-                      onChange={() => {
-                        if (member && group.auto_join && !window.confirm(`${group.name} is a default group. Take ${user.name} out of it? They will not be added back automatically.`)) {
+                      onChange={() => void (async () => {
+                        if (member && group.auto_join && !(await confirm({
+                          title: `Take ${user.name} out of ${group.name}?`,
+                          description: `${group.name} is a default group. They will not be added back automatically.`,
+                          confirmLabel: 'Remove from group',
+                          destructive: true,
+                        }))) {
                           return;
                         }
-                        void run(
+                        await run(
                           () => member
                             ? fetchWrapper.delete(appPath(`/api/admin/groups/${group.id}/members/${user.id}`), {})
                             : fetchWrapper.put(appPath(`/api/admin/groups/${group.id}/members/${user.id}`), {}),
                           member ? `${user.name} left ${group.name}.` : `${user.name} joined ${group.name} and can sign in to its applications.`,
                         );
-                      }} />
+                      })()} />
                     <span>
                       {group.name}
                       {group.auto_join ? <span className="text-muted-foreground"> · default</span> : null}
@@ -277,7 +287,12 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
       <Section id={`${key}-administrator`} title="Provider administrator" description="Controls people and credentials in this provider. OAuth grants and application administrator permissions are separate.">
         <Button type="button" variant="outline" disabled={busy || (!isAdministrator && user.status !== 'active')}
           onClick={() => confirmThen(
-            `${isAdministrator ? 'Remove' : 'Grant'} provider administrator authority ${isAdministrator ? 'from' : 'for'} ${user.name}? This controls this identity directory and credentials; application permissions stay separate. Their existing sessions will end.`,
+            {
+              title: `${isAdministrator ? 'Remove' : 'Grant'} provider administrator authority ${isAdministrator ? 'from' : 'for'} ${user.name}?`,
+              description: 'This controls this identity directory and credentials; application permissions stay separate. Their existing sessions will end.',
+              confirmLabel: isAdministrator ? 'Remove administrator' : 'Grant administrator',
+              destructive: isAdministrator,
+            },
             () => fetchWrapper.put(appPath(`/api/admin/users/${user.id}/provider-administrator`), {
               administrator: !isAdministrator,
               expected_revision: user.administration_revision,
@@ -292,7 +307,13 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
         <div className="flex flex-wrap gap-2">
           {user.status === 'active' ? (
             <Button type="button" variant="outline" disabled={busy}
-              onClick={() => void run(
+              onClick={() => confirmThen(
+                {
+                  title: `Deactivate ${user.name}'s account?`,
+                  description: 'They cannot sign in, and their sessions and tokens in every application are revoked now. You can reactivate the account later.',
+                  confirmLabel: 'Deactivate account',
+                  destructive: true,
+                },
                 () => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/disable`), { expected_revision: user.administration_revision }),
                 `${user.name}'s account was deactivated and existing sessions and tokens were revoked.`,
               )}>
@@ -306,7 +327,12 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
           )}
           <Button type="button" variant="destructive" disabled={busy}
             onClick={() => confirmThen(
-              `Delete ${user.name}'s account? Sign-in and tokens stop immediately. Connected applications reconcile independently, and the provider record is retained temporarily. This cannot be undone from this screen.`,
+              {
+                title: `Delete ${user.name}'s account?`,
+                description: 'Sign-in and tokens stop immediately. Connected applications reconcile independently, and the provider record is retained temporarily. This cannot be undone from this screen.',
+                confirmLabel: 'Delete account',
+                destructive: true,
+              },
               () => fetchWrapper.delete(appPath(`/api/admin/users/${user.id}`), { expected_revision: user.administration_revision }),
               `${user.name}'s account was deleted at the provider and queued for application reconciliation.`,
             )}>

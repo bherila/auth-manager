@@ -2,6 +2,7 @@ import { Globe, ImageUp, Link2, Search, Trash2 } from 'lucide-react';
 import { FormEvent, useRef, useState } from 'react';
 
 import { errorText } from '@/admin-directory/types';
+import { useConfirm } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -38,6 +39,7 @@ interface IconPanelProps {
 function IconPanel({ application, lookupEnabled, onSaved, onError }: IconPanelProps) {
   const base = appPath(`/api/admin/applications/${encodeURIComponent(application.key)}/icon`);
   const [busy, setBusy] = useState(false);
+  const confirm = useConfirm();
   const [candidates, setCandidates] = useState<IconCandidate[] | null>(null);
   const [custom, setCustom] = useState(application.icon_source === 'url' ? application.icon_url ?? '' : '');
   const file = useRef<HTMLInputElement>(null);
@@ -110,7 +112,11 @@ function IconPanel({ application, lookupEnabled, onSaved, onError }: IconPanelPr
         ) : null}
         {application.icon_url !== null ? (
           <Button type="button" variant="ghost" size="sm" disabled={busy}
-            onClick={() => { if (window.confirm(`Remove ${application.name}'s icon?`)) void run(() => fetchWrapper.delete(base, {}), 'The icon was removed.'); }}>
+            onClick={() => void (async () => {
+              if (await confirm({ title: `Remove ${application.name}'s icon?`, description: 'Launchers show the colored window glyph instead.', confirmLabel: 'Remove icon', destructive: true })) {
+                await run(() => fetchWrapper.delete(base, {}), 'The icon was removed.');
+              }
+            })()}>
             <Trash2 /> Remove
           </Button>
         ) : null}
@@ -175,10 +181,16 @@ export function RegistrationTab({ application, registry, onSaved, onError }: Reg
   const unavailable = application.client_ids.filter((id) => !eligible.has(id));
   const [clientIds, setClientIds] = useState<string[]>(() => application.client_ids.filter((id) => eligible.has(id)));
   const [busy, setBusy] = useState(false);
+  const confirm = useConfirm();
 
   async function save(event: FormEvent): Promise<void> {
     event.preventDefault();
-    if (application.enabled && !enabled && !window.confirm(`Disable ${application.name}? It leaves every launcher, and the provider stops launching it.`)) return;
+    if (application.enabled && !enabled && !(await confirm({
+      title: `Disable ${application.name}?`,
+      description: 'It leaves every launcher, and the provider stops launching it.',
+      confirmLabel: 'Disable application',
+      destructive: true,
+    }))) return;
     setBusy(true);
     try {
       const response = await fetchWrapper.put(appPath(`/api/admin/applications/${application.id}`), {

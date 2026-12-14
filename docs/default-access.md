@@ -115,8 +115,9 @@ confirmation before a group becomes a default.
   off for a group, audited as `access_group_auto_join_changed`.
 - Groups report `auto_join`. `GET /api/admin/users` reports each person's `opted_out_group_ids`.
 - Directory administration:
-  - **Groups tab:** marks default groups and offers the "New accounts join this group
-    automatically" setting.
+  - **Groups tab:** marks default groups, offers the "New accounts join this group
+    automatically" setting, and asks before removing members from a default group that they
+    will not be added back automatically.
   - **A person's Groups section:** labels default groups, asks for confirmation before taking
     someone out of one, and shows "Taken out of this default group" for an opt-out.
 

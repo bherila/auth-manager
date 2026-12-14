@@ -9,6 +9,7 @@ import type { DirectoryQuery } from '@/admin-directory/query';
 import { listQueryString, pageQueryString, readQuery } from '@/admin-directory/query';
 import type { AccessGroup, DirectoryResponse, DirectoryUser, GroupsResponse } from '@/admin-directory/types';
 import { errorText } from '@/admin-directory/types';
+import { ConfirmProvider } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -311,5 +312,5 @@ function DirectoryAdminPage() {
 
 const mount = document.getElementById('directory-admin-mount');
 if (mount) {
-  createRoot(mount).render(<DirectoryAdminPage />);
+  createRoot(mount).render(<ConfirmProvider><DirectoryAdminPage /></ConfirmProvider>);
 }

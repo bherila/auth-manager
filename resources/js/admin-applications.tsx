@@ -9,19 +9,18 @@ import type { RegisteredApplication, RegistryResponse } from '@/admin-applicatio
 import { InviteCodes, InviteRules } from '@/admin-directory/access-list-parts';
 import type { AccessGroup, AccessListResponse, GroupsResponse } from '@/admin-directory/types';
 import { errorText } from '@/admin-directory/types';
+import { ConfirmProvider } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 import { webUrl } from '@/lib/safe-url';
 
-type Filter = 'all' | 'list' | 'grants' | 'disabled';
+type Filter = 'all' | 'disabled';
 type Tab = 'security' | 'registration' | 'invitations' | 'codes';
 
 const FILTERS: { id: Filter; label: string }[] = [
   { id: 'all', label: 'All' },
-  { id: 'list', label: 'Access list' },
-  { id: 'grants', label: 'Grants and groups' },
   { id: 'disabled', label: 'Disabled' },
 ];
 
@@ -69,10 +68,7 @@ function ApplicationsList({ applications, selectedKey, onSelect, onNew }: {
     const text = search.trim().toLowerCase();
 
     return applications.filter((application) => (text === '' || application.name.toLowerCase().includes(text) || application.key.includes(text) || application.launch_url.toLowerCase().includes(text))
-      && (filter === 'all'
-        || (filter === 'list' && application.access_list_active)
-        || (filter === 'grants' && !application.access_list_active)
-        || (filter === 'disabled' && !application.enabled)));
+      && (filter === 'all' || !application.enabled));
   }, [applications, search, filter]);
 
   return (
@@ -106,7 +102,7 @@ function ApplicationsList({ applications, selectedKey, onSelect, onNew }: {
               </span>
             </span>
             <span className="flex flex-col items-end gap-1">
-              {application.access_list_active ? <Badge tone="primary">Access list</Badge> : <Badge>Grants</Badge>}
+              {application.access_list_active ? null : <Badge>Legacy grants</Badge>}
               {!application.enabled ? <Badge tone="warning">Disabled</Badge> : null}
             </span>
           </li>
@@ -198,7 +194,7 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
             </a>
           </p>
           <div className="mt-2 flex flex-wrap gap-1">
-            {application.access_list_active ? <Badge tone="primary">Access list</Badge> : <Badge>Grants and groups</Badge>}
+            {application.access_list_active ? null : <Badge>Legacy grants and groups</Badge>}
             {application.enabled ? null : <Badge tone="warning">Disabled</Badge>}
             {application.sign_up_enabled ? <Badge>Sign-up enabled</Badge> : null}
             <Badge>{application.people} {application.people === 1 ? 'person' : 'people'}</Badge>
@@ -332,5 +328,5 @@ function ApplicationsPage() {
 
 const mount = document.getElementById('applications-admin-mount');
 if (mount !== null) {
-  createRoot(mount).render(<ApplicationsPage />);
+  createRoot(mount).render(<ConfirmProvider><ApplicationsPage /></ConfirmProvider>);
 }

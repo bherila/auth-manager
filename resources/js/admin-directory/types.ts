@@ -42,6 +42,8 @@ export interface AccessGroup {
   description: string | null;
   /** New accounts join this group automatically: the instance's default access. */
   auto_join: boolean;
+  /** Active members, by account id. */
+  member_ids: number[];
   member_count: number;
   client_ids: string[];
 }

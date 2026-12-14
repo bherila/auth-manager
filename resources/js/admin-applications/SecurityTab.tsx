@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { EffectPill, INVITE_REFUSALS, PersonSearch, PRINCIPAL_SOURCES, SOURCE_LABELS } from '@/admin-directory/access-list-parts';
 import type { AccessEntry, AccessGroup, AccessListResponse, DirectoryUser, EffectiveAccess } from '@/admin-directory/types';
 import { errorText } from '@/admin-directory/types';
+import { useConfirm } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
 
@@ -90,6 +91,7 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [checked, setChecked] = useState<{ person: DirectoryUser; access: EffectiveAccess } | null>(null);
+  const confirm = useConfirm();
 
   const server = useMemo((): Record<string, Permissions & { ids: Record<Verb, number | null> }> => {
     const rows: Record<string, Permissions & { ids: Record<Verb, number | null> }> = {};
@@ -159,10 +161,11 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
     const turnsOnInvites = !list.invite.in_force && changes.some((change) => change.verb === 'invite' && change.to !== null);
     // Removing the last invite entry switches invite rules off, as on the Invitations tab.
     const turnsOffInvites = list.invite.in_force && changes.some((change) => change.verb === 'invite') && rows.every((row) => row.invite === null);
-    const summary = changes.map((change) => `• ${describeChange(change.principal, change.verb, change.from, change.to, application.name, turnsOffInvites)}`);
-    if (turnsOnInvites) summary.push(`• Invite rules turn on: from now on only people an entry allows may invite to ${application.name}.`);
-    if (turnsOffInvites) summary.push(`• Invite rules turn off: no invite entry is left, so invitations to ${application.name} go back to the rules they had before, and people a removed deny kept out may invite again.`);
-    if (!window.confirm(`Apply ${changes.length} change${changes.length === 1 ? '' : 's'} to ${application.name}?\n\n${summary.join('\n')}`)) return;
+    const summary = changes.map((change) => describeChange(change.principal, change.verb, change.from, change.to, application.name, turnsOffInvites));
+    if (turnsOnInvites) summary.push(`Invite rules turn on: from now on only people an entry allows may invite to ${application.name}.`);
+    if (turnsOffInvites) summary.push(`Invite rules turn off: no invite entry is left, so invitations to ${application.name} go back to the rules they had before, and people a removed deny kept out may invite again.`);
+    const count = `${changes.length} change${changes.length === 1 ? '' : 's'}`;
+    if (!(await confirm({ title: `Apply ${count} to ${application.name}?`, details: summary, confirmLabel: `Apply ${count}` }))) return;
 
     setBusy(true);
     let granted = 0;
@@ -218,7 +221,11 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
   }
 
   async function deactivate(): Promise<void> {
-    if (!window.confirm(`Turn off ${application.name}'s access list? Its person and group entries become direct grants and group links again; nobody's access changes. A list with All users, Administrators, a deny or invite rules cannot be turned off.`)) return;
+    if (!(await confirm({
+      title: `Turn off ${application.name}'s access list?`,
+      description: 'Its person and group entries become direct grants and group links again; nobody\'s access changes. A list with All users, Administrators, a deny or invite rules cannot be turned off.',
+      confirmLabel: 'Turn off access list',
+    }))) return;
     setBusy(true);
     try {
       await fetchWrapper.delete(`${base}/activation`, {});

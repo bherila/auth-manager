@@ -81,8 +81,10 @@ All routes require an active provider administrator and use the provider session
 
 `GET /api/admin/users` also reports each person's `direct_client_ids` and `group_ids` beside the
 effective `client_ids`, and takes `group=<id>` to list one group's members. Each group reports its
-`member_count`. Membership is changed from a person's Groups section in Directory administration, or
-through the member routes above.
+`member_count`. In Directory administration, the Groups tab lists the groups beside the open one:
+its members (add a person, remove one or several), its applications, default access, name and
+deletion. A person's Groups section changes the same membership from the person's side, and the
+member routes above do it through the API.
 
 ## Directory copies
 
