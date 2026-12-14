@@ -7,6 +7,7 @@ use BWH\AuthManager\Models\ApplicationAdmission;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessGroupHierarchy;
 use BWH\AuthManager\Services\OAuthTokenRevocationService;
 use BWH\AuthManager\Support\Mount;
 use BWH\AuthManager\Support\StaticApplicationClients;
@@ -29,6 +30,7 @@ class ApplicationAccessLists
     public function __construct(
         private readonly OAuthTokenRevocationService $tokens,
         private readonly StaticApplicationClients $clients,
+        private readonly AccessGroupHierarchy $hierarchy,
     ) {}
 
     /** The application whose active access list governs this client, if there is one. */
@@ -447,15 +449,15 @@ class ApplicationAccessLists
     }
 
     /**
-     * Applications whose list has an entry for this group. A change to the group's members
-     * changes who those lists allow.
+     * Applications whose list has an entry for this group or a group containing it. A change to
+     * the group's members changes who those lists allow.
      *
      * @return Collection<int, RegisteredApplication>
      */
     public function governedByGroup(int $groupId): Collection
     {
         $ids = ApplicationAccessEntry::query()
-            ->where('access_group_id', $groupId)
+            ->whereIn('access_group_id', $this->hierarchy->withContaining([$groupId]))
             ->sharedLock()
             ->distinct()
             ->pluck('registered_application_id');
@@ -520,12 +522,9 @@ class ApplicationAccessLists
             ->map(static fn (ApplicationAccessEntry $entry): int => (int) $entry->access_group_id)
             ->values()
             ->all();
-        $members = fn (array $groupIds): array => $groupIds === [] ? [] : DB::table('access_group_members')
-            ->whereIn('access_group_id', $groupIds)
-            ->sharedLock()
-            ->pluck('subject')
-            ->mapWithKeys(static fn (mixed $subject): array => [(int) $subject => true])
-            ->all();
+        // A group entry reaches the members of the groups nested in it too.
+        $members = fn (array $groupIds): array => array_fill_keys(
+            array_map(static fn (string $subject): int => (int) $subject, $this->hierarchy->membersOf($groupIds)), true);
 
         $personAllow = $people(ApplicationAccessEntry::EFFECT_ALLOW);
         $personDeny = $people(ApplicationAccessEntry::EFFECT_DENY);
@@ -588,14 +587,13 @@ class ApplicationAccessLists
             ->exists();
     }
 
-    /** @return list<int> */
+    /**
+     * The person's groups and every group containing one of them.
+     *
+     * @return list<int>
+     */
     private function groupIds(int $subject): array
     {
-        return DB::table('access_group_members')
-            ->where('subject', $subject)
-            ->sharedLock()
-            ->pluck('access_group_id')
-            ->map(static fn (mixed $id): int => (int) $id)
-            ->all();
+        return $this->hierarchy->groupsOf($subject);
     }
 }

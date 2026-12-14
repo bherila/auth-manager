@@ -25,6 +25,8 @@ export interface DirectoryUser {
   client_ids: string[];
   direct_client_ids: string[];
   group_ids: number[];
+  /** Groups the person is in only because a group they joined is inside them. */
+  inherited_group_ids: number[];
   /** Default groups an administrator took this person out of; a backfill never re-adds them. */
   opted_out_group_ids: number[];
 }
@@ -42,9 +44,13 @@ export interface AccessGroup {
   description: string | null;
   /** New accounts join this group automatically: the instance's default access. */
   auto_join: boolean;
-  /** Active members, by account id. */
+  /** Active people in the group itself, by account id. */
   member_ids: number[];
   member_count: number;
+  /** Groups directly inside this one: their members are members of this group too. */
+  member_group_ids: number[];
+  /** Active people in the group itself or in any group inside it. */
+  effective_member_count: number;
   client_ids: string[];
 }
 

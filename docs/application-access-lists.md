@@ -61,6 +61,10 @@ For a person and an application with an access list:
    their groups) grants it.
 4. Otherwise there is no access.
 
+"A group they belong to" includes every group that contains one of their groups, at any depth
+([groups inside groups](access-groups.md#groups-inside-groups)): a deny on an outer group keeps out
+the members of every group inside it.
+
 There is no ordering and no inheritance. A test login is matched only by an entry for that person.
 
 ## Enforcement is unchanged

@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 
+import { joinedThrough } from './group-nesting';
 import { ImpersonationPanel } from './ImpersonationPanel';
 import { PersonApplications } from './PersonApplications';
 import { StatusPill } from './StatusPill';
@@ -201,6 +202,9 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
             {groups.map((group) => {
               const member = user.group_ids.includes(group.id);
               const optedOut = user.opted_out_group_ids.includes(group.id);
+              const through = user.inherited_group_ids.includes(group.id)
+                ? joinedThrough(groups, user.group_ids, group.id).map((id) => groups.find((candidate) => candidate.id === id)?.name).filter(Boolean)
+                : [];
 
               return (
                 <li key={group.id}>
@@ -226,6 +230,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
                       {group.name}
                       {group.auto_join ? <span className="text-muted-foreground"> · default</span> : null}
                       {optedOut && !member ? <span className="text-muted-foreground block text-xs">Taken out of this default group</span> : null}
+                      {through.length > 0 ? <span className="text-muted-foreground block text-xs" data-test="admin-person-group-through">Member through {through.join(', ')}</span> : null}
                     </span>
                   </label>
                 </li>
@@ -256,7 +261,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
             {clients.map((client) => {
               const direct = user.direct_client_ids.includes(client.id);
               const throughGroups = groups
-                .filter((group) => user.group_ids.includes(group.id) && group.client_ids.includes(client.id))
+                .filter((group) => (user.group_ids.includes(group.id) || user.inherited_group_ids.includes(group.id)) && group.client_ids.includes(client.id))
                 .map((group) => group.name);
               const remaining = throughGroups.length > 0 ? ` ${user.name} keeps access through ${throughGroups.join(', ')}.` : '';
 

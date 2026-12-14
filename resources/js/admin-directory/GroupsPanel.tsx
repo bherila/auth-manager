@@ -9,13 +9,16 @@ import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 
-import { PersonSearch } from './access-list-parts';
-import type { AccessGroup, DirectoryResponse, DirectoryUser, OAuthClient, Outcome } from './types';
+import { IdentityPicker } from '@/admin-applications/IdentityPicker';
+import { PrincipalIcon } from '@/admin-applications/PrincipalIcon';
+import type { Principal } from '@/admin-applications/types';
+
+import { nestingRefusal } from './group-nesting';
+import type { AccessGroup, DirectoryResponse, DirectoryUser, Outcome } from './types';
 import { errorText } from './types';
 
 interface GroupsPanelProps extends Outcome {
   groups: AccessGroup[];
-  clients: OAuthClient[];
   /** Show the group's members in the People list, with its filters and person details. */
   onShowMembers: (group: AccessGroup) => void;
 }
@@ -24,7 +27,10 @@ interface GroupsPanelProps extends Outcome {
 const MEMBERS_PER_PAGE = 100;
 
 function counts(group: AccessGroup): string {
-  return `${group.member_count} ${group.member_count === 1 ? 'member' : 'members'} · ${group.client_ids.length} ${group.client_ids.length === 1 ? 'application' : 'applications'}`;
+  const people = `${group.effective_member_count} ${group.effective_member_count === 1 ? 'person' : 'people'}`;
+  const inner = group.member_group_ids.length;
+
+  return inner === 0 ? people : `${people} · ${inner} ${inner === 1 ? 'group' : 'groups'} inside`;
 }
 
 function DefaultBadge() {
@@ -94,7 +100,7 @@ function NewGroupForm({ onCreated, onCancel, onError }: { onCreated: (group: Acc
     <form className="border-border bg-card space-y-4 rounded-xl border p-5" onSubmit={(event) => void create(event)}>
       <div>
         <h2 className="text-lg font-semibold">New group</h2>
-        <p className="text-muted-foreground text-sm">Add members and applications once it exists.</p>
+        <p className="text-muted-foreground text-sm">Add people and other groups once it exists.</p>
       </div>
       <div className="space-y-1">
         <Label htmlFor="new-group-name">Group name</Label>
@@ -126,25 +132,51 @@ function Section({ id, title, description, children }: { id: string; title: stri
 
 interface MembersProps {
   group: AccessGroup;
+  groups: AccessGroup[];
   busy: boolean;
   run: (action: () => Promise<unknown>, message: string) => Promise<boolean>;
   onError: (message: string) => void;
 }
 
-function Members({ group, busy, run, onError }: MembersProps) {
-  const [members, setMembers] = useState<DirectoryUser[] | null>(null);
+/** A row of the members list: a group nested in this one, or a person in it directly. */
+type Member = { kind: 'group'; group: AccessGroup } | { kind: 'person'; person: DirectoryUser };
+
+function memberKey(member: Member): string {
+  return member.kind === 'group' ? `group:${member.group.id}` : `person:${member.person.id}`;
+}
+
+function memberName(member: Member): string {
+  return member.kind === 'group' ? member.group.name : member.person.name;
+}
+
+function Members({ group, groups, busy, run, onError }: MembersProps) {
+  const [people, setPeople] = useState<DirectoryUser[] | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [lastPage, setLastPage] = useState(1);
   const confirm = useConfirm();
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
-  const memberKeys = useMemo(() => (members ?? []).map((person) => String(person.id)), [members]);
+  const nested = useMemo(() => groups.filter((candidate) => group.member_group_ids.includes(candidate.id)), [groups, group.member_group_ids]);
+  const members = useMemo((): Member[] | null => people === null ? null : [
+    ...nested.map((inner): Member => ({ kind: 'group', group: inner })),
+    ...people.map((person): Member => ({ kind: 'person', person })),
+  ], [nested, people]);
+  const memberKeys = useMemo(() => (members ?? []).map(memberKey), [members]);
   const selection = useListSelection({
     keys: memberKeys,
-    onDelete: (keys) => void remove((members ?? []).filter((person) => keys.includes(String(person.id)))),
+    onDelete: (keys) => void remove((members ?? []).filter((member) => keys.includes(memberKey(member)))),
   });
-  const chosen = (members ?? []).filter((person) => selection.isSelected(String(person.id)));
+  const chosen = (members ?? []).filter((member) => selection.isSelected(memberKey(member)));
+  // Groups that would put this group inside itself: shown in the picker, with the reason.
+  const unavailable = useMemo(() => {
+    const reasons: Record<string, string> = {};
+    for (const candidate of groups) {
+      const reason = nestingRefusal(groups, group.id, candidate.id);
+      if (reason !== null) reasons[`group:${candidate.id}`] = reason;
+    }
+    return reasons;
+  }, [groups, group.id]);
 
   const load = useCallback(async (upTo: number): Promise<void> => {
     try {
@@ -152,14 +184,15 @@ function Members({ group, busy, run, onError }: MembersProps) {
       let last = 1;
       let count = 0;
       for (let next = 1; next <= upTo; next++) {
-        const params = new URLSearchParams({ group: String(group.id), per_page: String(MEMBERS_PER_PAGE), page: String(next) });
+        // Only the people in this group itself: those in a nested group are changed there.
+        const params = new URLSearchParams({ group: String(group.id), direct: '1', per_page: String(MEMBERS_PER_PAGE), page: String(next) });
         const response = await fetchWrapper.get(appPath(`/api/admin/users?${params.toString()}`)) as DirectoryResponse;
         loaded.push(...response.users);
         last = response.pagination.last_page;
         count = response.pagination.total;
         if (next >= last) break;
       }
-      setMembers(loaded);
+      setPeople(loaded);
       setLastPage(last);
       setTotal(count);
     } catch (caught) {
@@ -171,28 +204,32 @@ function Members({ group, busy, run, onError }: MembersProps) {
   const signature = group.member_ids.join(',');
   useEffect(() => { void load(page); }, [load, page, signature]);
 
-  async function add(person: DirectoryUser): Promise<void> {
-    if (person.group_ids.includes(group.id)) {
-      onError(`${person.name} is already in ${group.name}.`);
-      return;
+  async function add(principal: Principal): Promise<void> {
+    if (principal.kind === 'group') {
+      await run(
+        () => fetchWrapper.put(appPath(`/api/admin/groups/${group.id}/groups/${principal.id}`), {}),
+        `${principal.name} is now inside ${group.name}: its members get what ${group.name} gives.`,
+      );
+    } else if (principal.kind === 'person') {
+      await run(
+        () => fetchWrapper.put(appPath(`/api/admin/groups/${group.id}/members/${principal.id}`), {}),
+        `${principal.name} joined ${group.name}.`,
+      );
     }
-    await run(
-      () => fetchWrapper.put(appPath(`/api/admin/groups/${group.id}/members/${person.id}`), {}),
-      `${person.name} joined ${group.name}${group.client_ids.length > 0 ? ' and can sign in to its applications' : ''}.`,
-    );
   }
 
-  async function remove(people: DirectoryUser[]): Promise<void> {
-    if (people.length === 0) return;
-    const one = people.length === 1 ? people[0] : null;
+  async function remove(chosenMembers: Member[]): Promise<void> {
+    if (chosenMembers.length === 0) return;
+    const one = chosenMembers.length === 1 ? chosenMembers[0] : null;
     const answer = await confirm({
-      title: one ? `Remove ${one.name} from ${group.name}?` : `Remove ${people.length} people from ${group.name}?`,
+      title: one ? `Remove ${memberName(one)} from ${group.name}?` : `Remove ${chosenMembers.length} members from ${group.name}?`,
       description: [
-        group.client_ids.length > 0 ? 'They lose each of its applications that no direct grant or other group still gives them, and their tokens for those applications are revoked.' : null,
-        group.auto_join ? 'This is a default group: they will not be added back automatically.' : null,
-      ].filter(Boolean).join(' ') || undefined,
-      details: one ? undefined : people.map((person) => `${person.name} (${person.email})`),
-      confirmLabel: one ? 'Remove member' : `Remove ${people.length} members`,
+        'They lose the access this group gave them unless something else still gives it, and their tokens for what they lose are revoked.',
+        chosenMembers.some((member) => member.kind === 'group') ? 'A group taken out keeps its own members; they just stop getting this group\'s access through it.' : null,
+        group.auto_join && chosenMembers.some((member) => member.kind === 'person') ? 'This is a default group: people taken out are not added back automatically.' : null,
+      ].filter(Boolean).join(' '),
+      details: one ? undefined : chosenMembers.map((member) => member.kind === 'group' ? `${member.group.name} (group)` : `${member.person.name} (${member.person.email})`),
+      confirmLabel: one ? 'Remove member' : `Remove ${chosenMembers.length} members`,
       destructive: true,
     });
     if (!answer) return;
@@ -200,20 +237,23 @@ function Members({ group, busy, run, onError }: MembersProps) {
     let done = 0;
     await run(async () => {
       try {
-        for (const person of people) {
-          await fetchWrapper.delete(appPath(`/api/admin/groups/${group.id}/members/${person.id}`), {});
+        for (const member of chosenMembers) {
+          await fetchWrapper.delete(appPath(member.kind === 'group'
+            ? `/api/admin/groups/${group.id}/groups/${member.group.id}`
+            : `/api/admin/groups/${group.id}/members/${member.person.id}`), {});
           done++;
         }
       } catch (caught) {
-        throw new Error(`${done} of ${people.length} were removed before this failed: ${errorText(caught)}`);
+        throw new Error(`${done} of ${chosenMembers.length} were removed before this failed: ${errorText(caught)}`);
       }
-    }, one ? `${one.name} left ${group.name}.` : `${people.length} people left ${group.name}.`);
+    }, one ? `${memberName(one)} left ${group.name}.` : `${chosenMembers.length} members left ${group.name}.`);
   }
 
   return (
     <div className="space-y-3">
       <div className="max-w-md">
-        <PersonSearch id={`group-${group.id}-add-member`} label="Add a member" onPick={(person) => void add(person)} />
+        <IdentityPicker groups={groups} label="Add people or groups" exclude={memberKeys} unavailable={unavailable}
+          onPick={(principal) => void add(principal)} />
       </div>
       {members === null ? (
         <p className="text-muted-foreground text-sm">Loading members…</p>
@@ -229,33 +269,47 @@ function Members({ group, busy, run, onError }: MembersProps) {
               <span className="flex gap-2">
                 <Button type="button" variant="ghost" size="sm" onClick={selection.clearSelection}><X /> Clear</Button>
                 <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void remove(chosen)} data-test="admin-group-remove-members">
-                  <Trash2 /> Remove {chosen.length === 1 ? chosen[0].name : `${chosen.length} members`}
+                  <Trash2 /> Remove {chosen.length === 1 ? memberName(chosen[0]) : `${chosen.length} members`}
                 </Button>
               </span>
             ) : null}
           </div>
           <ul {...selection.getListProps({ 'aria-label': `Members of ${group.name}` })}
             className="border-border divide-border max-h-96 divide-y overflow-y-auto rounded-md border" data-test="admin-group-members">
-            {members.map((person) => (
-              <li key={person.id} {...selection.getOptionProps(String(person.id))}
-                className="hover:bg-accent/60 aria-selected:bg-accent cursor-pointer px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset">
-                <span className="block truncate font-medium">{person.name}{person.status === 'disabled' ? <span className="text-muted-foreground font-normal"> · deactivated</span> : null}</span>
-                <span className="text-muted-foreground block truncate text-xs">{person.email}</span>
+            {members.map((member) => (
+              <li key={memberKey(member)} {...selection.getOptionProps(memberKey(member))}
+                className="hover:bg-accent/60 aria-selected:bg-accent flex cursor-pointer items-center gap-3 px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset">
+                <PrincipalIcon principal={member.kind === 'group'
+                  ? { kind: 'group', id: member.group.id, name: member.group.name }
+                  : { kind: 'person', id: member.person.id, name: member.person.name, email: member.person.email }} />
+                {member.kind === 'group' ? (
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{member.group.name}</span>
+                    <span className="text-muted-foreground block truncate text-xs">
+                      Group · {member.group.effective_member_count} {member.group.effective_member_count === 1 ? 'person' : 'people'}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{member.person.name}{member.person.status === 'disabled' ? <span className="text-muted-foreground font-normal"> · deactivated</span> : null}</span>
+                    <span className="text-muted-foreground block truncate text-xs">{member.person.email}</span>
+                  </span>
+                )}
               </li>
             ))}
           </ul>
         </div>
       )}
-      {members !== null && page < lastPage ? (
+      {people !== null && page < lastPage ? (
         <Button type="button" variant="outline" size="sm" onClick={() => setPage((current) => current + 1)}>
-          Show more ({members.length} of {total})
+          Show more people ({people.length} of {total})
         </Button>
       ) : null}
     </div>
   );
 }
 
-function GroupDetail({ group, clients, onBack, onShowMembers, onChanged, onDeleted, onError }: Omit<GroupsPanelProps, 'groups'> & {
+function GroupDetail({ group, groups, onBack, onShowMembers, onChanged, onDeleted, onError }: GroupsPanelProps & {
   group: AccessGroup;
   onBack: () => void;
   onDeleted: (message: string) => Promise<void>;
@@ -343,33 +397,9 @@ function GroupDetail({ group, clients, onBack, onShowMembers, onChanged, onDelet
         <Button type="button" variant="outline" size="sm" onClick={() => onShowMembers(group)} data-test="admin-group-show-members">Open in People</Button>
       </header>
 
-      <Section id={`${key}-members`} title="Members" description="Every member can sign in to the group's applications.">
-        <Members group={group} busy={busy} run={run} onError={onError} />
-      </Section>
-
-      <Section id={`${key}-applications`} title="Applications"
-        description="Every member can sign in to a selected application. Removing one revokes it from members who have no direct grant or other group for it.">
-        {clients.length === 0 ? (
-          <p className="text-muted-foreground text-sm">No active OAuth applications are registered.</p>
-        ) : (
-          <div className="grid gap-1 sm:grid-cols-2">
-            {clients.map((client) => {
-              const selected = group.client_ids.includes(client.id);
-              return (
-                <label className="hover:bg-accent flex items-center gap-2 rounded-md p-2 text-sm" key={client.id}>
-                  <input type="checkbox" checked={selected} disabled={busy}
-                    onChange={() => void run(
-                      () => selected
-                        ? fetchWrapper.delete(appPath(`/api/admin/groups/${group.id}/clients/${client.id}`), {})
-                        : fetchWrapper.put(appPath(`/api/admin/groups/${group.id}/clients/${client.id}`), {}),
-                      `${client.name} was ${selected ? 'removed from' : 'added to'} ${group.name}.`,
-                    )} />
-                  {client.name}
-                </label>
-              );
-            })}
-          </div>
-        )}
+      <Section id={`${key}-members`} title="Members"
+        description="People and other groups. Everyone in a group inside this one is a member too; change who is in that group on its own page.">
+        <Members group={group} groups={groups} busy={busy} run={run} onError={onError} />
       </Section>
 
       <Section id={`${key}-default`} title="Default access">
@@ -380,7 +410,7 @@ function GroupDetail({ group, clients, onBack, onShowMembers, onChanged, onDelet
             New accounts join this group automatically
             <span className="text-muted-foreground block text-xs">
               Existing people are not added. An operator adds them with <code>php artisan auth-manager:access-group-backfill</code>, which previews first.
-              Only put applications here that every new account should reach.
+              Only give this group access every new account should have.
             </span>
           </span>
         </label>
@@ -410,7 +440,7 @@ function GroupDetail({ group, clients, onBack, onShowMembers, onChanged, onDelet
   );
 }
 
-export function GroupsPanel({ groups, clients, onShowMembers, onChanged, onError }: GroupsPanelProps) {
+export function GroupsPanel({ groups, onShowMembers, onChanged, onError }: GroupsPanelProps) {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const selected = groups.find((group) => group.id === selectedId) ?? null;
@@ -430,17 +460,17 @@ export function GroupsPanel({ groups, clients, onShowMembers, onChanged, onError
           {creating ? (
             <NewGroupForm onError={onError} onCancel={() => setCreating(false)}
               onCreated={async (group) => {
-                await onChanged(`Group ${group.name} was created. Add its members and applications here.`);
+                await onChanged(`Group ${group.name} was created. Add its members here.`);
                 setCreating(false);
                 setSelectedId(group.id);
               }} />
           ) : selected !== null ? (
-            <GroupDetail key={selected.id} group={selected} clients={clients} onBack={() => setSelectedId(null)}
+            <GroupDetail key={selected.id} group={selected} groups={groups} onBack={() => setSelectedId(null)}
               onShowMembers={onShowMembers} onChanged={onChanged} onError={onError}
               onDeleted={async (message) => { setSelectedId(null); await onChanged(message); }} />
           ) : (
             <p className="text-muted-foreground border-border rounded-md border border-dashed p-8 text-center text-sm">
-              {groups.length === 0 ? 'Create a group to give several people the same applications.' : 'Choose a group to see its members and applications.'}
+              {groups.length === 0 ? 'Create a group to give several people the same access at once.' : 'Choose a group to see and change its members.'}
             </p>
           )}
         </div>

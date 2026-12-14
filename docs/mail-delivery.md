@@ -256,7 +256,7 @@ configuration-set event publishing (`eventType`).
 - **Accounts.** A hard bounce of mail about the account's own address (`email_proof`,
   `password_reset_confirmation`, `impersonation_notice`, `suspicious_sign_in_notice`, and the sign-in library's kinds, an emailed
   `sign_in_code` above all) flags the account (`users.email_bounced_at`) if it still has the
-  address the message went to. Directory administration shows **Mail bounced** on the person, with the reason. The flag clears when the
+  address the message went to. The People and groups page shows **Mail bounced** on the person, with the reason. The flag clears when the
   address changes, when the person proves the address (a confirmation link, an emailed sign-in code,
   a completed reset), or when a message sent to the address after every hard bounce is delivered.
   A bounce reported for a message sent before the person last proved the address

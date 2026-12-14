@@ -9,6 +9,7 @@ use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\ApplicationInviteAllowance;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessGroupHierarchy;
 use BWH\AuthManager\Services\Invitations\RequestingClient;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use Carbon\CarbonInterface;
@@ -366,8 +367,7 @@ class AccessListAdministration
         }
         $subjects = $entry->principal === ApplicationAccessEntry::PRINCIPAL_PERSON
             ? [(string) $entry->subject]
-            : DB::table('access_group_members')->where('access_group_id', $entry->access_group_id)->orderBy('subject')
-                ->pluck('subject')->map(static fn (mixed $subject): string => (string) $subject)->all();
+            : app(AccessGroupHierarchy::class)->membersOf([(int) $entry->access_group_id]);
         $changes = ['granted' => [], 'revoked' => []];
         foreach ($subjects as $subject) {
             $result = $this->lists->reconcilePerson($subject, $application);

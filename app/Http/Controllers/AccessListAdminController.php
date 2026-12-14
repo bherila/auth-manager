@@ -10,6 +10,7 @@ use BWH\AuthManager\Models\ApplicationInviteCode;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessGroupHierarchy;
 use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\AccessLists\InviteAuthority;
@@ -154,7 +155,8 @@ class AccessListAdminController extends Controller
      */
     public function personApplications(User $user): JsonResponse
     {
-        $groupIds = DB::table('access_group_members')->where('subject', $user->getKey())->pluck('access_group_id')->all();
+        // Their groups and every group containing one, whose applications reach them too.
+        $groupIds = app(AccessGroupHierarchy::class)->groupsOf((int) $user->getKey());
         $groupNames = AccessGroup::query()->whereKey($groupIds)->pluck('name', 'id');
 
         $applications = RegisteredApplication::query()->orderBy('name')->orderBy('key')->get()->map(function (RegisteredApplication $application) use ($user, $groupIds, $groupNames): array {

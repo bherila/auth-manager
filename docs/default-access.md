@@ -14,7 +14,7 @@ administrator say "everyone gets these, except the people I take out".
 1. **Groups are the main way to give access. Direct grants are exceptions.** Groups already
    expand into the per-person grants that sign-in checks. Removing a group's grant only removes
    access no other group or direct grant still gives, and revokes the person's tokens for that
-   application. Directory administration lists a person's Groups before their Applications, and
+   application. The People and groups page lists a person's Groups before their Applications, and
    describes a direct grant as an exception for that one person. Test logins still use direct
    grants only, because they cannot join groups.
 2. **Default access is a group that new accounts join automatically.** It is not a separate list
@@ -49,7 +49,7 @@ Every account created live joins each default group, in the same transaction tha
 
 | Path | Code |
 | --- | --- |
-| An administrator creates the account in Directory administration | `DirectoryAdminService::create` |
+| An administrator creates the account on the People and groups page | `DirectoryAdminService::create` |
 | A new person accepts an access invitation | `AccessInvitationService::accept` |
 | A new person accepts a sign-up link from the provider's [sign-up page](application-registration.md#sign-up-page) | `AccessInvitationService::accept` |
 
@@ -114,7 +114,7 @@ confirmation before a group becomes a default.
 - `PUT /api/admin/groups/{group}/auto-join` with `auto_join` (boolean) turns default access on or
   off for a group, audited as `access_group_auto_join_changed`.
 - Groups report `auto_join`. `GET /api/admin/users` reports each person's `opted_out_group_ids`.
-- Directory administration:
+- The People and groups page (`/admin/users`):
   - **Groups tab:** marks default groups, offers the "New accounts join this group
     automatically" setting, and asks before removing members from a default group that they
     will not be added back automatically.

@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Http\Controllers;
 use BWH\AuthManager\Models\AccessGroup;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessGroupHierarchy;
 use BWH\AuthManager\Services\AccessGroupService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -13,7 +14,7 @@ use Illuminate\Http\Response;
 /** Provider-administrator management of access groups; see docs/access-groups.md. */
 class AccessGroupAdminController extends Controller
 {
-    public function __construct(private readonly AccessGroupService $groups) {}
+    public function __construct(private readonly AccessGroupService $groups, private readonly AccessGroupHierarchy $hierarchy) {}
 
     public function index(): JsonResponse
     {
@@ -55,6 +56,17 @@ class AccessGroupAdminController extends Controller
     public function removeMember(Request $request, AccessGroup $group, User $user): JsonResponse
     {
         return response()->json(['group' => $this->payload($this->groups->removeMember($request, $this->actor($request), $group, $user))]);
+    }
+
+    /** Put another group inside this one; refused when that would make a group contain itself. */
+    public function addMemberGroup(Request $request, AccessGroup $group, AccessGroup $member): JsonResponse
+    {
+        return response()->json(['group' => $this->payload($this->groups->addMemberGroup($request, $this->actor($request), $group, $member))]);
+    }
+
+    public function removeMemberGroup(Request $request, AccessGroup $group, AccessGroup $member): JsonResponse
+    {
+        return response()->json(['group' => $this->payload($this->groups->removeMemberGroup($request, $this->actor($request), $group, $member))]);
     }
 
     public function addClient(Request $request, AccessGroup $group, PassportClient $client): JsonResponse
@@ -99,7 +111,10 @@ class AccessGroupAdminController extends Controller
     }
 
     /**
-     * @return array{id:int, name:string, description:?string, auto_join:bool, member_ids:list<int>, member_count:int, client_ids:list<string>}
+     * member_ids and member_count are the people in the group itself; member_group_ids the groups
+     * nested directly in it; effective_member_count everyone it reaches through them as well.
+     *
+     * @return array{id:int, name:string, description:?string, auto_join:bool, member_ids:list<int>, member_count:int, member_group_ids:list<int>, effective_member_count:int, client_ids:list<string>}
      */
     private function payload(AccessGroup $group): array
     {
@@ -112,6 +127,8 @@ class AccessGroupAdminController extends Controller
             'auto_join' => (bool) $group->auto_join,
             'member_ids' => $members,
             'member_count' => count($members),
+            'member_group_ids' => $this->hierarchy->memberGroupsOf((int) $group->getKey()),
+            'effective_member_count' => count($this->groups->effectiveMemberSubjects($group, activeOnly: true)),
             'client_ids' => $this->groups->clientIds($group),
         ];
     }

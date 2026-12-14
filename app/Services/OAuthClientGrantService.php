@@ -11,7 +11,11 @@ use Illuminate\Validation\ValidationException;
 
 class OAuthClientGrantService
 {
-    public function __construct(private readonly OAuthTokenRevocationService $tokens, private readonly ApplicationAccessLists $lists) {}
+    public function __construct(
+        private readonly OAuthTokenRevocationService $tokens,
+        private readonly ApplicationAccessLists $lists,
+        private readonly AccessGroupHierarchy $hierarchy,
+    ) {}
 
     public function allows(string $subject, string $clientId, bool $lockForUpdate = false): bool
     {
@@ -212,12 +216,14 @@ class OAuthClientGrantService
 
     public function grantedByGroup(string $subject, string $clientId): bool
     {
-        // A locking read: it sees the latest committed memberships and group applications, not
-        // a repeatable-read snapshot the caller's transaction took before it acquired its locks.
-        return DB::table('access_group_members')
-            ->join('access_group_clients', 'access_group_clients.access_group_id', '=', 'access_group_members.access_group_id')
-            ->where('access_group_members.subject', $subject)
-            ->where('access_group_clients.oauth_client_id', $clientId)
+        // Locking reads: they see the latest committed memberships, nesting and group
+        // applications, not a repeatable-read snapshot the caller's transaction took before it
+        // acquired its locks. A group reaches its nested groups' members.
+        $groups = $this->hierarchy->groupsOf($subject);
+
+        return $groups !== [] && DB::table('access_group_clients')
+            ->whereIn('access_group_id', $groups)
+            ->where('oauth_client_id', $clientId)
             ->sharedLock()
             ->exists();
     }

@@ -30,6 +30,11 @@ use Illuminate\Validation\ValidationException;
  * reaches it through a group entry on the list, not through `access_group_clients`: linking
  * such an application here writes that entry, and every membership change recomputes the
  * applications whose lists name the group.
+ *
+ * A group may contain other groups ({@see AccessGroupHierarchy}): their members are its members,
+ * at any depth, so a membership or nesting change recomputes every application reachable through
+ * the group and the groups that contain it. A nesting that would make a group contain itself is
+ * refused.
  */
 class AccessGroupService
 {
@@ -49,6 +54,10 @@ class AccessGroupService
 
     public const EVENT_AUTO_JOIN_CHANGED = 'access_group_auto_join_changed';
 
+    public const EVENT_GROUP_NESTED = 'access_group_nested';
+
+    public const EVENT_GROUP_UNNESTED = 'access_group_unnested';
+
     /** How a person came to join a default group, recorded on the membership audit row. */
     public const JOINED_BY_DIRECTORY_ADMIN = 'directory_admin';
 
@@ -63,6 +72,7 @@ class AccessGroupService
         private readonly ProviderAdministrators $administrators,
         private readonly DirectoryAdminAuditLogger $audit,
         private readonly ApplicationAccessLists $lists,
+        private readonly AccessGroupHierarchy $hierarchy,
     ) {}
 
     public function create(Request $request, User $actor, string $name, ?string $description): AccessGroup
@@ -103,11 +113,14 @@ class AccessGroupService
             $users = $this->administrators->lockDirectory();
             $this->administrators->actor($users, $actor, $request);
             $locked = $this->lockGroup($group);
-            $subjects = $this->memberSubjects($locked);
-            $clientIds = $this->clientIds($locked);
+            // Everyone in the group, through nested groups too, loses what it and the groups
+            // containing it gave them, unless something else still does.
+            $subjects = $this->effectiveMemberSubjects($locked);
+            $clientIds = $this->reachableClientIds($locked);
             $governed = $this->lists->governedByGroup((int) $locked->getKey());
             // Explicit, not left to the foreign-key cascade, so reconciliation below never
             // sees the group's rows on a connection that does not enforce foreign keys.
+            DB::table('access_group_nestings')->where('access_group_id', $locked->getKey())->orWhere('member_group_id', $locked->getKey())->delete();
             DB::table('access_group_members')->where('access_group_id', $locked->getKey())->delete();
             DB::table('access_group_clients')->where('access_group_id', $locked->getKey())->delete();
             ApplicationAccessEntry::query()->where('access_group_id', $locked->getKey())->delete();
@@ -161,7 +174,7 @@ class AccessGroupService
             }
 
             $granted = [];
-            foreach ($this->clientIds($locked) as $clientId) {
+            foreach ($this->reachableClientIds($locked) as $clientId) {
                 if ($this->grants->reconcile((string) $person->getKey(), $clientId) === 'granted') {
                     $granted[] = $clientId;
                 }
@@ -203,7 +216,7 @@ class AccessGroupService
             }
 
             $revoked = [];
-            foreach ($this->clientIds($locked) as $clientId) {
+            foreach ($this->reachableClientIds($locked) as $clientId) {
                 if ($this->grants->reconcile((string) $person->getKey(), $clientId) === 'revoked') {
                     $revoked[] = $clientId;
                 }
@@ -292,7 +305,7 @@ class AccessGroupService
                 ->flip();
             $eligible = $users->filter(static fn (User $user): bool => ! $user->trashed() && ! $user->isTestLogin()
                 && ! $excluded->has((int) $user->getKey()))->values();
-            $clientIds = $this->clientIds($locked, current: true);
+            $clientIds = $this->reachableClientIds($locked, current: true);
             $held = DB::table('oauth_client_grants')
                 ->whereIn('subject', $eligible->map(static fn (User $user): int => (int) $user->getKey())->all())
                 ->whereIn('oauth_client_id', $clientIds)
@@ -341,7 +354,7 @@ class AccessGroupService
         }
 
         $granted = [];
-        foreach ($this->clientIds($group, current: true) as $clientId) {
+        foreach ($this->reachableClientIds($group, current: true) as $clientId) {
             if ($this->grants->reconcile((string) $person->getKey(), $clientId) === 'granted') {
                 $granted[] = $clientId;
             }
@@ -390,7 +403,7 @@ class AccessGroupService
             }
 
             $granted = [];
-            foreach ($this->memberSubjects($locked, activeOnly: true) as $subject) {
+            foreach ($this->effectiveMemberSubjects($locked, activeOnly: true) as $subject) {
                 if ($this->grants->reconcile($subject, $clientId) === 'granted') {
                     $granted[] = $subject;
                     $this->recordPerson($request, $actor, $users, $subject, DirectoryAdminService::EVENT_CLIENT_GRANTED, $locked, ['oauth_client_id' => $clientId]);
@@ -425,7 +438,7 @@ class AccessGroupService
             }
 
             $revoked = [];
-            foreach ($this->memberSubjects($locked) as $subject) {
+            foreach ($this->effectiveMemberSubjects($locked) as $subject) {
                 if ($this->grants->reconcile($subject, $clientId) === 'revoked') {
                     $revoked[] = $subject;
                     $this->recordPerson($request, $actor, $users, $subject, DirectoryAdminService::EVENT_CLIENT_REVOKED, $locked, ['oauth_client_id' => $clientId]);
@@ -438,6 +451,124 @@ class AccessGroupService
 
             return $locked;
         }, 3);
+    }
+
+    /**
+     * Put one group inside another: everyone in $member, directly or through its own nested
+     * groups, becomes a member of $group and gains what it and the groups containing it give.
+     * Refused when $group is $member or is already inside it, which would close a cycle.
+     */
+    public function addMemberGroup(Request $request, User $actor, AccessGroup $group, AccessGroup $member): AccessGroup
+    {
+        return DB::transaction(function () use ($request, $actor, $group, $member): AccessGroup {
+            $users = $this->administrators->lockDirectory();
+            $this->administrators->actor($users, $actor, $request);
+            [$locked, $inner] = $this->lockPair($group, $member);
+            if ((int) $locked->getKey() === (int) $inner->getKey()) {
+                throw ValidationException::withMessages(['group' => 'A group cannot contain itself.']);
+            }
+            if ($this->hierarchy->wouldCycle((int) $locked->getKey(), (int) $inner->getKey())) {
+                throw ValidationException::withMessages(['group' => "{$inner->name} already contains {$locked->name}, so it cannot also be inside it."]);
+            }
+            $added = DB::table('access_group_nestings')->insertOrIgnore([
+                'access_group_id' => $locked->getKey(),
+                'member_group_id' => $inner->getKey(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]) === 1;
+            if (! $added) {
+                return $locked;
+            }
+
+            $granted = $this->reconcileNesting($request, $actor, $users, $locked, $inner, 'granted');
+            $this->recordGroup($request, $actor, self::EVENT_GROUP_NESTED, $locked, [
+                'member_group_id' => $inner->getKey(),
+                'member_group_name' => $inner->name,
+                'granted_subjects' => $granted,
+            ]);
+
+            return $locked;
+        }, 3);
+    }
+
+    /** Take a nested group out: its members keep only what something else still gives them. */
+    public function removeMemberGroup(Request $request, User $actor, AccessGroup $group, AccessGroup $member): AccessGroup
+    {
+        return DB::transaction(function () use ($request, $actor, $group, $member): AccessGroup {
+            $users = $this->administrators->lockDirectory();
+            $this->administrators->actor($users, $actor, $request);
+            [$locked, $inner] = $this->lockPair($group, $member);
+            // What the nesting reached, read before the edge goes.
+            $clientIds = $this->reachableClientIds($locked);
+            $governed = $this->lists->governedByGroup((int) $locked->getKey());
+            $removed = DB::table('access_group_nestings')
+                ->where('access_group_id', $locked->getKey())
+                ->where('member_group_id', $inner->getKey())
+                ->delete() === 1;
+            if (! $removed) {
+                return $locked;
+            }
+
+            $revoked = $this->reconcileNesting($request, $actor, $users, $locked, $inner, 'revoked', $clientIds, $governed);
+            $this->recordGroup($request, $actor, self::EVENT_GROUP_UNNESTED, $locked, [
+                'member_group_id' => $inner->getKey(),
+                'member_group_name' => $inner->name,
+                'revoked_subjects' => $revoked,
+            ]);
+
+            return $locked;
+        }, 3);
+    }
+
+    /**
+     * Recompute everyone in $inner against what $group reaches, and audit each person whose
+     * access changed in the direction $kind names.
+     *
+     * @param  Collection<int, User>  $users
+     * @param  'granted'|'revoked'  $kind
+     * @param  list<string>|null  $clientIds
+     * @param  Collection<int, RegisteredApplication>|null  $governed
+     * @return list<string>
+     */
+    private function reconcileNesting(Request $request, User $actor, Collection $users, AccessGroup $group, AccessGroup $inner, string $kind, ?array $clientIds = null, ?Collection $governed = null): array
+    {
+        $clientIds ??= $this->reachableClientIds($group);
+        $governed ??= $this->lists->governedByGroup((int) $group->getKey());
+        $changed = [];
+        foreach ($this->effectiveMemberSubjects($inner, activeOnly: $kind === 'granted') as $subject) {
+            $clients = [];
+            foreach ($clientIds as $clientId) {
+                if ($this->grants->reconcile($subject, $clientId) === $kind) {
+                    $clients[] = $clientId;
+                }
+            }
+            foreach ($governed as $application) {
+                array_push($clients, ...$this->lists->reconcilePerson($subject, $application)[$kind]);
+            }
+            if ($clients !== []) {
+                $changed[] = $subject;
+                $this->recordPerson($request, $actor, $users, $subject,
+                    $kind === 'granted' ? DirectoryAdminService::EVENT_CLIENT_GRANTED : DirectoryAdminService::EVENT_CLIENT_REVOKED,
+                    $group, ['oauth_client_ids' => $clients, 'member_group_id' => $inner->getKey()]);
+            }
+        }
+
+        return $changed;
+    }
+
+    /**
+     * Both groups locked in id order, so two nesting changes on the same pair never deadlock.
+     *
+     * @return array{0: AccessGroup, 1: AccessGroup}
+     */
+    private function lockPair(AccessGroup $group, AccessGroup $member): array
+    {
+        $locked = AccessGroup::query()->whereKey([$group->getKey(), $member->getKey()])->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $outer = $locked->get($group->getKey());
+        $inner = $locked->get($member->getKey());
+        abort_unless($outer instanceof AccessGroup && $inner instanceof AccessGroup, 404);
+
+        return [$outer, $inner];
     }
 
     /**
@@ -460,7 +591,7 @@ class AccessGroupService
         }
 
         $changed = [];
-        foreach ($this->memberSubjects($group, activeOnly: true) as $subject) {
+        foreach ($this->effectiveMemberSubjects($group, activeOnly: true) as $subject) {
             $result = $this->lists->reconcilePerson($subject, $application);
             $clientIds = $effect === null ? $result['revoked'] : $result['granted'];
             if ($clientIds !== []) {
@@ -523,6 +654,34 @@ class AccessGroupService
             ->where('access_group_id', $group->getKey())
             ->orderBy('oauth_client_id')
             ->when($current, static fn ($query) => $query->sharedLock())
+            ->pluck('oauth_client_id')
+            ->map(static fn (mixed $id): string => (string) $id)
+            ->all();
+    }
+
+    /**
+     * Everyone in the group, directly or through a group nested in it.
+     *
+     * @return list<string>
+     */
+    public function effectiveMemberSubjects(AccessGroup $group, bool $activeOnly = false): array
+    {
+        return $this->hierarchy->membersOf([(int) $group->getKey()], $activeOnly);
+    }
+
+    /**
+     * The applications a member of this group reaches through it: its own and those of every
+     * group containing it.
+     *
+     * @return list<string>
+     */
+    public function reachableClientIds(AccessGroup $group, bool $current = false): array
+    {
+        return DB::table('access_group_clients')
+            ->whereIn('access_group_id', $this->hierarchy->withContaining([(int) $group->getKey()]))
+            ->orderBy('oauth_client_id')
+            ->when($current, static fn ($query) => $query->sharedLock())
+            ->distinct()
             ->pluck('oauth_client_id')
             ->map(static fn (mixed $id): string => (string) $id)
             ->all();

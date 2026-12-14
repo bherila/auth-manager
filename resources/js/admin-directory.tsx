@@ -286,7 +286,7 @@ function DirectoryAdminPage() {
       </div>
 
       <div role="tabpanel" id="panel-groups" aria-labelledby="tab-groups" hidden={tab !== 'groups'}>
-        <GroupsPanel groups={groups} clients={data.clients} onChanged={changed} onError={reportError}
+        <GroupsPanel groups={groups} onChanged={changed} onError={reportError}
           onShowMembers={(group) => {
             // Close any open person, or a narrow screen keeps showing them instead of the members.
             selectionGeneration.current++;

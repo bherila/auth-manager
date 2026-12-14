@@ -79,7 +79,7 @@ the RP used for new enrollment or grant application access.
 
 ## Helping someone back in
 
-Directory administration (`/admin/users`) offers two recovery actions for
+The People and groups page (`/admin/users`) offers two recovery actions for
 another person. Neither is available for the acting administrator's own account:
 they manage their own passkeys from account settings.
 
