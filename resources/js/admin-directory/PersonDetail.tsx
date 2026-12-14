@@ -6,12 +6,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { UnsavedBar } from '@/components/unsaved-bar';
+import { useUnsavedChanges } from '@/components/use-unsaved-changes';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 
 import { joinedThrough } from './group-nesting';
 import { ImpersonationPanel } from './ImpersonationPanel';
-import { type OwnChange, PersonApplications } from './PersonApplications';
+import { NOTHING_STAGED, type OwnChange, planAccessChanges, type StagedAccess, stagedCount, unstage } from './person-access-changes';
+import { PersonApplications } from './PersonApplications';
 import { StatusPill } from './StatusPill';
 import type { AccessGroup, DirectoryUser, OAuthClient, Outcome } from './types';
 import { errorText, passwordMinLength } from './types';
@@ -34,24 +36,6 @@ interface PersonDetailProps extends Outcome {
   tab: PersonTab;
   onTab: (tab: PersonTab) => void;
   onBack: () => void;
-}
-
-/** One staged access change, as Apply carries it out. */
-interface StagedOperation {
-  /** What Apply does, in the confirmation and the result message. */
-  summary: string;
-  /** Whether it can take access away, so Apply asks first. */
-  removes: boolean;
-  perform: () => Promise<unknown>;
-  /** Drops it from the staged changes once it is saved. */
-  unstage: () => void;
-}
-
-function without<K extends string | number, V>(record: Record<K, V>, id: K): Record<K, V> {
-  const next = { ...record };
-  delete next[id];
-
-  return next;
 }
 
 function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
@@ -81,12 +65,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
   const [password, setPassword] = useState('');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
-  /** Group id → whether they should be a direct member. */
-  const [stagedGroups, setStagedGroups] = useState<Record<number, boolean>>({});
-  /** Application key → their own entry as it should be. */
-  const [stagedOwn, setStagedOwn] = useState<Record<string, OwnChange>>({});
-  /** Client id → whether they should hold a grant. */
-  const [stagedClients, setStagedClients] = useState<Record<string, boolean>>({});
+  const [staged, setStaged] = useState<StagedAccess>(NOTHING_STAGED);
   const [applied, setApplied] = useState(0);
   const confirm = useConfirm();
   const unregistered = clients.filter((client) => client.application_key === null);
@@ -138,68 +117,23 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
     setPasswordConfirmation('');
   }
 
-  function toggle<K extends string | number>(staged: Record<K, boolean>, id: K, saved: boolean): Record<K, boolean> {
-    const target = !(id in staged ? staged[id] : saved);
+  function toggle<K extends string | number>(current: Record<K, boolean>, id: K, saved: boolean): Record<K, boolean> {
+    const next = { ...current };
+    const target = !(id in current ? current[id] : saved);
+    if (target === saved) delete next[id];
+    else next[id] = target;
 
-    return target === saved ? without(staged, id) : { ...staged, [id]: target };
+    return next;
   }
 
   function stageOwn(change: OwnChange): void {
-    setStagedOwn((current) => (change.to === change.from ? without(current, change.key) : { ...current, [change.key]: change }));
-  }
-
-  function operations(): StagedOperation[] {
-    const ops: StagedOperation[] = [];
-    for (const [id, member] of Object.entries(stagedGroups)) {
-      const group = groups.find((candidate) => candidate.id === Number(id));
-      if (group === undefined) continue;
-      ops.push({
-        summary: member ? `Join ${group.name}` : `Leave ${group.name}${group.auto_join ? ' (a default group: they are not added back automatically)' : ''}`,
-        removes: !member,
-        perform: () => member
-          ? fetchWrapper.put(appPath(`/api/admin/groups/${group.id}/members/${user.id}`), {})
-          : fetchWrapper.delete(appPath(`/api/admin/groups/${group.id}/members/${user.id}`), {}),
-        unstage: () => setStagedGroups((current) => without(current, group.id)),
-      });
-    }
-    for (const change of Object.values(stagedOwn)) {
-      const base = appPath(`/api/admin/applications/${encodeURIComponent(change.key)}/access/entries`);
-      ops.push({
-        summary: change.to === null
-          ? `${change.name}: remove their own entry (groups and built-in entries still apply)`
-          : `${change.name}: ${change.to === 'allow' ? 'allow' : 'deny'} them by their own entry${change.to === 'deny' ? ', which wins over every allow' : ''}`,
-        removes: change.to !== 'allow',
-        perform: () => change.to === null
-          ? fetchWrapper.delete(`${base}/${change.entryId}`, {})
-          : fetchWrapper.put(base, { principal: 'person', subject: user.id, effect: change.to }),
-        unstage: () => setStagedOwn((current) => without(current, change.key)),
-      });
-    }
-    for (const [id, granted] of Object.entries(stagedClients)) {
-      const client = unregistered.find((candidate) => candidate.id === id);
-      if (client === undefined) continue;
-      ops.push({
-        summary: `${client.name}: ${granted ? 'grant' : 'take away'}`,
-        removes: !granted,
-        perform: () => granted
-          ? fetchWrapper.put(appPath(`/api/admin/users/${user.id}/clients/${client.id}`), {})
-          : fetchWrapper.delete(appPath(`/api/admin/users/${user.id}/clients/${client.id}`), {}),
-        unstage: () => setStagedClients((current) => without(current, client.id)),
-      });
-    }
-
-    // Additions first, so a person moving from one group to another is never briefly without access.
-    return [...ops.filter((op) => !op.removes), ...ops.filter((op) => op.removes)];
-  }
-
-  function discard(): void {
-    setStagedGroups({});
-    setStagedOwn({});
-    setStagedClients({});
+    setStaged((current) => (change.to === change.from
+      ? unstage(current, { kind: 'own', key: change.key })
+      : { ...current, own: { ...current.own, [change.key]: change } }));
   }
 
   async function apply(): Promise<void> {
-    const ops = operations();
+    const ops = planAccessChanges(staged, { userId: user.id, groups, clients: unregistered });
     if (ops.length === 0) return;
     if (ops.some((op) => op.removes) && !(await confirm({
       title: `Apply ${ops.length} change${ops.length === 1 ? '' : 's'} to ${user.name}'s access?`,
@@ -213,8 +147,8 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
     let done = 0;
     try {
       for (const op of ops) {
-        await op.perform();
-        op.unstage();
+        await (op.method === 'put' ? fetchWrapper.put(appPath(op.path), op.body) : fetchWrapper.delete(appPath(op.path), op.body));
+        setStaged((current) => unstage(current, op.staged));
         done++;
       }
       await onChanged(`${done} change${done === 1 ? '' : 's'} to ${user.name}'s access ${done === 1 ? 'was' : 'were'} applied.`);
@@ -229,7 +163,8 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
   }
 
   const isAdministrator = user.roles.includes('admin');
-  const pending = Object.keys(stagedGroups).length + Object.keys(stagedOwn).length + Object.keys(stagedClients).length;
+  const pending = stagedCount(staged);
+  useUnsavedChanges(pending);
   const ids = (id: PersonTab) => tabIds(key, id);
 
   return (
@@ -265,7 +200,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
             <ul className="grid gap-1 sm:grid-cols-2">
               {groups.map((group) => {
                 const saved = user.group_ids.includes(group.id);
-                const member = group.id in stagedGroups ? stagedGroups[group.id] : saved;
+                const member = group.id in staged.groups ? staged.groups[group.id] : saved;
                 const optedOut = user.opted_out_group_ids.includes(group.id);
                 const through = user.inherited_group_ids.includes(group.id)
                   ? joinedThrough(groups, user.group_ids, group.id).map((id) => groups.find((candidate) => candidate.id === id)?.name).filter(Boolean)
@@ -275,11 +210,11 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
                   <li key={group.id}>
                     <label className="hover:bg-accent flex items-start gap-2 rounded-md p-2 text-sm">
                       <input type="checkbox" className="mt-0.5" checked={member} disabled={busy}
-                        onChange={() => setStagedGroups((current) => toggle(current, group.id, saved))} />
+                        onChange={() => setStaged((current) => ({ ...current, groups: toggle(current.groups, group.id, saved) }))} />
                       <span>
                         {group.name}
                         {group.auto_join ? <span className="text-muted-foreground"> · default</span> : null}
-                        {group.id in stagedGroups ? <Unsaved /> : null}
+                        {group.id in staged.groups ? <Unsaved /> : null}
                         {optedOut && !member ? <span className="text-muted-foreground block text-xs">Taken out of this default group</span> : null}
                         {through.length > 0 ? <span className="text-muted-foreground block text-xs" data-test="admin-person-group-through">Member through {through.join(', ')}</span> : null}
                       </span>
@@ -296,7 +231,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
           title="Applications"
           description="What this person can sign in to, and what decides it. Their own entry is an exception for them alone; groups and built-in entries are changed on each application's access list."
         >
-          <PersonApplications user={user} busy={busy} staged={stagedOwn} onStage={stageOwn} onError={onError}
+          <PersonApplications user={user} busy={busy} staged={staged.own} onStage={stageOwn} onError={onError}
             revision={[user.status, user.roles.join(','), user.client_ids.join(','), user.group_ids.join(','), applied].join('|')} />
         </Section>
 
@@ -309,14 +244,14 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
             <ul className="grid gap-1 sm:grid-cols-2">
               {unregistered.map((client) => {
                 const saved = user.client_ids.includes(client.id);
-                const granted = client.id in stagedClients ? stagedClients[client.id] : saved;
+                const granted = client.id in staged.clients ? staged.clients[client.id] : saved;
 
                 return (
                   <li key={client.id}>
                     <label className="hover:bg-accent flex items-start gap-2 rounded-md p-2 text-sm">
                       <input type="checkbox" className="mt-0.5" checked={granted} disabled={busy}
-                        onChange={() => setStagedClients((current) => toggle(current, client.id, saved))} />
-                      <span>{client.name}{client.id in stagedClients ? <Unsaved /> : null}</span>
+                        onChange={() => setStaged((current) => ({ ...current, clients: toggle(current.clients, client.id, saved) }))} />
+                      <span>{client.name}{client.id in staged.clients ? <Unsaved /> : null}</span>
                     </label>
                   </li>
                 );
@@ -325,7 +260,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
           </Section>
         ) : null}
 
-        <UnsavedBar count={pending} busy={busy} onDiscard={discard} onApply={() => void apply()} />
+        <UnsavedBar count={pending} busy={busy} onDiscard={() => setStaged(NOTHING_STAGED)} onApply={() => void apply()} />
       </div>
 
       <div role="tabpanel" id={ids('profile').panel} aria-labelledby={ids('profile').tab} hidden={tab !== 'profile'} className="space-y-5">

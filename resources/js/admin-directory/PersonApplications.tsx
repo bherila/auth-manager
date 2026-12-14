@@ -7,6 +7,7 @@ import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 
 import { EffectPill } from './access-list-parts';
+import type { OwnChange, OwnChoice } from './person-access-changes';
 import type { AccessEntry, DirectoryUser } from './types';
 import { errorText } from './types';
 
@@ -20,18 +21,6 @@ interface PersonApplication {
   /** The person's own entry on the list, if they have one. */
   own: AccessEntry | null;
   invite: { in_force: boolean; allowed: boolean } | null;
-}
-
-export type OwnChoice = 'allow' | 'deny' | null;
-
-/** A staged change to the person's own entry on one application. */
-export interface OwnChange {
-  key: string;
-  name: string;
-  /** The entry as saved; removing it needs its id. */
-  entryId: number | null;
-  from: OwnChoice;
-  to: OwnChoice;
 }
 
 const OWN_CHOICES: { value: OwnChoice; label: string }[] = [

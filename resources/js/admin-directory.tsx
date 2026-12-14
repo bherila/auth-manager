@@ -11,6 +11,7 @@ import type { AccessGroup, DirectoryResponse, DirectoryUser, GroupsResponse } fr
 import { errorText } from '@/admin-directory/types';
 import { ConfirmProvider } from '@/components/confirm-dialog';
 import { TabList, tabIds } from '@/components/tab-list';
+import { useConfirmDiscard } from '@/components/use-unsaved-changes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -85,6 +86,7 @@ function ConfirmAdministration({ onMessage, onError }: { onMessage: (message: st
 }
 
 function DirectoryAdminPage() {
+  const confirmDiscard = useConfirmDiscard();
   const [tab, setTab] = useState<Tab>(() => initialTab(window.location.search));
   const [query, setQuery] = useState<DirectoryQuery>(() => readQuery(window.location.search));
   const [searchText, setSearchText] = useState(query.search);
@@ -252,12 +254,13 @@ function DirectoryAdminPage() {
           <div className={selected !== null ? 'hidden lg:block' : ''}>
             <PeopleList query={query} searchText={searchText} onSearchText={setSearchText} onQuery={updateQuery}
               people={data.users} pagination={data.pagination} loading={loading} groups={groups}
-              selectedSubject={selected?.subject ?? null} onSelect={open} />
+              selectedSubject={selected?.subject ?? null}
+              onSelect={(person) => (person.id === selected?.id ? undefined : void confirmDiscard().then((discard) => { if (discard) open(person); }))} />
           </div>
           <div className={selected === null ? 'hidden lg:block' : ''}>
             {selected !== null ? (
               <PersonDetail key={selected.id} user={selected} clients={data.clients} groups={groups}
-                passwordResetAvailable={data.password_reset_available} tab={personTab} onTab={setPersonTab} onBack={() => open(null)}
+                passwordResetAvailable={data.password_reset_available} tab={personTab} onTab={setPersonTab} onBack={() => void confirmDiscard().then((discard) => { if (discard) open(null); })}
                 onChanged={changed} onError={reportError} />
             ) : (
               <p className="text-muted-foreground border-border rounded-md border border-dashed p-8 text-center text-sm">
