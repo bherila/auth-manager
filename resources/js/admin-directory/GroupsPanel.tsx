@@ -1,4 +1,5 @@
-import { ArrowLeft, Plus, Search, UsersRound } from 'lucide-react';
+import { useListSelection } from 'bwh-auth';
+import { ArrowLeft, Plus, Search, Trash2, UsersRound, X } from 'lucide-react';
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useConfirm } from '@/components/confirm-dialog';
@@ -138,6 +139,12 @@ function Members({ group, busy, run, onError }: MembersProps) {
   const confirm = useConfirm();
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const memberKeys = useMemo(() => (members ?? []).map((person) => String(person.id)), [members]);
+  const selection = useListSelection({
+    keys: memberKeys,
+    onDelete: (keys) => void remove((members ?? []).filter((person) => keys.includes(String(person.id)))),
+  });
+  const chosen = (members ?? []).filter((person) => selection.isSelected(String(person.id)));
 
   const load = useCallback(async (upTo: number): Promise<void> => {
     try {
@@ -189,6 +196,7 @@ function Members({ group, busy, run, onError }: MembersProps) {
       destructive: true,
     });
     if (!answer) return;
+    selection.clearSelection();
     let done = 0;
     await run(async () => {
       try {
@@ -212,17 +220,31 @@ function Members({ group, busy, run, onError }: MembersProps) {
       ) : members.length === 0 ? (
         <p className="text-muted-foreground border-border rounded-md border border-dashed p-4 text-center text-sm">Nobody is in this group yet.</p>
       ) : (
-        <ul aria-label={`Members of ${group.name}`} className="border-border divide-border divide-y rounded-md border" data-test="admin-group-members">
-          {members.map((person) => (
-            <li key={person.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
-              <span className="min-w-0">
+        <div className="space-y-2">
+          <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
+            <p className="text-muted-foreground text-xs" aria-live="polite">
+              {chosen.length === 0 ? 'Select members to remove them. Shift-click selects a range; Cmd- or Ctrl-click adds one.' : `${chosen.length} selected`}
+            </p>
+            {chosen.length > 0 ? (
+              <span className="flex gap-2">
+                <Button type="button" variant="ghost" size="sm" onClick={selection.clearSelection}><X /> Clear</Button>
+                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void remove(chosen)} data-test="admin-group-remove-members">
+                  <Trash2 /> Remove {chosen.length === 1 ? chosen[0].name : `${chosen.length} members`}
+                </Button>
+              </span>
+            ) : null}
+          </div>
+          <ul {...selection.getListProps({ 'aria-label': `Members of ${group.name}` })}
+            className="border-border divide-border max-h-96 divide-y overflow-y-auto rounded-md border" data-test="admin-group-members">
+            {members.map((person) => (
+              <li key={person.id} {...selection.getOptionProps(String(person.id))}
+                className="hover:bg-accent/60 aria-selected:bg-accent cursor-pointer px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset">
                 <span className="block truncate font-medium">{person.name}{person.status === 'disabled' ? <span className="text-muted-foreground font-normal"> · deactivated</span> : null}</span>
                 <span className="text-muted-foreground block truncate text-xs">{person.email}</span>
-              </span>
-              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void remove([person])}>Remove</Button>
-            </li>
-          ))}
-        </ul>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {members !== null && page < lastPage ? (
         <Button type="button" variant="outline" size="sm" onClick={() => setPage((current) => current + 1)}>

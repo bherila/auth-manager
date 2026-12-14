@@ -1,4 +1,5 @@
-import { Plus, Trash2 } from 'lucide-react';
+import { useListSelection } from 'bwh-auth';
+import { Plus, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import { EffectPill, INVITE_REFUSALS, PersonSearch, PRINCIPAL_SOURCES, SOURCE_LABELS } from '@/admin-directory/access-list-parts';
@@ -51,6 +52,9 @@ const DESCRIPTIONS: Record<string, string> = {
 const ORDER: Record<Principal['kind'], number> = { everyone: 0, all_users: 1, administrators: 2, group: 3, person: 4 };
 
 /** Whether an effect may be set: Everyone and All users can only be allowed, and Everyone never invites. */
+/** The platform's toggle key, for help text. */
+const MODIFIER = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd' : 'Ctrl';
+
 function allowed(principal: Principal, verb: Verb, effect: AccessEntry['effect']): boolean {
   if (verb === 'invite' && principal.kind === 'everyone') return false;
   if (effect === 'deny' && (principal.kind === 'everyone' || principal.kind === 'all_users')) return false;
@@ -87,7 +91,6 @@ function describeChange(principal: Principal, verb: Verb, from: Effect, to: Effe
  */
 export function SecurityTab({ application, list, groups, base, onList, onReload, onChanged, onError }: SecurityTabProps) {
   const [staged, setStaged] = useState<Record<string, Permissions>>({});
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [checked, setChecked] = useState<{ person: DirectoryUser; access: EffectiveAccess } | null>(null);
@@ -120,8 +123,14 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
     .map(({ verb }) => ({ key, principal: next.principal, verb, from: server[key]?.[verb] ?? null, to: next[verb], id: server[key]?.ids[verb] ?? null }))
     .filter((change) => change.from !== change.to)), [staged, server]);
 
-  const selected = rows.find((row) => principalKey(row.principal) === selectedKey) ?? rows[0] ?? null;
-  const selectedRowKey = selected === null ? null : principalKey(selected.principal);
+  const rowKeys = useMemo(() => rows.map((row) => principalKey(row.principal)), [rows]);
+  const selection = useListSelection({
+    keys: rowKeys,
+    defaultSelectedKeys: rowKeys.slice(0, 1),
+    onDelete: (keys) => removeMany(rows.filter((row) => keys.includes(principalKey(row.principal))).map((row) => row.principal)),
+  });
+  const selectedRows = rows.filter((row) => selection.isSelected(principalKey(row.principal)));
+  const selected = selectedRows.length === 1 ? selectedRows[0] : null;
 
   function stage(principal: Principal, verb: Verb, effect: Effect): void {
     const key = principalKey(principal);
@@ -138,19 +147,24 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
     });
   }
 
-  function remove(principal: Principal): void {
-    const key = principalKey(principal);
-    if (server[key] === undefined) {
-      setStaged((current) => { const copy = { ...current }; delete copy[key]; return copy; });
-    } else {
-      setStaged((current) => ({ ...current, [key]: { principal, access: null, invite: null } }));
-    }
+  /** Stages removal of each principal; one added since the last Apply is simply dropped. */
+  function removeMany(principals: Principal[]): void {
+    if (busy || principals.length === 0) return;
+    setStaged((current) => {
+      const copy = { ...current };
+      for (const principal of principals) {
+        const key = principalKey(principal);
+        if (server[key] === undefined) delete copy[key];
+        else copy[key] = { principal, access: null, invite: null };
+      }
+      return copy;
+    });
   }
 
   function add(principal: Principal): void {
     const key = principalKey(principal);
     setAdding(false);
-    setSelectedKey(key);
+    selection.setSelection([key]);
     if (server[key] !== undefined || staged[key] !== undefined) return;
     // A new principal starts allowed to sign in, the way a permissions dialog starts with Read.
     setStaged((current) => ({ ...current, [key]: { principal, access: 'allow', invite: null } }));
@@ -250,7 +264,10 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
         <div className="flex items-end justify-between gap-2">
           <div>
             <h3 id="principals-heading" className="text-sm font-semibold">Groups and people</h3>
-            <p className="text-muted-foreground text-xs">Select one to see and change what it may do. A deny always wins.</p>
+            <p className="text-muted-foreground text-xs">
+              Select one to see and change what it may do. A deny always wins. Shift-click selects a range and {MODIFIER}-click adds one,
+              to remove several at once; Delete removes the selection.
+            </p>
           </div>
           <Button type="button" variant="outline" size="sm" onClick={() => setAdding((value) => !value)} aria-expanded={adding}>
             <Plus /> Add
@@ -262,15 +279,14 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
               label="Add a person, group or built-in principal" onPick={add} autoFocus />
           </div>
         ) : null}
-        <ul role="listbox" aria-label={`Principals on ${application.name}`} className="border-border divide-border max-h-80 divide-y overflow-y-auto rounded-md border">
+        <ul {...selection.getListProps({ 'aria-label': `Principals on ${application.name}` })} className="border-border divide-border max-h-80 divide-y overflow-y-auto rounded-md border">
           {rows.map((row) => {
             const key = principalKey(row.principal);
             const removed = row.access === null && row.invite === null;
             const pending = staged[key] !== undefined;
 
             return (
-              <li key={key} role="option" aria-selected={key === selectedRowKey} tabIndex={0}
-                onClick={() => setSelectedKey(key)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedKey(key); } }}
+              <li key={key} {...selection.getOptionProps(key)}
                 className="hover:bg-accent/60 aria-selected:bg-accent flex cursor-pointer items-center gap-3 px-3 py-2 text-sm outline-none focus-visible:ring-2">
                 <PrincipalIcon principal={row.principal} />
                 <span className={`min-w-0 flex-1 ${removed ? 'text-muted-foreground line-through' : ''}`}>
@@ -289,6 +305,26 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
         </ul>
       </section>
 
+      {selectedRows.length > 1 ? (
+        <section aria-labelledby="bulk-heading" className="border-border bg-muted/30 flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
+          <div>
+            <h3 id="bulk-heading" className="text-sm font-semibold">{selectedRows.length} selected</h3>
+            <p className="text-muted-foreground text-xs">{selectedRows.map((row) => principalName(row.principal)).join(', ')}</p>
+          </div>
+          <div className="flex gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={selection.clearSelection}><X /> Clear selection</Button>
+            <Button type="button" variant="outline" size="sm" disabled={busy || selectedRows.every((row) => row.access === null && row.invite === null)}
+              onClick={() => removeMany(selectedRows.map((row) => row.principal))}>
+              <Trash2 /> Remove {selectedRows.length}
+            </Button>
+          </div>
+        </section>
+      ) : null}
+
+      {selected === null && selectedRows.length === 0 && rows.length > 0 ? (
+        <p className="text-muted-foreground text-sm">Select a group or person to see what it may do.</p>
+      ) : null}
+
       {selected !== null ? (
         <section aria-labelledby="permissions-heading" className="space-y-2">
           <div className="flex items-start justify-between gap-2">
@@ -296,7 +332,7 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
               <h3 id="permissions-heading" className="text-sm font-semibold">Permissions for {principalName(selected.principal)}</h3>
               <p className="text-muted-foreground text-xs">{DESCRIPTIONS[selected.principal.kind]}</p>
             </div>
-            <Button type="button" variant="ghost" size="sm" onClick={() => remove(selected.principal)} disabled={selected.access === null && selected.invite === null}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => removeMany([selected.principal])} disabled={busy || (selected.access === null && selected.invite === null)}>
               <Trash2 /> Remove
             </Button>
           </div>

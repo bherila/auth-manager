@@ -142,7 +142,10 @@ Provider administrators manage lists on the **Applications** page and through
 The Security tab works like a file-permissions dialog: a list of principals (built-ins, groups and
 people, each marked with its own icon), and for the one selected a grid of **Allow** and **Deny** for
 *Sign in* (`access`) and *Invite others* (`invite`). Principals are added from one picker that finds
-people and groups together and can be narrowed to either. Changes are staged: **Apply** shows a
+people and groups together and can be narrowed to either. The list selects like a file manager:
+Shift-click selects a range, Cmd- or Ctrl-click adds or drops one, the arrow keys move (with Shift
+to extend), Space toggles, Cmd/Ctrl+A selects all and Escape clears. With several selected,
+**Remove** (or the Delete key) stages all of them for removal. Changes are staged: **Apply** shows a
 summary of what each does, then saves them one entry at a time, allows and denies before removals,
 so nobody passes through a moment with less access than either side intends. If one fails, the
 ones before it stay applied and the page says how many. Everyone and All users cannot be denied,
