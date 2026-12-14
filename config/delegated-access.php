@@ -8,7 +8,7 @@ return [
     // switching writes on for one application changes no other.
     'writes_applications' => array_values(array_filter(array_map('trim', explode(',', (string) env('AUTH_MANAGER_DELEGATED_ACCESS_WRITES_APPLICATIONS', ''))))),
     // Invitations by email from the application-access page. Also needs writes for the
-    // application, provisioning offered by it, and `access-invite:<application>` for the inviter.
+    // application, provisioning offered by it, and Invite with roles (`invite_roles`) on its access list for the inviter.
     'invitations' => [
         'enabled' => (bool) env('AUTH_MANAGER_INVITATIONS_ENABLED', false),
         'expires_after_days' => 7,

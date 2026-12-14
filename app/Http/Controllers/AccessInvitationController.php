@@ -19,7 +19,7 @@ use Illuminate\Validation\ValidationException;
 /**
  * Invite someone by email to an application, from its access page; resend or revoke an invitation.
  *
- * Inviting and resending need `access-invite` and `access-manage` for the application and everything
+ * Inviting and resending need `invite_roles` and `manage` on the application's access list and everything
  * a write needs (a current grant, writes enabled for it, a recent confirmation). Revoking needs the
  * permissions only: it removes access that was never used. The access an invitation carries is
  * chosen explicitly from what the application advertises, and only an application that advertises

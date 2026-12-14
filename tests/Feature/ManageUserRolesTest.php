@@ -15,19 +15,19 @@ class ManageUserRolesTest extends TestCase
     {
         $user = User::factory()->create(['email' => 'operator@example.test', 'user_role' => 'user,admin']);
 
-        $this->artisan('auth-manager:user-roles', ['user' => 'OPERATOR@example.test', '--add' => ['access-view:e-sign', 'Access-Manage:*']])
-            ->expectsOutputToContain('Added access-view:e-sign, access-manage:*; removed none')->assertExitCode(0);
-        $this->assertSame(['user', 'admin', 'access-view:e-sign', 'access-manage:*'], $user->fresh()->roleNames());
+        $this->artisan('auth-manager:user-roles', ['user' => 'OPERATOR@example.test', '--add' => ['impersonate:e-sign', 'Support']])
+            ->expectsOutputToContain('Added impersonate:e-sign, support; removed none')->assertExitCode(0);
+        $this->assertSame(['user', 'admin', 'impersonate:e-sign', 'support'], $user->fresh()->roleNames());
 
-        $this->artisan('auth-manager:user-roles', ['user' => (string) $user->id, '--add' => ['access-view:e-sign']])
-            ->expectsOutputToContain('Unchanged: user, admin, access-view:e-sign, access-manage:*')->assertExitCode(0);
-        $this->artisan('auth-manager:user-roles', ['user' => (string) $user->id, '--remove' => ['access-manage:*', 'not-held']])
-            ->expectsOutputToContain('Added none; removed access-manage:*')->assertExitCode(0);
+        $this->artisan('auth-manager:user-roles', ['user' => (string) $user->id, '--add' => ['impersonate:e-sign']])
+            ->expectsOutputToContain('Unchanged: user, admin, impersonate:e-sign, support')->assertExitCode(0);
+        $this->artisan('auth-manager:user-roles', ['user' => (string) $user->id, '--remove' => ['support', 'not-held']])
+            ->expectsOutputToContain('Added none; removed support')->assertExitCode(0);
         $this->artisan('auth-manager:user-roles', ['user' => (string) $user->id])
-            ->expectsOutputToContain('Roles: user, admin, access-view:e-sign')->assertExitCode(0);
+            ->expectsOutputToContain('Roles: user, admin, impersonate:e-sign')->assertExitCode(0);
 
         $this->assertSame(2, AuthAuditLog::query()->where('event', 'user_roles_changed')->where('user_id', $user->id)->count());
-        $this->assertSame(['added' => [], 'removed' => ['access-manage:*']], AuthAuditLog::query()->where('event', 'user_roles_changed')->latest('id')->first()->metadata);
+        $this->assertSame(['added' => [], 'removed' => ['support']], AuthAuditLog::query()->where('event', 'user_roles_changed')->latest('id')->first()->metadata);
     }
 
     public function test_refuses_malformed_roles_unknown_people_and_contradictions(): void
@@ -44,15 +44,18 @@ class ManageUserRolesTest extends TestCase
         $this->assertSame(0, AuthAuditLog::query()->where('event', 'user_roles_changed')->count());
     }
 
-    public function test_grants_the_invitation_role_per_application_or_for_every_application(): void
+    public function test_delegated_administration_roles_are_refused_and_point_to_the_access_list(): void
     {
-        $user = User::factory()->create(['user_role' => 'user']);
+        $user = User::factory()->create(['user_role' => 'user,access-manage:example-app']);
 
-        $this->artisan('auth-manager:user-roles', ['user' => (string) $user->id, '--add' => ['access-invite:example-app', 'access-invite:*']])
-            ->assertExitCode(0);
-        $this->artisan('auth-manager:user-roles', ['user' => (string) $user->id, '--add' => ['access-invite:']])->assertExitCode(2);
-        $this->artisan('auth-manager:user-roles', ['user' => (string) $user->id, '--add' => ['access-invites:example-app']])->assertExitCode(2);
+        foreach (['access-view:example-app', 'access-manage:*', 'access-directory:example-app', 'access-invite:example-app'] as $role) {
+            $this->artisan('auth-manager:user-roles', ['user' => (string) $user->id, '--add' => [$role]])
+                ->expectsOutputToContain('access list')->assertExitCode(2);
+        }
+        $this->assertSame(['user', 'access-manage:example-app'], $user->fresh()->roleNames());
 
-        $this->assertSame(['user', 'access-invite:example-app', 'access-invite:*'], $user->fresh()->roleNames());
+        // A role left over from before can still be taken off.
+        $this->artisan('auth-manager:user-roles', ['user' => (string) $user->id, '--remove' => ['access-manage:example-app']])->assertExitCode(0);
+        $this->assertSame(['user'], $user->fresh()->roleNames());
     }
 }

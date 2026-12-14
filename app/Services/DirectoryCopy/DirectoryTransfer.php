@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Services\DirectoryCopy;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessGroupHierarchy;
+use BWH\AuthManager\Services\AccessLists\DelegatedRolesUpgrade;
 use BWH\AuthManager\Services\AccessLists\LegacyAccessUpgrade;
 use BWH\AuthManager\Services\IdentityCopy\TableSequence;
 use BWH\AuthManager\Support\Mount;
@@ -220,6 +221,11 @@ final class DirectoryTransfer
         $upgrade = app(LegacyAccessUpgrade::class);
         if ($upgrade->pending()) {
             $report['access_lists_created'] = count($upgrade->run()['applications']);
+        }
+        // Its delegated-administration roles move onto those lists too.
+        $roles = app(DelegatedRolesUpgrade::class);
+        if ($roles->pending()) {
+            $report['delegated_roles_moved'] = $roles->run()['people'];
         }
 
         return $report;
@@ -493,8 +499,8 @@ final class DirectoryTransfer
     {
         $principal = $row['principal'];
         $valid = in_array($row['verb'], ApplicationAccessEntry::VERBS, true)
-            && ! ($row['verb'] === ApplicationAccessEntry::VERB_INVITE && $principal === ApplicationAccessEntry::PRINCIPAL_EVERYONE)
             && in_array($principal, ApplicationAccessEntry::PRINCIPALS, true)
+            && ApplicationAccessEntry::principalMayHold($principal, $row['verb'])
             && in_array($row['effect'], ApplicationAccessEntry::EFFECTS, true)
             && in_array($row['source'], ApplicationAccessEntry::SOURCES, true)
             && ($principal === ApplicationAccessEntry::PRINCIPAL_GROUP) === ($row['access_group_id'] !== null)

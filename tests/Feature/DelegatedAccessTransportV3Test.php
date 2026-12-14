@@ -19,6 +19,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Tests\Concerns\DelegatesAdministration;
 use Tests\Fixtures\FakesVersion3Application;
 use Tests\TestCase;
 
@@ -30,6 +31,7 @@ use Tests\TestCase;
 class DelegatedAccessTransportV3Test extends TestCase
 {
     use DatabaseMigrations;
+    use DelegatesAdministration;
     use FakesVersion3Application;
 
     public function runDatabaseMigrations(): void
@@ -63,10 +65,11 @@ class DelegatedAccessTransportV3Test extends TestCase
             'keys_environment' => 'example-app|integration-v1|'.$this->keyPath,
             'applications' => ['example-app' => ['endpoint' => 'https://app.example.test/access', 'contract_version' => 3]],
         ]]);
-        $this->actor = User::factory()->create(['user_role' => 'user,access-manage:example-app']);
+        $this->actor = User::factory()->create(['user_role' => 'user']);
         $client = PassportClient::create(['id' => (string) Str::uuid(), 'name' => 'Example Client', 'secret' => 'synthetic-secret', 'grant_types' => ['authorization_code'], 'redirect_uris' => ['https://app.example.test/callback'], 'revoked' => false]);
         RegisteredApplication::create(['key' => 'example-app', 'name' => 'Example Application', 'launch_url' => 'https://app.example.test', 'enabled' => true])
             ->clients()->attach($client->id);
+        $this->delegate($this->actor, 'access-manage:example-app');
         DB::table('oauth_client_grants')->insert(['oauth_client_id' => $client->id, 'subject' => $this->actor->id, 'created_at' => now(), 'updated_at' => now()]);
         $this->request = Request::create('/synthetic-delegated-ui', 'POST');
         $this->request->setUserResolver(fn (): User => $this->actor);
@@ -183,7 +186,7 @@ class DelegatedAccessTransportV3Test extends TestCase
         config(['delegated-access.writes_applications' => []]);
         $this->refused(fn () => $transport->send($this->request, 'example-app', $this->remove()), 'not_authorized', 403);
         config(['delegated-access.writes_applications' => ['example-app']]);
-        $this->actor->update(['user_role' => 'user,access-view:example-app']);
+        $this->delegate($this->actor, 'access-view:example-app');
         $this->refused(fn () => $transport->send($this->request, 'example-app', $this->remove()), 'not_authorized', 403);
         Http::assertNothingSent();
     }

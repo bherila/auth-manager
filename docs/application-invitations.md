@@ -8,7 +8,7 @@ still the application's to decide, usually when they first sign in.
 This is a machine endpoint, called by the application's server. It is separate from the invitations
 a manager sends from the provider's own access pages
 ([application access](application-access-ui.md#invitations)), which carry roles and need
-`access-invite:<app>`.
+Invite with roles on the application's access list.
 
 It is **off for every application** until an operator enables it (see [Enabling](#enabling)).
 

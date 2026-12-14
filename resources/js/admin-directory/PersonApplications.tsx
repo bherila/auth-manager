@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 
 import { PrincipalIcon } from '@/admin-applications/PrincipalIcon';
 import { BUILT_IN_LABELS, entryPrincipal } from '@/admin-applications/types';
+import { administrationSummary } from '@/admin-applications/verbs';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 
@@ -21,6 +22,8 @@ interface PersonApplication {
   /** The person's own entry on the list, if they have one. */
   own: AccessEntry | null;
   invite: { in_force: boolean; allowed: boolean } | null;
+  /** The administration verbs the list allows them. */
+  administration?: string[];
 }
 
 const OWN_CHOICES: { value: OwnChoice; label: string }[] = [
@@ -97,6 +100,9 @@ export function PersonApplications({ user, revision, busy, staged, onStage, onEr
               )}
               {application.invite?.in_force ? (
                 <span className="text-muted-foreground block text-xs">{application.invite.allowed ? 'May invite others.' : 'May not invite.'}</span>
+              ) : null}
+              {administrationSummary(application.administration ?? []) !== null ? (
+                <span className="text-primary block text-xs" data-test="admin-person-administers">{administrationSummary(application.administration ?? [])} from its access pages.</span>
               ) : null}
             </span>
             <span className="flex flex-col items-end gap-1">

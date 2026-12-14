@@ -48,8 +48,9 @@ class PersonApplicationsApiTest extends TestCase
 
         $applications = $this->applications($person);
 
-        $this->assertSame(['key', 'name', 'enabled', 'allowed', 'deciding', 'own', 'invite'], array_keys($applications['listed']));
+        $this->assertSame(['key', 'name', 'enabled', 'allowed', 'deciding', 'own', 'invite', 'administration'], array_keys($applications['listed']));
         $this->assertFalse($applications['listed']['allowed']);
+        $this->assertSame([], $applications['listed']['administration']);
         $this->assertSame(['deny'], array_column($applications['listed']['deciding'], 'effect'));
         $this->assertSame('deny', $applications['listed']['own']['effect']);
         $this->assertTrue($applications['granted']['allowed']);

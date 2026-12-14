@@ -7,6 +7,7 @@ use BWH\Auth\Models\AuthAuditLog;
 use BWH\Auth\Models\TwoFactorAttempt;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
+use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\DirectoryAdminService;
@@ -16,21 +17,23 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Laravel\Passport\ClientRepository;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Tests\Concerns\DelegatesAdministration;
 use Tests\TestCase;
 
 class ProviderAdministratorsTest extends TestCase
 {
+    use DelegatesAdministration;
     use RefreshDatabase;
 
     public function test_provider_authority_can_be_granted_and_revoked_without_changing_application_permissions(): void
     {
         $admin = User::factory()->create(['user_role' => 'admin']);
-        $target = User::factory()->create(['user_role' => 'user,access-view:example-app']);
+        $target = User::factory()->create(['user_role' => 'user,impersonate:example-app']);
         $password = $target->password;
-        $this->recent($admin)->putJson($this->url($target), $this->change($target, true))->assertOk()->assertJsonPath('user.roles', ['user', 'access-view:example-app', 'admin']);
+        $this->recent($admin)->putJson($this->url($target), $this->change($target, true))->assertOk()->assertJsonPath('user.roles', ['user', 'impersonate:example-app', 'admin']);
         $this->assertSame(1, $target->fresh()->credential_version);
         $this->assertSame(0, DB::table('oauth_client_grants')->count());
-        $this->recent($admin)->putJson($this->url($target), $this->change($target->fresh(), false))->assertOk()->assertJsonPath('user.roles', ['user', 'access-view:example-app']);
+        $this->recent($admin)->putJson($this->url($target), $this->change($target->fresh(), false))->assertOk()->assertJsonPath('user.roles', ['user', 'impersonate:example-app']);
         $this->assertSame(2, $target->fresh()->credential_version);
         $this->assertSame($password, $target->fresh()->password);
         $records = AuthAuditLog::query()->where('event', DirectoryAdminService::EVENT_ADMINISTRATOR_CHANGED)->orderBy('id')->get();
@@ -45,8 +48,9 @@ class ProviderAdministratorsTest extends TestCase
     {
         $target = User::factory()->create();
         $this->putJson($this->url($target), $this->change($target, true))->assertUnauthorized();
-        foreach (['user', 'user,access-manage:example-app', 'user,access-manage:*'] as $role) {
-            $actor = User::factory()->create(['user_role' => $role]);
+        RegisteredApplication::query()->create(['key' => 'example-app', 'name' => 'Example Application', 'launch_url' => 'https://app.example.test', 'enabled' => true]);
+        foreach (['', 'access-manage:example-app', 'access-manage:*,access-directory:*,access-invite:*'] as $roles) {
+            $actor = $this->delegate(User::factory()->create(['user_role' => 'user']), $roles);
             $this->recent($actor)->putJson($this->url($target), $this->change($target, true))->assertForbidden();
             $this->recent($actor)->putJson($this->url($actor), $this->change($actor, true))->assertForbidden();
             $this->recent($actor)->postJson('/api/admin/confirm', ['password' => 'password'])->assertForbidden();

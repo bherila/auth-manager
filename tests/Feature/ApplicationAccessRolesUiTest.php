@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Support\ViewErrorBag;
 use Illuminate\Testing\TestResponse;
+use Tests\Concerns\DelegatesAdministration;
 use Tests\TestCase;
 
 /**
@@ -33,6 +34,7 @@ use Tests\TestCase;
 class ApplicationAccessRolesUiTest extends TestCase
 {
     use DatabaseMigrations;
+    use DelegatesAdministration;
 
     public function runDatabaseMigrations(): void
     {
@@ -93,12 +95,13 @@ class ApplicationAccessRolesUiTest extends TestCase
             'key_id' => null, 'private_key_path' => null, 'keys_environment' => 'example-app|example-v1|'.$this->keyPath,
             'applications' => ['example-app' => ['endpoint' => 'https://app.example.test/access', 'contract_version' => 3]],
         ]]);
-        $this->actor = User::factory()->create(['name' => 'Example Actor', 'user_role' => 'user,access-manage:example-app,access-directory:example-app', 'password' => Hash::make('current-password-example')]);
+        $this->actor = User::factory()->create(['name' => 'Example Actor', 'user_role' => 'user', 'password' => Hash::make('current-password-example')]);
         $this->client = PassportClient::create(['id' => (string) Str::uuid(), 'name' => 'Example Client',
             'secret' => 'example-secret', 'grant_types' => ['authorization_code'],
             'redirect_uris' => ['https://app.example.test/callback'], 'revoked' => false]);
         $application = RegisteredApplication::create(['key' => 'example-app', 'name' => 'Example Application',
             'launch_url' => 'https://app.example.test', 'enabled' => true]);
+        $this->delegate($this->actor, 'access-manage:example-app,access-directory:example-app');
         $application->clients()->attach($this->client->id);
         $this->grant($this->actor);
         Http::preventStrayRequests();
@@ -281,7 +284,7 @@ class ApplicationAccessRolesUiTest extends TestCase
      */
     public function test_a_manager_without_directory_access_sees_no_one_else_and_provisions_by_exact_email(): void
     {
-        $this->actor->update(['user_role' => 'user,access-manage:example-app']);
+        $this->delegate($this->actor, 'access-manage:example-app');
         $other = User::factory()->create(['name' => 'Other Workspace Person', 'email' => 'other@example.test', 'user_role' => 'user']);
         $this->grant($other);
 
@@ -308,7 +311,7 @@ class ApplicationAccessRolesUiTest extends TestCase
     /** The exact-email answer is the same whether or not the person exists or can be provisioned. */
     public function test_exact_email_provisioning_reveals_nothing_about_who_exists(): void
     {
-        $this->actor->update(['user_role' => 'user,access-manage:example-app']);
+        $this->delegate($this->actor, 'access-manage:example-app');
         $this->provisioned = false;
         $this->confirm();
 
@@ -335,7 +338,7 @@ class ApplicationAccessRolesUiTest extends TestCase
      */
     public function test_exact_email_refusals_answer_as_for_somebody_who_does_not_exist(): void
     {
-        $this->actor->update(['user_role' => 'user,access-manage:example-app']);
+        $this->delegate($this->actor, 'access-manage:example-app');
         $this->provisioned = false;
         $holder = User::factory()->create(['email' => 'holder@example.test', 'user_role' => 'user']);
         $this->grant($holder);
@@ -361,7 +364,7 @@ class ApplicationAccessRolesUiTest extends TestCase
         config(['delegated-access.writes_applications' => []]);
         $same('with writes off for the application');
         config(['delegated-access.writes_applications' => ['example-app']]);
-        $this->actor->update(['user_role' => 'user,access-view:example-app']);
+        $this->delegate($this->actor, 'access-view:example-app');
         $same('with view permission only');
 
         $this->assertCount(1, Http::recorded(fn ($request) => $request['operation'] === 'update'), 'Only the refused write was sent');
@@ -369,7 +372,7 @@ class ApplicationAccessRolesUiTest extends TestCase
 
     public function test_without_a_delegated_permission_the_application_is_neither_listed_nor_reachable(): void
     {
-        $this->actor->update(['user_role' => 'user']);
+        $this->delegate($this->actor, '');
 
         $this->assertStringNotContainsString('Example Application', $this->mainContent($this->get('/applications/manage')->assertOk()));
         $this->get('/applications/example-app/access')->assertForbidden();
@@ -378,7 +381,7 @@ class ApplicationAccessRolesUiTest extends TestCase
 
     public function test_view_permission_reads_but_cannot_write(): void
     {
-        $this->actor->update(['user_role' => 'user,access-view:example-app']);
+        $this->delegate($this->actor, 'access-view:example-app');
 
         $this->browse(['subject' => 'subject-example'])->assertOk()->assertSee('Workspace A')->assertDontSee('Save access');
         $this->confirm();
@@ -697,7 +700,7 @@ class ApplicationAccessRolesUiTest extends TestCase
     public function test_account_only_provisioning_by_exact_email_gives_the_uniform_answer(): void
     {
         $this->useAccountOnlyApplication();
-        $this->actor->update(['user_role' => 'user,access-manage:example-app']);
+        $this->delegate($this->actor, 'access-manage:example-app');
         $this->provisioned = false;
         $holder = User::factory()->create(['email' => 'holder@example.test', 'user_role' => 'user']);
         $this->grant($holder);
