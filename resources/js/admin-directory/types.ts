@@ -1,3 +1,5 @@
+import type { AdministrationVerb, Verb } from '@/admin-applications/verbs';
+
 import type { Pagination } from './query';
 
 export interface OAuthClient {
@@ -79,7 +81,7 @@ export interface AccessListSummary {
 
 export interface AccessEntry {
   id: number;
-  verb: 'access' | 'invite';
+  verb: Verb;
   principal: 'everyone' | 'all_users' | 'administrators' | 'group' | 'person';
   access_group_id: number | null;
   subject: string | null;
@@ -109,6 +111,8 @@ export interface AccessListResponse {
     entries: AccessEntry[];
     allowances: InviteAllowance[];
   };
+  /** Delegated administration through the application's access pages, each entry with its verb. */
+  administration: { entries: AccessEntry[] };
   codes: InviteCode[];
   /** The code just created: in the creating response only. */
   created_code?: string;
@@ -156,6 +160,8 @@ export interface EffectiveAccess {
     allowance: { remaining: number; expires_at: string | null; from_default: boolean } | null;
     administrator: boolean;
   };
+  /** The administration verbs the list allows them. */
+  administration: AdministrationVerb[];
 }
 
 /** Every directory request reports its outcome through these two callbacks. */
