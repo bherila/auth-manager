@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Console\Commands;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
+use BWH\AuthManager\Services\AccessLists\DelegatedRolesUpgrade;
 use BWH\AuthManager\Services\AccessLists\LegacyAccessUpgrade;
 use Illuminate\Console\Command;
 
@@ -63,12 +64,14 @@ class ManageAccessLists extends Command
 
     private function upgrade(LegacyAccessUpgrade $upgrade): int
     {
-        if (! $upgrade->pending()) {
-            $this->components->info('Every registered application has its access list, and no group links are left.');
+        $roles = app(DelegatedRolesUpgrade::class);
+        if (! $upgrade->pending() && ! $roles->pending()) {
+            $this->components->info('Every registered application has its access list, and no group links or delegated-administration roles are left.');
 
             return self::SUCCESS;
         }
-        $result = $upgrade->run();
+        $result = $upgrade->pending() ? $upgrade->run() : ['applications' => [], 'links_retired' => 0, 'grants_kept' => 0];
+        $result['delegated_roles'] = $roles->pending() ? $roles->run() : ['people' => 0, 'entries' => 0, 'dropped' => []];
         if ($this->option('json')) {
             $this->line((string) json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 
@@ -81,6 +84,11 @@ class ManageAccessLists extends Command
         }
         $this->components->twoColumnDetail('Group links to unregistered clients retired', (string) $result['links_retired']);
         $this->components->twoColumnDetail('Grants they gave, kept as direct grants', (string) $result['grants_kept']);
+        $this->components->twoColumnDetail('People whose delegated-administration roles moved onto lists', (string) $result['delegated_roles']['people']);
+        $this->components->twoColumnDetail('Entries created for them', (string) $result['delegated_roles']['entries']);
+        if ($result['delegated_roles']['dropped'] !== []) {
+            $this->components->twoColumnDetail('Roles naming unregistered applications, dropped', implode(', ', $result['delegated_roles']['dropped']));
+        }
 
         return self::SUCCESS;
     }

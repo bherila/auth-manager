@@ -471,7 +471,7 @@ class ApplicationAccessController extends Controller
     }
 
     /**
-     * The invitations panel, for holders of `access-view` or `access-manage` here; null otherwise or
+     * The invitations panel, for people the list allows `view` or `manage` here; null otherwise or
      * while invitations are switched off. Only this application's invitations are listed.
      *
      * @return array{list: Collection<int, AccessInvitation>, can_invite: bool, form: bool, link: string|null, unavailable: string|null}|null

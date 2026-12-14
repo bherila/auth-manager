@@ -12,11 +12,13 @@ use Illuminate\Validation\ValidationException;
 /**
  * Show, grant or revoke a person's provider roles from the host, idempotently and audited.
  *
- * The operator path for roles nothing else grants, such as the delegated-administration roles
- * `access-view:<application>`, `access-manage:<application>`, `access-directory:<application>` and
- * `access-invite:<application>`, and `impersonate:<application>`, which lets a provider
- * administrator view that application as someone else (docs/impersonation.md). That one names
+ * The operator path for roles nothing else grants, such as `impersonate:<application>`, which lets
+ * a provider administrator view that application as someone else (docs/impersonation.md). It names
  * exactly one application: it has no `*` form.
+ *
+ * Delegated administration (`access-view:`, `access-manage:`, `access-directory:` and
+ * `access-invite:<application>` until 2026-12) is given on each application's access list now, and
+ * those roles are refused here. Removing one is still accepted, to clean up.
  * Without --add or --remove it only shows the current roles.
  */
 class ManageUserRoles extends Command
@@ -45,6 +47,13 @@ class ManageUserRoles extends Command
             if (preg_match(self::ROLE, $role) !== 1 || (str_starts_with($role, 'access-') && preg_match(self::DELEGATED, $role) !== 1)
                 || (str_starts_with($role, 'impersonate') && preg_match(self::IMPERSONATE, $role) !== 1)) {
                 $this->components->error("Not a role: {$role}");
+
+                return self::INVALID;
+            }
+        }
+        foreach ($add as $role) {
+            if (str_starts_with($role, 'access-')) {
+                $this->components->error("{$role} is no longer a role: delegated administration is given on the application's access list. Allow View access, Administer, Browse people or Invite with roles on its Security tab.");
 
                 return self::INVALID;
             }

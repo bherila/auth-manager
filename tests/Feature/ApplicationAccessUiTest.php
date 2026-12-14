@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Tests\Concerns\DelegatesAdministration;
 use Tests\TestCase;
 
 /**
@@ -25,6 +26,7 @@ use Tests\TestCase;
 class ApplicationAccessUiTest extends TestCase
 {
     use DatabaseMigrations;
+    use DelegatesAdministration;
 
     public function runDatabaseMigrations(): void
     {
@@ -63,12 +65,13 @@ class ApplicationAccessUiTest extends TestCase
             'key_id' => null, 'private_key_path' => null, 'keys_environment' => 'example-app|example-v1|'.$this->keyPath,
             'applications' => ['example-app' => ['endpoint' => 'https://app.example.test/access', 'contract_version' => 3]],
         ]]);
-        $this->actor = User::factory()->create(['user_role' => 'user,access-manage:example-app,access-directory:example-app', 'password' => Hash::make('current-password-example')]);
+        $this->actor = User::factory()->create(['user_role' => 'user', 'password' => Hash::make('current-password-example')]);
         $client = PassportClient::create(['id' => (string) Str::uuid(), 'name' => 'Example Client',
             'secret' => 'example-secret', 'grant_types' => ['authorization_code'],
             'redirect_uris' => ['https://app.example.test/callback'], 'revoked' => false]);
         $application = RegisteredApplication::create(['key' => 'example-app', 'name' => 'Example Application',
             'launch_url' => 'https://app.example.test', 'enabled' => true]);
+        $this->delegate($this->actor, 'access-manage:example-app,access-directory:example-app');
         $application->clients()->attach($client->id);
         DB::table('oauth_client_grants')->insert(['oauth_client_id' => $client->id, 'subject' => $this->actor->id,
             'created_at' => now(), 'updated_at' => now()]);

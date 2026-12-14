@@ -198,8 +198,10 @@ class ApplicationAccessLists
         if (! in_array($verb, ApplicationAccessEntry::VERBS, true)) {
             throw ValidationException::withMessages(['verb' => 'Unknown verb.']);
         }
-        if ($verb === ApplicationAccessEntry::VERB_INVITE && $principal === ApplicationAccessEntry::PRINCIPAL_EVERYONE) {
-            throw ValidationException::withMessages(['principal' => 'Only people with an account can invite: use Authenticated Users instead of Everyone.']);
+        if (! ApplicationAccessEntry::principalMayHold($principal, $verb)) {
+            throw ValidationException::withMessages(['principal' => in_array($verb, ApplicationAccessEntry::ADMINISTRATION_VERBS, true)
+                ? 'Administration is given to people, groups or Administrators, never to Everyone or Authenticated Users.'
+                : 'Only people with an account can invite: use Authenticated Users instead of Everyone.']);
         }
         if (in_array($principal, ApplicationAccessEntry::ALLOW_ONLY_PRINCIPALS, true) && $effect === ApplicationAccessEntry::EFFECT_DENY) {
             throw ValidationException::withMessages(['effect' => 'Everyone and Authenticated Users can be allowed or left unset, never denied: a deny would override every other entry.']);

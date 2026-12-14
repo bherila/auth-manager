@@ -125,6 +125,9 @@ class AccessListAdminController extends Controller
                 // The person's own entry, set and cleared from their page.
                 'own' => $own instanceof ApplicationAccessEntry ? $this->entry($own) : null,
                 'invite' => $this->inviteAuthority($application, $user),
+                // What the list lets them administer through the application's access pages.
+                'administration' => collect(ApplicationAccessEntry::ADMINISTRATION_VERBS)
+                    ->filter(fn (string $verb): bool => $this->lists->allows($user, $application, $verb))->values()->all(),
             ];
         });
 
@@ -177,6 +180,8 @@ class AccessListAdminController extends Controller
             'test_login' => $user->isTestLogin(),
             'admission' => $this->admission($application, $user),
             'invite' => $this->inviteAuthority($application, $user),
+            'administration' => collect(ApplicationAccessEntry::ADMINISTRATION_VERBS)
+                ->filter(fn (string $verb): bool => $this->lists->allows($user, $application, $verb))->values()->all(),
         ]);
     }
 
@@ -225,6 +230,12 @@ class AccessListAdminController extends Controller
                 'default_allowance' => $fresh->default_invite_allowance,
                 'entries' => $this->lists->entries($fresh, ApplicationAccessEntry::VERB_INVITE)->map(fn (ApplicationAccessEntry $entry): array => $this->entry($entry))->values(),
                 'allowances' => $this->allowances($fresh),
+            ],
+            // Delegated administration through the application's access pages, each entry with its verb.
+            'administration' => [
+                'entries' => collect(ApplicationAccessEntry::ADMINISTRATION_VERBS)
+                    ->flatMap(fn (string $verb) => $this->lists->entries($fresh, $verb))
+                    ->map(fn (ApplicationAccessEntry $entry): array => $this->entry($entry))->values(),
             ],
             'codes' => $this->inviteCodes($fresh),
         ];

@@ -16,7 +16,7 @@ use Throwable;
  * Apply an accepted invitation's access in the application, as the inviter, once.
  *
  * As if the inviter made the change now: this provider first re-checks that the inviter is active,
- * still holds `access-invite` and `access-manage` for the application and that writes are enabled
+ * may still invite with roles (`invite_roles`) and administer (`manage`) on the application's access list, and that writes are enabled
  * (not a recent confirmation, which was required when the invitation was created). Then the
  * application decides, through the transport's non-interactive path. An account it has not seen is
  * provisioned (`expected_revision: null`). An existing one keeps what it has, and gains the invited
