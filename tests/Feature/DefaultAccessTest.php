@@ -4,8 +4,11 @@ namespace Tests\Feature;
 
 use BWH\Auth\Models\AuthAuditLog;
 use BWH\AuthManager\Models\AccessGroup;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
+use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessGroupService;
+use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +36,8 @@ final class DefaultAccessTest extends TestCase
         $clients = app(ClientRepository::class);
         $this->defaultClient = (string) $clients->createAuthorizationCodeGrantClient('Default Application', ['https://default.example.test/callback'])->getKey();
         $this->otherClient = (string) $clients->createAuthorizationCodeGrantClient('Other Application', ['https://other.example.test/callback'])->getKey();
+        $this->register('default-application', 'Default Application', $this->defaultClient);
+        $this->register('other-application', 'Other Application', $this->otherClient);
     }
 
     public function test_only_a_provider_administrator_makes_a_group_default_and_existing_people_are_not_added(): void
@@ -176,10 +181,23 @@ final class DefaultAccessTest extends TestCase
         $this->assertSame(0, DB::table('access_group_members')->count());
     }
 
+    /** A registered application for the client, its access list empty. */
+    private function register(string $key, string $name, string $clientId): void
+    {
+        $application = RegisteredApplication::query()->create(['key' => $key, 'name' => $name, 'launch_url' => "https://{$key}.example.test", 'enabled' => true]);
+        $application->forceFill(['access_list_enabled_at' => now()])->save();
+        DB::table('registered_application_clients')->insert(['registered_application_id' => $application->id, 'oauth_client_id' => $clientId]);
+    }
+
+    /** A group the access list of the client's application allows. */
     private function group(string $name, bool $autoJoin, string $clientId): AccessGroup
     {
         $group = AccessGroup::query()->create(['name' => $name, 'auto_join' => $autoJoin]);
-        DB::table('access_group_clients')->insert(['access_group_id' => $group->id, 'oauth_client_id' => $clientId, 'created_at' => now(), 'updated_at' => now()]);
+        $lists = app(ApplicationAccessLists::class);
+        $application = $lists->governing($clientId);
+        $this->assertInstanceOf(RegisteredApplication::class, $application);
+        $lists->put($application, ApplicationAccessEntry::PRINCIPAL_GROUP, ApplicationAccessEntry::EFFECT_ALLOW, ApplicationAccessEntry::SOURCE_ADMINISTRATOR, groupId: (int) $group->id);
+        $lists->reconcileApplication($application);
 
         return $group;
     }

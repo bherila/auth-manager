@@ -15,7 +15,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   invitation: 'Invitation',
   registration: 'Application registration',
   import: 'Identity import',
-  migration: 'Imported from grants',
+  migration: 'Carried over from a grant',
   test_login: 'Test login',
   code: 'Invite code',
 };
@@ -190,7 +190,7 @@ export function InviteRules({ summary, list, groups, base, busy, run }: InviteRu
         <p className="text-muted-foreground text-xs">
           {invite.in_force
             ? `Only people who can sign in to ${summary.name} and whom an entry allows may invite; a deny always wins. Provider administrators are never limited on these pages.`
-            : `No entry yet: invitations to ${summary.name} follow the rules they always had. The first entry turns these rules on.`}
+            : `No entry yet: invitations to ${summary.name} follow the operator's invitation settings. The first entry turns these rules on.`}
         </p>
       </div>
 

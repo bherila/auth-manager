@@ -10,6 +10,7 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\AccessLists\InviteAuthority;
+use BWH\AuthManager\Services\AccessLists\LegacyAccessUpgrade;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryArchive;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
@@ -48,7 +49,7 @@ class ApplicationInviteAuthorityTest extends TestCase
         $this->application = RegisteredApplication::query()->create(['key' => 'synthetic-app', 'name' => 'Synthetic Application', 'launch_url' => 'https://app.example.test', 'enabled' => true]);
         $this->application->clients()->attach($this->client->id);
         // Inviters must be able to sign in: everyone here can, through All users.
-        app(AccessListAdministration::class)->activate($this->application, apply: true);
+        app(LegacyAccessUpgrade::class)->run();
         $this->application = $this->application->fresh();
         app(ApplicationAccessLists::class)->put($this->application, ApplicationAccessEntry::PRINCIPAL_ALL_USERS,
             ApplicationAccessEntry::EFFECT_ALLOW, ApplicationAccessEntry::SOURCE_ADMINISTRATOR);
@@ -212,15 +213,6 @@ class ApplicationInviteAuthorityTest extends TestCase
 
         $this->assertDatabaseHas('auth_audit_log', ['event' => AccessListAdministration::EVENT_ALLOWANCE_SET, 'acting_user_id' => $this->admin->id]);
         $this->assertDatabaseHas('auth_audit_log', ['event' => AccessListAdministration::EVENT_ALLOWANCE_REMOVED, 'acting_user_id' => $this->admin->id]);
-    }
-
-    public function test_a_list_with_invite_entries_cannot_be_deactivated_until_they_go(): void
-    {
-        $this->allowAllUsersToInvite();
-
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Remove the invite entries first');
-        app(AccessListAdministration::class)->deactivate($this->application);
     }
 
     public function test_a_directory_copy_carries_invite_entries_allowances_and_the_default(): void

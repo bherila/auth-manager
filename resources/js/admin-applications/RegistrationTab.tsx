@@ -196,7 +196,7 @@ export function RegistrationTab({ application, registry, onSaved, onError }: Reg
       const response = await fetchWrapper.put(appPath(`/api/admin/applications/${application.id}`), {
         name, launch_url: launchUrl, enabled, client_ids: clientIds,
       }) as { application: Partial<RegisteredApplication> };
-      await onSaved({ ...application, ...response.application }, 'The registration was saved. OAuth grants and application permissions were not changed.');
+      await onSaved({ ...application, ...response.application }, 'The registration was saved. Anyone who already held a newly mapped client keeps it through a person entry on the access list.');
     } catch (caught) {
       onError(errorText(caught));
     } finally {
@@ -252,7 +252,7 @@ export function RegistrationTab({ application, registry, onSaved, onError }: Reg
           {unavailable.map((id) => (
             <p key={id} className="text-destructive text-sm">Client <span className="font-mono">{id.slice(0, 8)}</span> is no longer eligible. Saving removes this mapping.</p>
           ))}
-          <p className="text-muted-foreground text-xs">Registration never creates a client or grants sign-in.</p>
+          <p className="text-muted-foreground text-xs">Registration never creates a client. The access list decides who may sign in to every mapped client; people already holding a newly mapped client get a person entry, so nobody loses access.</p>
         </fieldset>
         <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save registration'}</Button>
       </form>
@@ -267,7 +267,7 @@ interface NewApplicationFormProps {
   onError: (message: string) => void;
 }
 
-/** Register another application. It starts without an access list, decided by grants and groups. */
+/** Register another application. Its access list starts with everyone who already holds a grant to its clients. */
 export function NewApplicationForm({ registry, onCreated, onCancel, onError }: NewApplicationFormProps) {
   const [key, setKey] = useState('');
   const [name, setName] = useState('');
@@ -282,7 +282,7 @@ export function NewApplicationForm({ registry, onCreated, onCancel, onError }: N
       const response = await fetchWrapper.post(appPath('/api/admin/applications'), { key, name, launch_url: launchUrl, enabled: true, client_ids: clientIds }) as { application: Partial<RegisteredApplication> };
       await onCreated({
         id: 0, key, name, launch_url: launchUrl, icon_url: null, icon_source: null, enabled: true, client_ids: clientIds,
-        access_list_active: false, sign_up_enabled: false, icon_publisher: false, people: 0, ...response.application,
+        sign_up_enabled: false, icon_publisher: false, people: 0, ...response.application,
       } as RegisteredApplication);
     } catch (caught) {
       onError(errorText(caught));
@@ -295,7 +295,7 @@ export function NewApplicationForm({ registry, onCreated, onCancel, onError }: N
     <form className="border-border space-y-4 rounded-xl border p-5" onSubmit={(event) => void create(event)}>
       <div>
         <h2 className="text-lg font-semibold">Register an application</h2>
-        <p className="text-muted-foreground text-sm">Registration does not create OAuth clients, grant sign-in, or change application permissions.</p>
+        <p className="text-muted-foreground text-sm">Registration does not create OAuth clients or change application permissions. Its access list starts with everyone who already holds one of its clients; add Everyone, All users or groups on the Security tab.</p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1">

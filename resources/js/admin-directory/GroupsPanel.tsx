@@ -1,5 +1,5 @@
 import { useListSelection } from 'bwh-auth';
-import { ArrowLeft, Plus, Search, Trash2, UsersRound, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Plus, Search, Trash2, UsersRound, X } from 'lucide-react';
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useConfirm } from '@/components/confirm-dialog';
@@ -14,6 +14,7 @@ import { PrincipalIcon } from '@/admin-applications/PrincipalIcon';
 import type { Principal } from '@/admin-applications/types';
 
 import { nestingRefusal } from './group-nesting';
+import { EffectPill } from './access-list-parts';
 import type { AccessGroup, DirectoryResponse, DirectoryUser, Outcome } from './types';
 import { errorText } from './types';
 
@@ -115,6 +116,32 @@ function NewGroupForm({ onCreated, onCancel, onError }: { onCreated: (group: Acc
         <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
       </div>
     </form>
+  );
+}
+
+/** Read only: access is changed on each application's list, never from the group. */
+function Reaches({ group }: { group: AccessGroup }) {
+  if (group.applications.length === 0) {
+    return <p className="text-muted-foreground text-sm">No access list names this group yet. Add it on an application's Security tab.</p>;
+  }
+
+  return (
+    <ul className="border-border divide-border divide-y rounded-md border" data-test="admin-group-reaches">
+      {group.applications.map((application) => (
+        <li key={application.key} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+          <span className="min-w-0 flex-1">
+            <span className="font-medium">{application.name}</span>
+            {application.via_group_name !== null ? (
+              <span className="text-muted-foreground block text-xs">Through {application.via_group_name}, which contains this group</span>
+            ) : null}
+          </span>
+          <EffectPill effect={application.effect} />
+          <a href={appPath(`/admin/applications?app=${encodeURIComponent(application.key)}`)} className="text-primary inline-flex items-center gap-1 text-xs hover:underline">
+            Access list <ArrowUpRight className="size-3" aria-hidden="true" />
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -368,7 +395,7 @@ function GroupDetail({ group, groups, onBack, onShowMembers, onChanged, onDelete
   async function remove(): Promise<void> {
     if (!(await confirm({
       title: `Delete ${group.name}?`,
-      description: 'Its members lose each of its applications that no direct grant or other group still gives them, and their tokens for those applications are revoked. Their accounts and direct grants stay.',
+      description: 'Its entries leave every access list. Its members lose each application nothing else still allows them, and their tokens for those applications are revoked. Their accounts and own entries stay.',
       confirmLabel: 'Delete group',
       destructive: true,
     }))) {
@@ -384,6 +411,8 @@ function GroupDetail({ group, groups, onBack, onShowMembers, onChanged, onDelete
     }
   }
 
+  const parents = groups.filter((candidate) => candidate.member_group_ids.includes(group.id));
+
   return (
     <article className="border-border bg-card space-y-5 rounded-xl border p-5" aria-labelledby={`${key}-heading`}>
       <Button type="button" variant="ghost" size="sm" className="lg:hidden" onClick={onBack}><ArrowLeft /> Groups</Button>
@@ -393,6 +422,11 @@ function GroupDetail({ group, groups, onBack, onShowMembers, onChanged, onDelete
           <h2 id={`${key}-heading`} className="flex items-center gap-2 truncate text-xl font-semibold">{group.name}{group.auto_join ? <DefaultBadge /> : null}</h2>
           <p className="text-muted-foreground text-sm">{group.description ?? counts(group)}</p>
           {group.description ? <p className="text-muted-foreground text-xs">{counts(group)}</p> : null}
+          {parents.length > 0 ? (
+            <p className="text-muted-foreground text-xs" data-test="admin-group-inside">
+              Inside {parents.map((parent) => parent.name).join(', ')}: its members are members of {parents.length === 1 ? 'that group' : 'those groups'} too.
+            </p>
+          ) : null}
         </div>
         <Button type="button" variant="outline" size="sm" onClick={() => onShowMembers(group)} data-test="admin-group-show-members">Open in People</Button>
       </header>
@@ -400,6 +434,11 @@ function GroupDetail({ group, groups, onBack, onShowMembers, onChanged, onDelete
       <Section id={`${key}-members`} title="Members"
         description="People and other groups. Everyone in a group inside this one is a member too; change who is in that group on its own page.">
         <Members group={group} groups={groups} busy={busy} run={run} onError={onError} />
+      </Section>
+
+      <Section id={`${key}-applications`} title="Applications"
+        description="The applications whose access lists name this group or a group it is inside. Change them on each application's Security tab.">
+        <Reaches group={group} />
       </Section>
 
       <Section id={`${key}-default`} title="Default access">
@@ -433,7 +472,7 @@ function GroupDetail({ group, groups, onBack, onShowMembers, onChanged, onDelete
         </form>
       </Section>
 
-      <Section id={`${key}-delete`} title="Delete group" description="Members keep their accounts and direct grants; they lose what only this group gave them.">
+      <Section id={`${key}-delete`} title="Delete group" description="Members keep their accounts and own entries; they lose what only this group gave them.">
         <Button type="button" variant="destructive" size="sm" disabled={busy} onClick={() => void remove()}>Delete group</Button>
       </Section>
     </article>
@@ -448,9 +487,9 @@ export function GroupsPanel({ groups, onShowMembers, onChanged, onError }: Group
   return (
     <div className="space-y-4">
       <p className="text-muted-foreground max-w-3xl text-sm">
-        A group grants its applications to every member. It decides who can sign in, never what they can do inside an application.
+        A group names a set of people for application access lists: allowing or denying the group there applies to every member. It decides who can sign in, never what they can do inside an application.
       </p>
-      <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <div className={selected !== null || creating ? 'hidden lg:block' : ''}>
           <GroupsList groups={groups} selectedId={selected?.id ?? null}
             onSelect={(group) => { setCreating(false); setSelectedId(group.id); }}

@@ -3,7 +3,7 @@
 namespace BWH\AuthManager\Console\Commands;
 
 use BWH\AuthManager\Models\AccessGroup;
-use BWH\AuthManager\Models\PassportClient;
+use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Services\AccessGroupService;
 use Illuminate\Console\Command;
 use Illuminate\Validation\ValidationException;
@@ -44,10 +44,10 @@ class BackfillDefaultAccessGroup extends Command
             return self::FAILURE;
         }
 
-        $names = PassportClient::query()->whereIn('id', array_keys($result['applications']))->pluck('name', 'id');
+        $names = RegisteredApplication::query()->whereIn('key', array_keys($result['applications']))->pluck('name', 'key');
         $this->components->info(sprintf('%s: %d %s %s.', $group->name, $result['people'], $result['people'] === 1 ? 'person' : 'people', $apply ? 'joined' : 'would join'));
-        foreach ($result['applications'] as $clientId => $count) {
-            $this->components->twoColumnDetail((string) ($names[$clientId] ?? $clientId), sprintf('%d %s', $count, $apply ? 'gained it' : 'would gain it'));
+        foreach ($result['applications'] as $key => $count) {
+            $this->components->twoColumnDetail((string) ($names[$key] ?? $key), sprintf('%d %s', $count, $apply ? 'gained it' : 'would gain it'));
         }
         if (! $apply && $result['people'] > 0) {
             $this->line('Nothing was changed. Re-run with --apply to add them.');

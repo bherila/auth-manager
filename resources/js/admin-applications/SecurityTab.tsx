@@ -9,7 +9,6 @@ import { useConfirm } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
 
-import { ActivationCard } from './ActivationCard';
 import { IdentityPicker } from './IdentityPicker';
 import { applyOrder } from './apply-order';
 import { PrincipalIcon } from './PrincipalIcon';
@@ -234,28 +233,6 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
     }
   }
 
-  async function deactivate(): Promise<void> {
-    if (!(await confirm({
-      title: `Turn off ${application.name}'s access list?`,
-      description: 'Its person and group entries become direct grants and group links again; nobody\'s access changes. A list with All users, Administrators, a deny or invite rules cannot be turned off.',
-      confirmLabel: 'Turn off access list',
-    }))) return;
-    setBusy(true);
-    try {
-      await fetchWrapper.delete(`${base}/activation`, {});
-      await onReload();
-      await onChanged(`${application.name} is decided by grants and groups again.`);
-    } catch (caught) {
-      onError(errorText(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (!list.application.access_list_active) {
-    return <ActivationCard application={application} base={base} onReload={onReload} onChanged={onChanged} onError={onError} />;
-  }
-
   const allEntries = [...list.entries, ...list.invite.entries];
 
   return (
@@ -364,7 +341,7 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
             </tbody>
           </table>
           {!list.invite.in_force ? (
-            <p className="text-muted-foreground text-xs">No invite entry yet: invitations to {application.name} follow the rules they always had. The first one turns invite rules on.</p>
+            <p className="text-muted-foreground text-xs">No invite entry yet: invitations to {application.name} follow the operator's invitation settings. The first one turns invite rules on.</p>
           ) : null}
         </section>
       ) : null}
@@ -431,10 +408,6 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
               ))}
             </tbody>
           </table>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-muted-foreground text-xs">Turning the list off returns {application.name} to direct grants and group links.</p>
-            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void deactivate()}>Turn off the access list</Button>
-          </div>
         </div>
       </details>
     </div>

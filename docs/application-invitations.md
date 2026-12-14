@@ -314,8 +314,10 @@ link alone is not enough to create an account.
 
 The settings are in `config/application-invitations.php` under `verification`.
 
-Accepting marks the invitation used and grants the requesting client to that account, and nothing
-else: no other client, no roles, no provider permissions. The provider makes no call to the
+Accepting marks the invitation used and gives that account a person allow entry (source
+`invitation`) on the application's [access list](application-access-lists.md), which covers every
+client of the application. Nothing else: no roles, no provider permissions, and a deny on the list
+still wins. The provider makes no call to the
 application.
 
 A link stops working when the invitation is revoked, superseded, accepted or expired, and also when

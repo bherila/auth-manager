@@ -7,10 +7,8 @@ use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\ApplicationAdmission;
 use BWH\AuthManager\Models\ApplicationInviteAllowance;
 use BWH\AuthManager\Models\ApplicationInviteCode;
-use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
-use BWH\AuthManager\Services\AccessGroupHierarchy;
 use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\AccessLists\InviteAuthority;
@@ -18,8 +16,6 @@ use BWH\AuthManager\Services\AccessLists\InviteCodes;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 /** Provider-administrator management of application access lists; see docs/application-access-lists.md. */
@@ -62,7 +58,7 @@ class AccessListAdminController extends Controller
         return response()->json($this->payload($application));
     }
 
-    /** Every registered application, and whether its list decides access. */
+    /** Every registered application and how many entries its access list has. */
     public function applications(): JsonResponse
     {
         return response()->json([
@@ -70,7 +66,6 @@ class AccessListAdminController extends Controller
                 ->map(fn (RegisteredApplication $application): array => [
                     'key' => $application->key,
                     'name' => $application->name,
-                    'access_list_active' => $application->hasActiveAccessList(),
                     'entry_count' => $this->lists->entries($application)->count(),
                 ])->values(),
         ]);
@@ -114,103 +109,27 @@ class AccessListAdminController extends Controller
         return response()->json([...$this->payload($application), 'changed' => $result]);
     }
 
-    /**
-     * Switch an application to its access list, built from today's grants and group links. Without
-     * `apply` nothing is written: the answer is what would change, the same as the import command.
-     */
-    public function activate(Request $request, RegisteredApplication $application): JsonResponse
-    {
-        $input = $request->validate([
-            'apply' => ['required', 'boolean'],
-            'everyone' => ['nullable', 'boolean'],
-        ]);
-        $result = $this->administration->activate($application, (bool) $input['apply'], $request, $this->actor($request),
-            array_key_exists('everyone', $input) && $input['everyone'] !== null ? (bool) $input['everyone'] : null);
-
-        $activation = [
-            ...Arr::except($result, ['entries', 'granted', 'revoked']),
-            'proposed' => array_map(fn (array $entry): array => [...$entry, 'label' => $this->principalLabel($entry)], $result['entries']),
-            'granted' => $this->namedGrants($result['granted']),
-            'granted_total' => count($result['granted']),
-            'revoked' => $this->namedGrants($result['revoked']),
-            'revoked_total' => count($result['revoked']),
-        ];
-
-        return response()->json(['activation' => $activation, ...($result['applied'] ? $this->payload($application) : [])])
-            ->header('Cache-Control', 'private, no-store');
-    }
-
-    /** Back to direct grants and group links; refused for a list they cannot express. */
-    public function deactivate(Request $request, RegisteredApplication $application): JsonResponse
-    {
-        $result = $this->administration->deactivate($application, $request, $this->actor($request));
-
-        return response()->json([...$this->payload($application), 'deactivated' => $result]);
-    }
-
-    /**
-     * Every registered application and whether this person may sign in to it, with what decides:
-     * the deciding entries for an application with an active list, otherwise their direct grant
-     * and the groups that link them to its clients.
-     */
+    /** Every registered application and whether this person may sign in to it, with the entries that decide. */
     public function personApplications(User $user): JsonResponse
     {
-        // Their groups and every group containing one, whose applications reach them too.
-        $groupIds = app(AccessGroupHierarchy::class)->groupsOf((int) $user->getKey());
-        $groupNames = AccessGroup::query()->whereKey($groupIds)->pluck('name', 'id');
+        $applications = RegisteredApplication::query()->orderBy('name')->orderBy('key')->get()->map(function (RegisteredApplication $application) use ($user): array {
+            $access = $this->lists->explain($user, $application);
+            $own = $access['matching']->firstWhere('principal', ApplicationAccessEntry::PRINCIPAL_PERSON);
 
-        $applications = RegisteredApplication::query()->orderBy('name')->orderBy('key')->get()->map(function (RegisteredApplication $application) use ($user, $groupIds, $groupNames): array {
-            $base = ['key' => $application->key, 'name' => $application->name, 'enabled' => $application->enabled, 'access_list_active' => $application->hasActiveAccessList()];
-            if ($application->hasActiveAccessList()) {
-                $access = $this->lists->explain($user, $application);
-
-                return [...$base,
-                    'allowed' => $access['allowed'],
-                    'deciding' => $access['deciding']->map(fn (ApplicationAccessEntry $entry): array => $this->entry($entry))->values()->all(),
-                    'invite' => $this->inviteAuthority($application, $user),
-                    'grants' => null,
-                ];
-            }
-            $clientIds = $this->lists->clientIds($application);
-            $direct = DB::table('oauth_client_grants')->where('subject', $user->getKey())->whereIn('oauth_client_id', $clientIds)->where('direct', true)->exists();
-            $viaGroups = DB::table('access_group_clients')->whereIn('oauth_client_id', $clientIds)->whereIn('access_group_id', $groupIds)
-                ->distinct()->pluck('access_group_id')->map(fn (mixed $id): ?string => $groupNames[$id] ?? null)->filter()->values()->all();
-            $granted = DB::table('oauth_client_grants')->where('subject', $user->getKey())->whereIn('oauth_client_id', $clientIds)->exists();
-
-            return [...$base, 'allowed' => $granted, 'deciding' => [], 'invite' => null, 'grants' => ['direct' => $direct, 'groups' => $viaGroups]];
+            return [
+                'key' => $application->key,
+                'name' => $application->name,
+                'enabled' => $application->enabled,
+                'allowed' => $access['allowed'],
+                'deciding' => $access['deciding']->map(fn (ApplicationAccessEntry $entry): array => $this->entry($entry))->values()->all(),
+                // The person's own entry, set and cleared from their page.
+                'own' => $own instanceof ApplicationAccessEntry ? $this->entry($own) : null,
+                'invite' => $this->inviteAuthority($application, $user),
+            ];
         });
 
         return response()->json(['subject' => (string) $user->getKey(), 'applications' => $applications->values()])
             ->header('Cache-Control', 'private, no-store');
-    }
-
-    /** @param array<string, mixed> $entry */
-    private function principalLabel(array $entry): ?string
-    {
-        return match ($entry['principal']) {
-            ApplicationAccessEntry::PRINCIPAL_EVERYONE => 'Everyone',
-            ApplicationAccessEntry::PRINCIPAL_ALL_USERS => 'All users',
-            ApplicationAccessEntry::PRINCIPAL_ADMINISTRATORS => 'Administrators',
-            ApplicationAccessEntry::PRINCIPAL_GROUP => AccessGroup::query()->whereKey($entry['access_group_id'])->value('name'),
-            default => User::withTrashed()->whereKey($entry['subject'])->value('name'),
-        };
-    }
-
-    /**
-     * @param  list<array{subject: string, oauth_client_id: string}>  $grants
-     * @return list<array{subject: string, name: ?string, oauth_client_id: string, client: ?string}>
-     */
-    private function namedGrants(array $grants): array
-    {
-        $grants = array_slice($grants, 0, 500);
-        $names = User::withTrashed()->whereKey(array_unique(array_column($grants, 'subject')))->pluck('name', 'id');
-        $clients = PassportClient::query()->whereKey(array_unique(array_column($grants, 'oauth_client_id')))->pluck('name', 'id');
-
-        return array_map(static fn (array $grant): array => [
-            ...$grant,
-            'name' => $names[(int) $grant['subject']] ?? null,
-            'client' => $clients[$grant['oauth_client_id']] ?? null,
-        ], $grants);
     }
 
     /** The invitations a person receiving their first invitation may send, or null for no limit. */
@@ -248,7 +167,6 @@ class AccessListAdminController extends Controller
     /** Why one person can, or cannot, sign in to the application. */
     public function effective(RegisteredApplication $application, User $user): JsonResponse
     {
-        abort_unless($application->hasActiveAccessList(), 404);
         $explanation = $this->lists->explain($user, $application);
 
         return response()->json([
@@ -299,8 +217,6 @@ class AccessListAdminController extends Controller
             'application' => [
                 'key' => $fresh->key,
                 'name' => $fresh->name,
-                'access_list_active' => $fresh->hasActiveAccessList(),
-                'access_list_enabled_at' => $fresh->access_list_enabled_at?->toIso8601String(),
                 'client_ids' => $this->lists->clientIds($fresh),
             ],
             'entries' => $this->lists->entries($fresh)->map(fn (ApplicationAccessEntry $entry): array => $this->entry($entry))->values(),

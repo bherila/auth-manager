@@ -16,8 +16,8 @@ use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\OAuth\ApplicationInvitationScopeRepository;
-use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
+use BWH\AuthManager\Services\AccessLists\LegacyAccessUpgrade;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
 use BWH\AuthManager\Services\Invitations\InvitationAddressVerification;
 use BWH\AuthManager\Services\Invitations\InvitationAudit;
@@ -149,7 +149,7 @@ class ApplicationInvitationTest extends TestCase
         $this->send('/api/application-invitations/authority', '{"email":"x@example.test"}')->assertUnprocessable();
 
         $application = RegisteredApplication::query()->where('key', 'example-app')->sole();
-        app(AccessListAdministration::class)->activate($application, apply: true);
+        app(LegacyAccessUpgrade::class)->run();
         $application = $application->fresh();
         app(ApplicationAccessLists::class)->put($application, ApplicationAccessEntry::PRINCIPAL_ALL_USERS, ApplicationAccessEntry::EFFECT_ALLOW,
             ApplicationAccessEntry::SOURCE_ADMINISTRATOR, verb: ApplicationAccessEntry::VERB_INVITE);
@@ -477,9 +477,10 @@ class ApplicationInvitationTest extends TestCase
         app(AccessInvitationService::class)->revoke(Request::create('/'), $this->actor, AccessInvitation::query()->find($mine['id']));
     }
 
-    public function test_accepting_creates_the_account_and_grants_the_requesting_client_alone(): void
+    public function test_accepting_creates_the_account_and_admits_it_to_the_application_through_its_list(): void
     {
-        // A second sign-in client of the same application is not admitted to.
+        // The invitation admits through the requesting client; the person entry it leaves on the
+        // application's list then grants every sign-in client of the application, this second one too.
         $second = PassportClient::create(['id' => (string) Str::uuid(), 'name' => 'Example Second Client', 'secret' => 'second-secret',
             'grant_types' => ['authorization_code'], 'redirect_uris' => ['https://second.example.test/callback'], 'revoked' => false]);
         RegisteredApplication::query()->where('key', 'example-app')->sole()->clients()->attach($second->id);
@@ -490,7 +491,9 @@ class ApplicationInvitationTest extends TestCase
         $person = User::query()->where('email', 'person@example.test')->sole();
         // Created only with the code emailed to the address, so the address is proven.
         $this->assertNotNull($person->email_verified_at);
-        $this->assertSame([$this->clients['example-app']->id], DB::table('oauth_client_grants')->where('subject', $person->id)->pluck('oauth_client_id')->all());
+        $this->assertDatabaseHas('application_access_entries', ['subject' => $person->id, 'source' => ApplicationAccessEntry::SOURCE_INVITATION, 'source_id' => (string) $created['id']]);
+        $this->assertEqualsCanonicalizing([$this->clients['example-app']->id, $second->id],
+            DB::table('oauth_client_grants')->where('subject', $person->id)->pluck('oauth_client_id')->all());
         $this->assertSame('user', $person->user_role);
         // No delegated access call: nothing to apply (stray requests would fail the test).
         Http::assertNothingSent();

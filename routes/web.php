@@ -136,8 +136,6 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
         Route::put('/groups/{group}/groups/{member}', [AccessGroupAdminController::class, 'addMemberGroup'])->whereNumber('group')->whereNumber('member');
         Route::delete('/groups/{group}/groups/{member}', [AccessGroupAdminController::class, 'removeMemberGroup'])->whereNumber('group')->whereNumber('member');
         Route::put('/groups/{group}/auto-join', [AccessGroupAdminController::class, 'setAutoJoin'])->whereNumber('group');
-        Route::put('/groups/{group}/clients/{client}', [AccessGroupAdminController::class, 'addClient'])->whereNumber('group');
-        Route::delete('/groups/{group}/clients/{client}', [AccessGroupAdminController::class, 'removeClient'])->whereNumber('group');
         // Identity federation (docs/federation.md). Reads always answer, read-only while it is off;
         // writes answer 404 until AUTH_MANAGER_FEDERATION_ENABLED. Each write has its own bucket.
         Route::get('/federation', [FederationAdminController::class, 'index']);
@@ -181,8 +179,6 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
         Route::get('/access-lists', [AccessListAdminController::class, 'applications']);
         Route::prefix('/applications/{application:key}/access')->group(function (): void {
             Route::get('/', [AccessListAdminController::class, 'index']);
-            Route::post('/activation', [AccessListAdminController::class, 'activate'])->middleware('throttle:20,1,auth-manager.access-list.activate');
-            Route::delete('/activation', [AccessListAdminController::class, 'deactivate'])->middleware('throttle:20,1,auth-manager.access-list.deactivate');
             Route::put('/entries', [AccessListAdminController::class, 'update']);
             Route::delete('/entries/{entry}', [AccessListAdminController::class, 'destroy'])->whereNumber('entry');
             Route::get('/effective/{user}', [AccessListAdminController::class, 'effective'])->whereNumber('user');

@@ -51,7 +51,6 @@ class ApplicationRegistryController extends Controller
                 'icon_source' => $icons->source($application),
                 'enabled' => $application->enabled,
                 'client_ids' => $application->clients->modelKeys(),
-                'access_list_active' => $application->hasActiveAccessList(),
                 'sign_up_enabled' => in_array($application->key, $signUp, true),
                 'icon_publisher' => in_array($application->key, (array) config('application-registry.icon_publishers', []), true),
                 'people' => collect($application->clients->modelKeys())->flatMap(fn (string $id): array => $holders[$id] ?? [])->unique()->count(),

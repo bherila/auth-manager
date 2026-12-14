@@ -3,7 +3,8 @@
 namespace BWH\AuthManager\Http\Controllers;
 
 use BWH\AuthManager\Models\AccessGroup;
-use BWH\AuthManager\Models\PassportClient;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
+use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessGroupHierarchy;
 use BWH\AuthManager\Services\AccessGroupService;
@@ -69,16 +70,6 @@ class AccessGroupAdminController extends Controller
         return response()->json(['group' => $this->payload($this->groups->removeMemberGroup($request, $this->actor($request), $group, $member))]);
     }
 
-    public function addClient(Request $request, AccessGroup $group, PassportClient $client): JsonResponse
-    {
-        return response()->json(['group' => $this->payload($this->groups->addClient($request, $this->actor($request), $group, $client))]);
-    }
-
-    public function removeClient(Request $request, AccessGroup $group, PassportClient $client): JsonResponse
-    {
-        return response()->json(['group' => $this->payload($this->groups->removeClient($request, $this->actor($request), $group, $client))]);
-    }
-
     /** New accounts join a default group automatically; existing people are added by backfill. */
     public function setAutoJoin(Request $request, AccessGroup $group): JsonResponse
     {
@@ -129,7 +120,51 @@ class AccessGroupAdminController extends Controller
             'member_count' => count($members),
             'member_group_ids' => $this->hierarchy->memberGroupsOf((int) $group->getKey()),
             'effective_member_count' => count($this->groups->effectiveMemberSubjects($group, activeOnly: true)),
-            'client_ids' => $this->groups->clientIds($group),
+            'applications' => $this->reaches($group),
         ];
+    }
+
+    /**
+     * The applications whose access lists name this group or a group containing it, read only:
+     * access is changed on each application's list.
+     *
+     * @return list<array{key: string, name: string, effect: string, via_group_id: ?int, via_group_name: ?string}>
+     */
+    private function reaches(AccessGroup $group): array
+    {
+        $id = (int) $group->getKey();
+        $entries = ApplicationAccessEntry::query()
+            ->whereIn('access_group_id', $this->hierarchy->withContaining([$id]))
+            ->where('verb', ApplicationAccessEntry::VERB_ACCESS)
+            ->get(['registered_application_id', 'access_group_id', 'effect']);
+        if ($entries->isEmpty()) {
+            return [];
+        }
+        $applications = RegisteredApplication::query()->whereKey($entries->pluck('registered_application_id')->unique()->all())->get()->keyBy('id');
+        $groupNames = AccessGroup::query()->whereKey($entries->pluck('access_group_id')->unique()->all())->pluck('name', 'id');
+
+        // One row per application: a deny anywhere on the path decides, then the group's own entry.
+        return $entries->groupBy('registered_application_id')
+            ->map(function ($rows, $applicationId) use ($applications, $groupNames, $id): ?array {
+                $application = $applications->get($applicationId);
+                if (! $application instanceof RegisteredApplication) {
+                    return null;
+                }
+                $deciding = $rows->sortBy(static fn (ApplicationAccessEntry $entry): string => ($entry->effect === ApplicationAccessEntry::EFFECT_DENY ? '0' : '1')
+                    .((int) $entry->access_group_id === $id ? '0' : '1'))->first();
+                $via = (int) $deciding->access_group_id === $id ? null : (int) $deciding->access_group_id;
+
+                return [
+                    'key' => $application->key,
+                    'name' => $application->name,
+                    'effect' => $deciding->effect,
+                    'via_group_id' => $via,
+                    'via_group_name' => $via === null ? null : ($groupNames[$via] ?? null),
+                ];
+            })
+            ->filter()
+            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values()
+            ->all();
     }
 }

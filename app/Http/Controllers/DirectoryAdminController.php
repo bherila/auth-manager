@@ -49,6 +49,11 @@ class DirectoryAdminController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1', 'max:'.self::MAX_PER_PAGE],
         ]);
 
+        // A client of a registered application is decided by that application's access list.
+        $registered = DB::connection(config('passport.connection'))
+            ->table('registered_application_clients')
+            ->join('registered_applications', 'registered_applications.id', '=', 'registered_application_clients.registered_application_id')
+            ->pluck('registered_applications.key', 'registered_application_clients.oauth_client_id');
         $clients = PassportClient::query()
             ->where('revoked', false)
             ->orderBy('name')
@@ -56,6 +61,7 @@ class DirectoryAdminController extends Controller
             ->map(static fn (PassportClient $client): array => [
                 'id' => (string) $client->getKey(),
                 'name' => $client->name,
+                'application_key' => $registered[(string) $client->getKey()] ?? null,
             ])
             ->values();
 

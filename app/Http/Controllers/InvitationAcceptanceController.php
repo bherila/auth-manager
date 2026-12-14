@@ -187,8 +187,8 @@ class InvitationAcceptanceController extends Controller
             return $application instanceof RegisteredApplication && $this->registration->takesSignUps($application) ? $invitation : null;
         }
         if ($invitation instanceof AccessInvitation && $invitation->fromCode()) {
-            // An invite code's invitation needs only its application's list to be active.
-            return RegisteredApplication::query()->where('key', $invitation->application)->where('enabled', true)->first()?->hasActiveAccessList() === true
+            // An invite code's invitation needs only its application to still be enabled.
+            return RegisteredApplication::query()->where('key', $invitation->application)->where('enabled', true)->exists()
                 ? $invitation : null;
         }
         abort_unless($this->permissions->invitationsEnabled() || $this->applicationInvitations->anyEnabled(), 404);

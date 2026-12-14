@@ -57,10 +57,10 @@ Provider state deliberately stops at the OAuth boundary: creating a person or
 granting an OAuth client here never creates an account or permissions inside a
 connected application.
 
-[Access groups](docs/access-groups.md) grant applications to every member, so an
-administrator can give a set of people sign-in to the same applications at once. A
-group grants sign-in only; a person keeps an application while a direct grant or any
-of their groups still grants it. A group can also be [default access](docs/default-access.md):
+Each registered application has an [access list](docs/application-access-lists.md)
+that allows or denies Everyone, All users, Administrators, [access groups](docs/access-groups.md)
+and individual people; a deny wins. It decides sign-in only, never what a person can do
+inside the application. A group can also be [default access](docs/default-access.md):
 every new account joins it automatically, and taking someone out of it is remembered.
 
 Every email the provider sends, the sign-in codes the shared sign-in library mails included, is

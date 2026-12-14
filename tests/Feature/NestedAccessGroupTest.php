@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessGroupService;
-use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
+use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryArchive;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
 use BWH\AuthManager\Services\OAuthClientGrantService;
@@ -90,7 +90,7 @@ class NestedAccessGroupTest extends TestCase
         // An application added to the top group later reaches people nested two levels down.
         $this->asAdmin()->putJson("/api/admin/groups/{$bottom}/members/{$person->id}")->assertOk();
         $later = $this->client('Later Application');
-        $this->asAdmin()->putJson("/api/admin/groups/{$top}/clients/{$later}")->assertOk();
+        $this->allowGroup($top, $later);
         $this->assertTrue($this->allows($person, $later));
     }
 
@@ -151,7 +151,7 @@ class NestedAccessGroupTest extends TestCase
 
     public function test_an_access_list_entry_for_a_group_covers_the_groups_inside_it(): void
     {
-        [$application, $clientId] = $this->activeApplication();
+        [$application, $clientId] = $this->application();
         $person = User::factory()->create(['user_role' => 'user']);
         $outer = $this->group('Staff');
         $inner = $this->group('Finance', members: [$person]);
@@ -169,7 +169,7 @@ class NestedAccessGroupTest extends TestCase
 
     public function test_a_deny_on_an_outer_group_reaches_members_of_the_groups_inside_it(): void
     {
-        [$application, $clientId] = $this->activeApplication();
+        [$application, $clientId] = $this->application();
         $person = User::factory()->create(['user_role' => 'user']);
         $outer = $this->group('Suspended');
         $inner = $this->group('Contractors', members: [$person]);
@@ -279,7 +279,7 @@ class NestedAccessGroupTest extends TestCase
     }
 
     /**
-     * @param  list<string>  $clients
+     * @param  list<string>  $clients  each client's application gets an allow entry for the group
      * @param  list<User>  $members
      */
     private function group(string $name, array $clients = [], array $members = []): int
@@ -288,7 +288,7 @@ class NestedAccessGroupTest extends TestCase
             ->assertCreated()
             ->json('group.id');
         foreach ($clients as $clientId) {
-            $this->asAdmin()->putJson("/api/admin/groups/{$id}/clients/{$clientId}")->assertOk();
+            $this->allowGroup($id, $clientId);
         }
         foreach ($members as $member) {
             $this->asAdmin()->putJson("/api/admin/groups/{$id}/members/{$member->id}")->assertOk();
@@ -298,19 +298,26 @@ class NestedAccessGroupTest extends TestCase
     }
 
     /** @return array{0: RegisteredApplication, 1: string} */
-    private function activeApplication(): array
+    private function application(): array
     {
-        $application = RegisteredApplication::query()->create([
-            'key' => 'example-'.Str::lower(Str::random(6)),
-            'name' => 'Example Application',
-            'launch_url' => 'https://app.example.test',
-            'enabled' => true,
-        ]);
         $clientId = $this->client();
-        DB::table('registered_application_clients')->insert(['registered_application_id' => $application->id, 'oauth_client_id' => $clientId]);
-        app(AccessListAdministration::class)->activate($application, apply: true);
 
-        return [$application->fresh(), $clientId];
+        return [$this->applicationOf($clientId), $clientId];
+    }
+
+    /** Give the group an allow entry on the access list of the client's application. */
+    private function allowGroup(int $group, string $clientId): void
+    {
+        $key = $this->applicationOf($clientId)->key;
+        $this->asAdmin()->putJson("/api/admin/applications/{$key}/access/entries", ['principal' => 'group', 'group_id' => $group, 'effect' => 'allow'])->assertOk();
+    }
+
+    private function applicationOf(string $clientId): RegisteredApplication
+    {
+        $application = app(ApplicationAccessLists::class)->governing($clientId);
+        $this->assertInstanceOf(RegisteredApplication::class, $application);
+
+        return $application;
     }
 
     private function allows(User $user, string $clientId): bool
@@ -318,6 +325,7 @@ class NestedAccessGroupTest extends TestCase
         return app(OAuthClientGrantService::class)->allows((string) $user->id, $clientId);
     }
 
+    /** A client of its own registered application, whose access list starts empty. */
     private function client(string $name = 'Example Application'): string
     {
         $id = (string) Str::uuid();
@@ -331,6 +339,14 @@ class NestedAccessGroupTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+        $application = RegisteredApplication::query()->create([
+            'key' => 'example-'.Str::lower(Str::random(6)),
+            'name' => $name,
+            'launch_url' => 'https://app.example.test',
+            'enabled' => true,
+        ]);
+        $application->forceFill(['access_list_enabled_at' => now()])->save();
+        DB::table('registered_application_clients')->insert(['registered_application_id' => $application->id, 'oauth_client_id' => $id]);
 
         return $id;
     }

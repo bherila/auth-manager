@@ -48,7 +48,7 @@ list.
 - **Signed in:** the person signs up with that account at once, with no email.
 
 Either way the person gets a person entry with source `registration` on the application's list
-(or a direct grant without an active list), and their admission records `registration`. A deny
+and their admission records `registration`. A deny
 on the list still wins. Requests for a link are limited per client IP to five a minute and
 `AUTH_MANAGER_SIGN_UP_PER_IP_PER_HOUR` (default 20) an hour, and links to one address to the
 invitation limit per recipient per day.

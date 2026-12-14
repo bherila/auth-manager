@@ -3,6 +3,8 @@ import type { Pagination } from './query';
 export interface OAuthClient {
   id: string;
   name: string;
+  /** The registered application whose access list decides this client, if any. */
+  application_key: string | null;
 }
 
 export interface DirectoryUser {
@@ -51,7 +53,18 @@ export interface AccessGroup {
   member_group_ids: number[];
   /** Active people in the group itself or in any group inside it. */
   effective_member_count: number;
-  client_ids: string[];
+  /** Applications whose access lists name this group or a group containing it. */
+  applications: GroupReach[];
+}
+
+export interface GroupReach {
+  key: string;
+  name: string;
+  /** What decides for the group's members, a deny anywhere on the path first. */
+  effect: 'allow' | 'deny';
+  /** Set when the deciding entry names a group containing this one rather than the group itself. */
+  via_group_id: number | null;
+  via_group_name: string | null;
 }
 
 export interface GroupsResponse {
@@ -61,8 +74,6 @@ export interface GroupsResponse {
 export interface AccessListSummary {
   key: string;
   name: string;
-  /** The application's list decides who may sign in; otherwise grants and groups do. */
-  access_list_active: boolean;
   entry_count: number;
 }
 
@@ -88,8 +99,6 @@ export interface AccessListResponse {
   application: {
     key: string;
     name: string;
-    access_list_active: boolean;
-    access_list_enabled_at: string | null;
     client_ids: string[];
   };
   entries: AccessEntry[];

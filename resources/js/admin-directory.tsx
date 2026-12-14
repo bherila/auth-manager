@@ -242,7 +242,7 @@ function DirectoryAdminPage() {
           <p className="text-primary text-sm font-semibold">Administration</p>
           <h1 className="text-2xl font-bold tracking-tight">People and groups</h1>
           <p className="text-muted-foreground mt-1 max-w-3xl text-sm">
-            Manage provider sign-in, credentials, and coarse application grants here. Each connected application owns its own accounts and permissions.
+            Manage provider accounts, credentials and groups here; who may sign in to each application is set on its access list. Each connected application owns its own accounts and permissions.
           </p>
         </div>
         <ConfirmAdministration onMessage={(next) => { setError(null); setMessage(next); }} onError={reportError} />
@@ -265,7 +265,7 @@ function DirectoryAdminPage() {
       </div>
 
       <div role="tabpanel" id="panel-people" aria-labelledby="tab-people" hidden={tab !== 'people'}>
-        <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
           <div className={selected !== null ? 'hidden lg:block' : ''}>
             <PeopleList query={query} searchText={searchText} onSearchText={setSearchText} onQuery={updateQuery}
               people={data.users} pagination={data.pagination} loading={loading} groups={groups}

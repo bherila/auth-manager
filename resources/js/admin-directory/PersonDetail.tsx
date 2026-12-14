@@ -42,6 +42,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
   const confirm = useConfirm();
+  const unregistered = clients.filter((client) => client.application_key === null);
   const heading = useRef<HTMLHeadingElement>(null);
   const key = `person-${user.id}`;
 
@@ -194,7 +195,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
         </form>
       </Section>
 
-      <Section id={`${key}-groups`} title="Groups" description="Groups are the usual way to give access: a group grants its applications to every member. Default groups take in every new account.">
+      <Section id={`${key}-groups`} title="Groups" description="Groups are the usual way to give access: an application's access list allows or denies a group, and that applies to every member. Default groups take in every new account.">
         {groups.length === 0 ? (
           <p className="text-muted-foreground text-sm">No groups exist.</p>
         ) : (
@@ -243,53 +244,44 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
       <Section
         id={`${key}-access`}
         title="Applications"
-        description="What this person can sign in to, and what decides it. An application with an access list is changed on the Applications page."
+        description="What this person can sign in to, and what decides it. Their own entry is an exception for them alone; groups and built-in entries are changed on each application's access list."
       >
-        <PersonApplications user={user} onError={onError}
+        <PersonApplications user={user} busy={busy} run={run} onError={onError}
           revision={[user.status, user.roles.join(','), user.direct_client_ids.join(','), user.client_ids.join(','), user.group_ids.join(',')].join('|')} />
       </Section>
 
-      <Section
-        id={`${key}-applications`}
-        title="Direct grants"
-        description="A checked box is a direct grant: an exception for this person alone. Access through a group is shown beside it and is changed in Groups. A grant never creates their account or permissions in that application."
-      >
-        {clients.length === 0 ? (
-          <p className="text-muted-foreground text-sm">No active OAuth applications are registered.</p>
-        ) : (
+      {unregistered.length > 0 ? (
+        <Section
+          id={`${key}-applications`}
+          title="Other OAuth clients"
+          description="Clients that belong to no registered application have no access list: a checked box is a grant for this person alone. Register the application to manage it with groups."
+        >
           <ul className="grid gap-1 sm:grid-cols-2">
-            {clients.map((client) => {
-              const direct = user.direct_client_ids.includes(client.id);
-              const throughGroups = groups
-                .filter((group) => (user.group_ids.includes(group.id) || user.inherited_group_ids.includes(group.id)) && group.client_ids.includes(client.id))
-                .map((group) => group.name);
-              const remaining = throughGroups.length > 0 ? ` ${user.name} keeps access through ${throughGroups.join(', ')}.` : '';
+            {unregistered.map((client) => {
+              const granted = user.client_ids.includes(client.id);
 
               return (
                 <li key={client.id}>
                   <label className="hover:bg-accent flex items-start gap-2 rounded-md p-2 text-sm">
-                    <input type="checkbox" className="mt-0.5" checked={direct} disabled={busy}
+                    <input type="checkbox" className="mt-0.5" checked={granted} disabled={busy}
                       onChange={() => void run(
-                        () => direct
+                        () => granted
                           ? fetchWrapper.delete(appPath(`/api/admin/users/${user.id}/clients/${client.id}`), {})
                           : fetchWrapper.put(appPath(`/api/admin/users/${user.id}/clients/${client.id}`), {}),
-                        `${client.name} direct grant was ${direct ? `removed.${remaining}` : 'added.'} Application permissions are managed separately.`,
+                        `${client.name} was ${granted ? 'taken away from' : 'granted to'} ${user.name}. Application permissions are managed separately.`,
                       )} />
-                    <span>
-                      {client.name}
-                      {throughGroups.length > 0 ? <span className="text-muted-foreground block text-xs">Through {throughGroups.join(', ')}</span> : null}
-                    </span>
+                    <span>{client.name}</span>
                   </label>
                 </li>
               );
             })}
           </ul>
-        )}
-      </Section>
+        </Section>
+      ) : null}
 
       <ImpersonationPanel user={user} busy={busy} run={run} />
 
-      <Section id={`${key}-administrator`} title="Provider administrator" description="Controls people and credentials in this provider. OAuth grants and application administrator permissions are separate.">
+      <Section id={`${key}-administrator`} title="Provider administrator" description="Controls people, credentials, groups and access lists in this provider. What someone may do inside an application is set by that application.">
         <Button type="button" variant="outline" disabled={busy || (!isAdministrator && user.status !== 'active')}
           onClick={() => confirmThen(
             {

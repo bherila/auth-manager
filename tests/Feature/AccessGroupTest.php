@@ -2,8 +2,12 @@
 
 namespace Tests\Feature;
 
+use BWH\AuthManager\Models\ApplicationAccessEntry;
+use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessGroupService;
+use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
+use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\DirectoryAdminService;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryArchive;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
@@ -13,7 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
-/** Groups grant sign-in to their applications, expanded into ordinary per-person grants. */
+/** A group reaches an application through its entry on that application's access list, expanded into ordinary per-person grants. */
 class AccessGroupTest extends TestCase
 {
     use RefreshDatabase;
@@ -46,8 +50,7 @@ class AccessGroupTest extends TestCase
     {
         $clientId = $this->client();
         $person = User::factory()->create(['user_role' => 'user']);
-        $group = $this->group('Staff');
-        $this->asAdmin()->putJson("/api/admin/groups/{$group}/clients/{$clientId}")->assertOk()->assertJsonPath('group.client_ids', [$clientId]);
+        $group = $this->group('Staff', clients: [$clientId]);
 
         $this->asAdmin()->putJson("/api/admin/groups/{$group}/members/{$person->id}")->assertOk()->assertJsonPath('group.member_ids', [$person->id]);
 
@@ -147,16 +150,20 @@ class AccessGroupTest extends TestCase
         $direct = User::factory()->create(['user_role' => 'user']);
         app(OAuthClientGrantService::class)->grant((string) $direct->id, $clientId);
         $group = $this->group('Staff', members: [$first, $second, $direct]);
+        $key = $this->applicationOf($clientId)->key;
 
-        $this->asAdmin()->putJson("/api/admin/groups/{$group}/clients/{$clientId}")->assertOk();
+        $this->asAdmin()->putJson("/api/admin/applications/{$key}/access/entries", ['principal' => 'group', 'group_id' => $group, 'effect' => 'allow'])
+            ->assertOk()
+            ->assertJsonCount(2, 'changed.granted');
 
         $this->assertTrue($this->allows($first, $clientId));
         $this->assertTrue($this->allows($second, $clientId));
-        $this->assertDatabaseHas('auth_audit_log', ['user_id' => $first->id, 'event' => DirectoryAdminService::EVENT_CLIENT_GRANTED]);
-        $this->assertDatabaseHas('auth_audit_log', ['user_id' => null, 'event' => AccessGroupService::EVENT_CLIENT_ADDED]);
-        $this->assertDatabaseMissing('auth_audit_log', ['user_id' => $direct->id, 'event' => DirectoryAdminService::EVENT_CLIENT_GRANTED]);
+        $this->assertDatabaseHas('oauth_client_grants', ['subject' => $first->id, 'oauth_client_id' => $clientId, 'direct' => false]);
+        $this->assertDatabaseHas('oauth_client_grants', ['subject' => $direct->id, 'oauth_client_id' => $clientId, 'direct' => true]);
+        $this->assertDatabaseHas('auth_audit_log', ['user_id' => null, 'event' => AccessListAdministration::EVENT_ENTRY_SET]);
 
-        $this->asAdmin()->deleteJson("/api/admin/groups/{$group}/clients/{$clientId}")->assertOk()->assertJsonPath('group.client_ids', []);
+        $entry = (int) ApplicationAccessEntry::query()->where('access_group_id', $group)->value('id');
+        $this->asAdmin()->deleteJson("/api/admin/applications/{$key}/access/entries/{$entry}")->assertOk();
 
         $this->assertFalse($this->allows($first, $clientId));
         $this->assertFalse($this->allows($second, $clientId));
@@ -182,18 +189,38 @@ class AccessGroupTest extends TestCase
         $this->assertDatabaseHas('auth_audit_log', ['user_id' => null, 'event' => AccessGroupService::EVENT_GROUP_DELETED]);
     }
 
-    public function test_test_logins_revoked_applications_and_duplicate_names_are_refused(): void
+    public function test_test_logins_and_duplicate_names_are_refused(): void
     {
         $group = $this->group('Staff');
         $synthetic = User::factory()->make(['email' => 'synthetic@example.test', 'user_role' => 'user']);
         $synthetic->forceFill(['is_test_login' => true, 'test_login_expires_at' => now()->addHour()])->save();
-        $revoked = $this->client('Retired Application', revoked: true);
 
         $this->asAdmin()->putJson("/api/admin/groups/{$group}/members/{$synthetic->id}")->assertUnprocessable()->assertJsonValidationErrors('user');
-        $this->asAdmin()->putJson("/api/admin/groups/{$group}/clients/{$revoked}")->assertUnprocessable()->assertJsonValidationErrors('client');
         $this->asAdmin()->postJson('/api/admin/groups', ['name' => 'Staff', 'description' => null])->assertUnprocessable()->assertJsonValidationErrors('name');
         $this->assertSame(0, DB::table('access_group_members')->count());
-        $this->assertSame(0, DB::table('access_group_clients')->count());
+    }
+
+    public function test_the_group_lists_the_applications_it_reaches_and_a_deny_on_a_group_containing_it(): void
+    {
+        $allowedClient = $this->client('Allowed Application');
+        $deniedClient = $this->client('Denied Application');
+        $inner = $this->group('Finance', clients: [$allowedClient]);
+        $outer = $this->group('Suspended');
+        $this->asAdmin()->putJson("/api/admin/groups/{$outer}/groups/{$inner}")->assertOk();
+        $denied = $this->applicationOf($deniedClient);
+        $this->asAdmin()->putJson("/api/admin/applications/{$denied->key}/access/entries", ['principal' => 'group', 'group_id' => $outer, 'effect' => 'deny'])->assertOk();
+        $allowed = $this->applicationOf($allowedClient);
+
+        $groups = collect($this->asAdmin()->getJson('/api/admin/groups')->assertOk()->json('groups'))->keyBy('id');
+
+        $this->assertArrayNotHasKey('client_ids', $groups[$inner]);
+        $this->assertSame([
+            ['key' => $allowed->key, 'name' => 'Allowed Application', 'effect' => 'allow', 'via_group_id' => null, 'via_group_name' => null],
+            ['key' => $denied->key, 'name' => 'Denied Application', 'effect' => 'deny', 'via_group_id' => $outer, 'via_group_name' => 'Suspended'],
+        ], $groups[$inner]['applications']);
+        $this->assertSame([
+            ['key' => $denied->key, 'name' => 'Denied Application', 'effect' => 'deny', 'via_group_id' => null, 'via_group_name' => null],
+        ], $groups[$outer]['applications']);
     }
 
     public function test_a_group_can_be_renamed_and_described(): void
@@ -225,7 +252,8 @@ class AccessGroupTest extends TestCase
 
         $this->assertDatabaseHas('access_groups', ['id' => $group, 'name' => 'Staff'], 'group-copy-target');
         $this->assertDatabaseHas('access_group_members', ['access_group_id' => $group, 'subject' => $member->id], 'group-copy-target');
-        $this->assertDatabaseHas('access_group_clients', ['access_group_id' => $group, 'oauth_client_id' => $clientId], 'group-copy-target');
+        $this->assertDatabaseHas('application_access_entries', ['access_group_id' => $group, 'effect' => 'allow'], 'group-copy-target');
+        $this->assertDatabaseCount('access_group_clients', 0, 'group-copy-target');
         $this->assertDatabaseHas('oauth_client_grants', ['subject' => $member->id, 'oauth_client_id' => $clientId, 'direct' => false], 'group-copy-target');
         $this->assertDatabaseHas('oauth_client_grants', ['subject' => $direct->id, 'oauth_client_id' => $clientId, 'direct' => true], 'group-copy-target');
     }
@@ -236,7 +264,7 @@ class AccessGroupTest extends TestCase
     }
 
     /**
-     * @param  list<string>  $clients
+     * @param  list<string>  $clients  each client's application gets an allow entry for the group
      * @param  list<User>  $members
      */
     private function group(string $name, array $clients = [], array $members = []): int
@@ -245,7 +273,8 @@ class AccessGroupTest extends TestCase
             ->assertCreated()
             ->json('group.id');
         foreach ($clients as $clientId) {
-            $this->asAdmin()->putJson("/api/admin/groups/{$id}/clients/{$clientId}")->assertOk();
+            $key = $this->applicationOf($clientId)->key;
+            $this->asAdmin()->putJson("/api/admin/applications/{$key}/access/entries", ['principal' => 'group', 'group_id' => $id, 'effect' => 'allow'])->assertOk();
         }
         foreach ($members as $member) {
             $this->asAdmin()->putJson("/api/admin/groups/{$id}/members/{$member->id}")->assertOk();
@@ -259,7 +288,8 @@ class AccessGroupTest extends TestCase
         return app(OAuthClientGrantService::class)->allows((string) $user->id, $clientId);
     }
 
-    private function client(string $name = 'Example Application', bool $revoked = false): string
+    /** A client of its own registered application, whose access list starts empty. */
+    private function client(string $name = 'Example Application'): string
     {
         $id = (string) Str::uuid();
         DB::table('oauth_clients')->insert([
@@ -268,12 +298,28 @@ class AccessGroupTest extends TestCase
             'secret' => null,
             'redirect_uris' => json_encode(['https://app.example.test/oauth/callback']),
             'grant_types' => json_encode(['authorization_code', 'refresh_token']),
-            'revoked' => $revoked,
+            'revoked' => false,
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+        $application = RegisteredApplication::query()->create([
+            'key' => 'example-'.Str::lower(Str::random(6)),
+            'name' => $name,
+            'launch_url' => 'https://app.example.test',
+            'enabled' => true,
+        ]);
+        $application->forceFill(['access_list_enabled_at' => now()])->save();
+        DB::table('registered_application_clients')->insert(['registered_application_id' => $application->id, 'oauth_client_id' => $id]);
 
         return $id;
+    }
+
+    private function applicationOf(string $clientId): RegisteredApplication
+    {
+        $application = app(ApplicationAccessLists::class)->governing($clientId);
+        $this->assertInstanceOf(RegisteredApplication::class, $application);
+
+        return $application;
     }
 
     private function accessToken(User $user, string $clientId): string

@@ -33,23 +33,22 @@ class ApplicationAccessLists
         private readonly AccessGroupHierarchy $hierarchy,
     ) {}
 
-    /** The application whose active access list governs this client, if there is one. */
+    /** The registered application this client belongs to, whose access list governs it. */
     public function governing(string $clientId): ?RegisteredApplication
     {
         $applicationId = DB::connection(config('passport.connection'))
             ->table('registered_application_clients')
             ->join('registered_applications', 'registered_applications.id', '=', 'registered_application_clients.registered_application_id')
             ->where('registered_application_clients.oauth_client_id', $clientId)
-            ->whereNotNull('registered_applications.access_list_enabled_at')
             ->value('registered_applications.id');
 
         return $applicationId === null ? null : RegisteredApplication::query()->find($applicationId);
     }
 
-    /** @return Collection<int, RegisteredApplication> every application with an active list */
+    /** @return Collection<int, RegisteredApplication> every registered application */
     public function governed(): Collection
     {
-        return RegisteredApplication::query()->whereNotNull('access_list_enabled_at')->orderBy('id')->get();
+        return RegisteredApplication::query()->orderBy('id')->get();
     }
 
     /**
@@ -144,6 +143,34 @@ class ApplicationAccessLists
     public function allows(User $person, RegisteredApplication $application, string $verb = ApplicationAccessEntry::VERB_ACCESS): bool
     {
         return $this->explain($person, $application, $verb)['allowed'];
+    }
+
+    /**
+     * Person allow entries for every account holding a grant to one of these clients, so that
+     * mapping a client to the application keeps everyone who could already sign in with it. An
+     * existing deny is left as it is.
+     *
+     * @param  list<string>  $clientIds
+     * @return int the entries created
+     */
+    public function adoptGrants(RegisteredApplication $application, array $clientIds): int
+    {
+        if ($clientIds === []) {
+            return 0;
+        }
+        $subjects = DB::table('oauth_client_grants')
+            ->whereIn('oauth_client_id', $clientIds)
+            ->whereIn('subject', User::query()->select('id'))
+            ->distinct()
+            ->orderBy('subject')
+            ->pluck('subject');
+        $created = 0;
+        foreach ($subjects as $subject) {
+            $created += (int) $this->put($application, ApplicationAccessEntry::PRINCIPAL_PERSON, ApplicationAccessEntry::EFFECT_ALLOW,
+                ApplicationAccessEntry::SOURCE_MIGRATION, subject: (int) $subject, overrideDeny: false)['changed'];
+        }
+
+        return $created;
     }
 
     /**
@@ -462,20 +489,15 @@ class ApplicationAccessLists
             ->distinct()
             ->pluck('registered_application_id');
 
-        return RegisteredApplication::query()->whereKey($ids)->whereNotNull('access_list_enabled_at')->orderBy('id')->get();
+        return RegisteredApplication::query()->whereKey($ids)->orderBy('id')->get();
     }
 
     /**
      * Whether people without an account may create one through the application: its list
-     * allows Everyone. An application without an active list answers null: the operator's
-     * registration setting alone decides.
+     * allows Everyone.
      */
-    public function allowsSignUp(RegisteredApplication $application): ?bool
+    public function allowsSignUp(RegisteredApplication $application): bool
     {
-        if (! $application->hasActiveAccessList()) {
-            return null;
-        }
-
         return ApplicationAccessEntry::query()
             ->where('registered_application_id', $application->getKey())
             ->where('verb', ApplicationAccessEntry::VERB_ACCESS)

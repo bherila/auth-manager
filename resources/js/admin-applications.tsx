@@ -102,7 +102,6 @@ function ApplicationsList({ applications, selectedKey, onSelect, onNew }: {
               </span>
             </span>
             <span className="flex flex-col items-end gap-1">
-              {application.access_list_active ? null : <Badge>Legacy grants</Badge>}
               {!application.enabled ? <Badge tone="warning">Disabled</Badge> : null}
             </span>
           </li>
@@ -171,12 +170,7 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
     tabRefs.current[next]?.focus();
   }
 
-  const summary = { key: application.key, name: application.name, access_list_active: application.access_list_active, entry_count: list?.entries.length ?? 0 };
-  const needsList = (
-    <p className="text-muted-foreground border-border rounded-md border border-dashed p-4 text-sm">
-      Invite rules and codes belong to an access list. Switch {application.name} to its list on the Security tab first.
-    </p>
-  );
+  const summary = { key: application.key, name: application.name, entry_count: list?.entries.length ?? 0 };
 
   return (
     <div className="space-y-5">
@@ -194,7 +188,6 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
             </a>
           </p>
           <div className="mt-2 flex flex-wrap gap-1">
-            {application.access_list_active ? null : <Badge>Legacy grants and groups</Badge>}
             {application.enabled ? null : <Badge tone="warning">Disabled</Badge>}
             {application.sign_up_enabled ? <Badge>Sign-up enabled</Badge> : null}
             <Badge>{application.people} {application.people === 1 ? 'person' : 'people'}</Badge>
@@ -221,7 +214,7 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
         ) : tab === 'security' ? (
           <SecurityTab key={application.key} application={application} list={list} groups={groups} base={base}
             onList={setList} onReload={reload} onChanged={onChanged} onError={onError} />
-        ) : !list.application.access_list_active ? needsList : tab === 'invitations' ? (
+        ) : tab === 'invitations' ? (
           <InviteRules summary={summary} list={list} groups={groups} base={base} busy={busy} run={run} />
         ) : (
           <InviteCodes summary={summary} list={list} base={base} busy={busy} run={run} />
@@ -294,7 +287,7 @@ function ApplicationsPage() {
         {message !== null ? <p className="border-success bg-success/10 text-success rounded-md border p-3 text-sm">{message}</p> : null}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <div className={selected !== null || creating ? 'hidden lg:block' : ''}>
           <ApplicationsList applications={registry.applications} selectedKey={selected?.key ?? null} onSelect={select}
             onNew={() => { setSelection({ key: null, tab: 'security' }); setCreating(true); }} />

@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Services\DirectoryCopy;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessGroupHierarchy;
+use BWH\AuthManager\Services\AccessLists\LegacyAccessUpgrade;
 use BWH\AuthManager\Services\IdentityCopy\TableSequence;
 use BWH\AuthManager\Support\Mount;
 use BWH\AuthManager\Support\ProviderSubjects;
@@ -214,6 +215,12 @@ final class DirectoryTransfer
                 }
             }
         });
+        // An archive from before access lists were the only model still carries grants and
+        // group links: move them onto lists, as the migration did for this directory.
+        $upgrade = app(LegacyAccessUpgrade::class);
+        if ($upgrade->pending()) {
+            $report['access_lists_created'] = count($upgrade->run()['applications']);
+        }
 
         return $report;
     }

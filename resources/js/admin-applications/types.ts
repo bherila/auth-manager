@@ -11,7 +11,6 @@ export interface RegisteredApplication {
   icon_source: IconSource | null;
   enabled: boolean;
   client_ids: string[];
-  access_list_active: boolean;
   sign_up_enabled: boolean;
   /** The application may publish its own icon while no administrator has chosen one. */
   icon_publisher: boolean;
