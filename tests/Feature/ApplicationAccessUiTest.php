@@ -248,8 +248,9 @@ class ApplicationAccessUiTest extends TestCase
         $this->post('/applications/example-app/access/confirm', ['password' => 'current-password-example'])
             ->assertStatus(503)->assertSee('unavailable');
 
-        $this->get('/applications/manage')->assertOk()
-            ->assertSee('No application access integrations are available')->assertDontSee('Example Application');
+        $manage = $this->get('/applications/manage')->assertOk()
+            ->assertSee('No application access integrations are available');
+        $this->assertStringNotContainsString('Example Application', $this->mainContent($manage));
         $this->get('/applications/example-app/access')->assertStatus(503)->assertSee('unavailable');
         $this->get('/applications/example-app/access?subject=subject-example')->assertStatus(503)->assertSee('unavailable');
         $failure = $this->post('/applications/example-app/access/update', $this->update())->assertRedirect()
@@ -276,5 +277,14 @@ class ApplicationAccessUiTest extends TestCase
         return ['subject' => 'subject-example', 'expected_revision' => 'revision-example', 'application_admin' => '0',
             'workspaces' => [['id' => 'workspace-current', 'role' => '']],
             'new_workspace' => 'workspace-new', 'new_role' => 'editor', 'operation_id' => DelegatedContract::operationId()];
+    }
+
+    /** The page's own content: the shared navigation lists the person's applications on every page. */
+    private function mainContent(TestResponse $response): string
+    {
+        $html = (string) $response->getContent();
+        $start = strpos($html, '<main');
+
+        return $start === false ? $html : substr($html, $start, (int) strrpos($html, '</main>') - $start);
     }
 }

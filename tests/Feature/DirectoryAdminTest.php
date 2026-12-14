@@ -72,7 +72,7 @@ class DirectoryAdminTest extends TestCase
         $this->actingAs($admin)
             ->get('/')
             ->assertOk()
-            ->assertSee('Directory administration');
+            ->assertSee('data-nav="people"', false);
 
         $response = $this->actingAs($admin)->getJson('/api/admin/users')->assertOk();
         $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));

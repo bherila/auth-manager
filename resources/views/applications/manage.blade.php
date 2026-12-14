@@ -1,6 +1,6 @@
-@extends('layouts.app')
+@extends('layouts.shell')
 @section('title', 'Application access')
-@section('content')
+@section('page')
 <main class="mx-auto max-w-2xl space-y-5 px-6 py-10">
     <a class="underline" href="{{ route('auth-manager.home') }}">Back to your account</a>
     <h1 class="text-2xl font-semibold">Application access</h1>

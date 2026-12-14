@@ -7,6 +7,7 @@ import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 
 import { ImpersonationPanel } from './ImpersonationPanel';
+import { PersonApplications } from './PersonApplications';
 import { StatusPill } from './StatusPill';
 import type { AccessGroup, DirectoryUser, OAuthClient, Outcome } from './types';
 import { errorText, passwordMinLength } from './types';
@@ -225,9 +226,18 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, on
       </Section>
 
       <Section
-        id={`${key}-applications`}
+        id={`${key}-access`}
         title="Applications"
-        description="What this person can sign in to, and why. A checked box is a direct grant: an exception for this person alone. Access through a group is shown beside it and is changed in Groups. A grant never creates their account or permissions in that application."
+        description="What this person can sign in to, and what decides it. An application with an access list is changed on the Applications page."
+      >
+        <PersonApplications user={user} onError={onError}
+          revision={[user.status, user.roles.join(','), user.direct_client_ids.join(','), user.client_ids.join(','), user.group_ids.join(',')].join('|')} />
+      </Section>
+
+      <Section
+        id={`${key}-applications`}
+        title="Direct grants"
+        description="A checked box is a direct grant: an exception for this person alone. Access through a group is shown beside it and is changed in Groups. A grant never creates their account or permissions in that application."
       >
         {clients.length === 0 ? (
           <p className="text-muted-foreground text-sm">No active OAuth applications are registered.</p>
