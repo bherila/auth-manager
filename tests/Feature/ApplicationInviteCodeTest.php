@@ -79,6 +79,29 @@ class ApplicationInviteCodeTest extends TestCase
         $this->actingAs($this->admin)->postJson(self::CODES, ['max_uses' => 1])->assertUnprocessable()->assertJsonValidationErrors('application');
     }
 
+    /**
+     * The invite code page sits in the sign-in page's card, each label above its own
+     * full-width field, with the shared primary button rather than a bare outline.
+     */
+    public function test_the_code_page_labels_each_field_above_it_in_the_sign_in_card(): void
+    {
+        $assertLaidOut = function (string $page, array $fields, string $state): void {
+            $this->assertStringContainsString('data-test="invite-code-card"', $page, "{$state}: not in the card.");
+            $this->assertStringNotContainsString('rounded border px-4 py-2', $page, "{$state}: a bare outline button.");
+            $this->assertStringNotContainsString('<label class="block">', $page, "{$state}: an inline label.");
+            foreach ($fields as $id) {
+                $this->assertMatchesRegularExpression('/<label\b[^>]*for="'.$id.'"/', $page, "{$state}: no label points at {$id}.");
+                $this->assertSame(1, preg_match('/<input\b[^>]*\bid="'.$id.'"[^>]*>/', $page, $input), "{$state}: no field {$id}.");
+                $this->assertMatchesRegularExpression('/\bclass="[^"]*\bw-full\b/', $input[0], "{$state}: {$id} is not full width.");
+            }
+        };
+
+        $assertLaidOut($this->get('/codes')->assertOk()->getContent(), ['invite-code', 'invite-code-email'], 'signed out');
+
+        $person = User::factory()->create(['user_role' => 'user']);
+        $assertLaidOut($this->actingAs($person)->get('/codes')->assertOk()->assertSee('Use code')->getContent(), ['invite-code'], 'signed in');
+    }
+
     public function test_someone_signed_in_redeems_a_code_and_is_admitted_through_it(): void
     {
         $owner = User::factory()->create(['user_role' => 'user']);
