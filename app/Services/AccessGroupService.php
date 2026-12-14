@@ -153,11 +153,13 @@ class AccessGroupService
                 return $locked;
             }
 
-            $granted = $this->reconcileGoverned($locked, (string) $person->getKey())['granted'];
+            $changes = $this->reconcileGoverned($locked, (string) $person->getKey());
             $this->audit->record($request, $actor, $person, self::EVENT_MEMBER_ADDED, [
                 'access_group_id' => $locked->getKey(),
                 'access_group_name' => $locked->name,
-                'granted_oauth_client_ids' => $granted,
+                // A Deny for the group takes access away, so a new member can lose some too.
+                'granted_oauth_client_ids' => $changes['granted'],
+                'revoked_oauth_client_ids' => $changes['revoked'],
             ]);
 
             return $locked;
@@ -189,11 +191,13 @@ class AccessGroupService
                 ]);
             }
 
-            $revoked = $this->reconcileGoverned($locked, (string) $person->getKey())['revoked'];
+            $changes = $this->reconcileGoverned($locked, (string) $person->getKey());
             $this->audit->record($request, $actor, $person, self::EVENT_MEMBER_REMOVED, [
                 'access_group_id' => $locked->getKey(),
                 'access_group_name' => $locked->name,
-                'revoked_oauth_client_ids' => $revoked,
+                // Leaving a group with a Deny gives back what the Deny was holding off.
+                'granted_oauth_client_ids' => $changes['granted'],
+                'revoked_oauth_client_ids' => $changes['revoked'],
                 'opted_out_of_default' => (bool) $locked->auto_join,
             ]);
 
@@ -323,7 +327,7 @@ class AccessGroupService
             return false;
         }
 
-        $granted = $this->reconcileGoverned($group, (string) $person->getKey())['granted'];
+        $changes = $this->reconcileGoverned($group, (string) $person->getKey());
         AuthAuditLog::create([
             'user_id' => $person->getKey(),
             'email' => $person->email,
@@ -333,7 +337,8 @@ class AccessGroupService
             'metadata' => [
                 'access_group_id' => $group->getKey(),
                 'access_group_name' => $group->name,
-                'granted_oauth_client_ids' => $granted,
+                'granted_oauth_client_ids' => $changes['granted'],
+                'revoked_oauth_client_ids' => $changes['revoked'],
                 'joined_by' => $via,
             ],
         ]);
@@ -368,11 +373,12 @@ class AccessGroupService
                 return $locked;
             }
 
-            $granted = $this->reconcileNesting($request, $actor, $users, $locked, $inner, 'granted');
+            $changed = $this->reconcileNesting($request, $actor, $users, $locked, $inner);
             $this->recordGroup($request, $actor, self::EVENT_GROUP_NESTED, $locked, [
                 'member_group_id' => $inner->getKey(),
                 'member_group_name' => $inner->name,
-                'granted_subjects' => $granted,
+                'granted_subjects' => $changed['granted'],
+                'revoked_subjects' => $changed['revoked'],
             ]);
 
             return $locked;
@@ -396,11 +402,12 @@ class AccessGroupService
                 return $locked;
             }
 
-            $revoked = $this->reconcileNesting($request, $actor, $users, $locked, $inner, 'revoked', $governed);
+            $changed = $this->reconcileNesting($request, $actor, $users, $locked, $inner, $governed);
             $this->recordGroup($request, $actor, self::EVENT_GROUP_UNNESTED, $locked, [
                 'member_group_id' => $inner->getKey(),
                 'member_group_name' => $inner->name,
-                'revoked_subjects' => $revoked,
+                'granted_subjects' => $changed['granted'],
+                'revoked_subjects' => $changed['revoked'],
             ]);
 
             return $locked;
@@ -409,27 +416,31 @@ class AccessGroupService
 
     /**
      * Recompute everyone in $inner against what $group reaches, and audit each person whose
-     * access changed in the direction $kind names.
+     * access changed. Either direction can follow either edit: a Deny for $group takes access
+     * away when the nesting is added and gives it back when the nesting is removed.
      *
      * @param  Collection<int, User>  $users
-     * @param  'granted'|'revoked'  $kind
      * @param  Collection<int, RegisteredApplication>|null  $governed
-     * @return list<string>
+     * @return array{granted: list<string>, revoked: list<string>} the people whose access changed
      */
-    private function reconcileNesting(Request $request, User $actor, Collection $users, AccessGroup $group, AccessGroup $inner, string $kind, ?Collection $governed = null): array
+    private function reconcileNesting(Request $request, User $actor, Collection $users, AccessGroup $group, AccessGroup $inner, ?Collection $governed = null): array
     {
         $governed ??= $this->lists->governedByGroup((int) $group->getKey());
-        $changed = [];
-        foreach ($this->effectiveMemberSubjects($inner, activeOnly: $kind === 'granted') as $subject) {
-            $clients = [];
+        $changed = ['granted' => [], 'revoked' => []];
+        // Deleted people too: reconcilePerson never grants them, but still takes away.
+        foreach ($this->effectiveMemberSubjects($inner) as $subject) {
+            $clients = ['granted' => [], 'revoked' => []];
             foreach ($governed as $application) {
-                array_push($clients, ...$this->lists->reconcilePerson($subject, $application)[$kind]);
+                $result = $this->lists->reconcilePerson($subject, $application);
+                array_push($clients['granted'], ...$result['granted']);
+                array_push($clients['revoked'], ...$result['revoked']);
             }
-            if ($clients !== []) {
-                $changed[] = $subject;
-                $this->recordPerson($request, $actor, $users, $subject,
-                    $kind === 'granted' ? DirectoryAdminService::EVENT_CLIENT_GRANTED : DirectoryAdminService::EVENT_CLIENT_REVOKED,
-                    $group, ['oauth_client_ids' => $clients, 'member_group_id' => $inner->getKey()]);
+            foreach (['granted' => DirectoryAdminService::EVENT_CLIENT_GRANTED, 'revoked' => DirectoryAdminService::EVENT_CLIENT_REVOKED] as $kind => $event) {
+                if ($clients[$kind] !== []) {
+                    $changed[$kind][] = $subject;
+                    $this->recordPerson($request, $actor, $users, $subject, $event, $group,
+                        ['oauth_client_ids' => $clients[$kind], 'member_group_id' => $inner->getKey()]);
+                }
             }
         }
 
