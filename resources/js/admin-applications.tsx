@@ -10,6 +10,7 @@ import { InviteCodes, InviteRules } from '@/admin-directory/access-list-parts';
 import type { AccessGroup, AccessListResponse, GroupsResponse } from '@/admin-directory/types';
 import { errorText } from '@/admin-directory/types';
 import { ConfirmProvider } from '@/components/confirm-dialog';
+import { TabList, tabIds } from '@/components/tab-list';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { fetchWrapper } from '@/fetchWrapper';
@@ -128,7 +129,6 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
   const base = appPath(`/api/admin/applications/${encodeURIComponent(application.key)}/access`);
   const [list, setList] = useState<AccessListResponse | null>(null);
   const [busy, setBusy] = useState(false);
-  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ security: null, registration: null, invitations: null, codes: null });
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
 
@@ -161,15 +161,6 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
     }
   }
 
-  function onTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number): void {
-    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-    if (step === 0) return;
-    event.preventDefault();
-    const next = TABS[(index + step + TABS.length) % TABS.length].id;
-    onTab(next);
-    tabRefs.current[next]?.focus();
-  }
-
   const summary = { key: application.key, name: application.name, entry_count: list?.entries.length ?? 0 };
 
   return (
@@ -195,18 +186,9 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
         </div>
       </header>
 
-      <div role="tablist" aria-label={application.name} className="border-border flex gap-1 overflow-x-auto border-b">
-        {TABS.map((item, index) => (
-          <button key={item.id} ref={(element) => { tabRefs.current[item.id] = element; }} type="button" role="tab"
-            id={`app-tab-${item.id}`} aria-controls={`app-panel-${item.id}`} aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1}
-            onClick={() => onTab(item.id)} onKeyDown={(event) => onTabKey(event, index)}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${tab === item.id ? 'border-primary' : 'text-muted-foreground border-transparent hover:text-foreground'}`}>
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <TabList label={application.name} idPrefix="app" items={TABS} value={tab} onChange={onTab} />
 
-      <div role="tabpanel" id={`app-panel-${tab}`} aria-labelledby={`app-tab-${tab}`}>
+      <div role="tabpanel" id={tabIds('app', tab).panel} aria-labelledby={tabIds('app', tab).tab}>
         {tab === 'registration' ? (
           <RegistrationTab key={application.key} application={application} registry={registry} onSaved={onApplication} onError={onError} />
         ) : list === null ? (

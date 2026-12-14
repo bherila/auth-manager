@@ -7,7 +7,7 @@ list and "grants and groups" is gone, and a migration moved every application on
 ([Moving off grants and group links](#moving-off-grants-and-group-links)).
 
 Each registered application has an access list, like a file's ACL: entries that allow or deny
-a built-in principal (**Everyone**, **All users**, **Administrators**), a group or one person. The list decides one thing, whether a person may sign in to
+a built-in principal (**Everyone**, **Authenticated Users**, **Administrators**), a group or one person. The list decides one thing, whether a person may sign in to
 the application. What they can do there (workspaces, roles, followers, practice access) stays in
 the application.
 
@@ -21,7 +21,7 @@ An access list puts the answer on the application:
 | Question | Where the answer is |
 | --- | --- |
 | Can people without an account sign up through it? | Its **Everyone** entry |
-| Is this application open to every account, or invitation only? | Its **All users** entry |
+| Is this application open to every account, or invitation only? | Its **Authenticated Users** entry |
 | Do provider administrators reach it? | Its **Administrators** entry |
 | Who else may sign in? | Its group and person entries |
 | How do I keep one person out, whatever groups they are in? | A **Deny** entry for them |
@@ -45,11 +45,11 @@ One entry per application, principal and verb.
 | Principal | Who it matches | Effects |
 | --- | --- | --- |
 | **Everyone** | Every account that is not a test login, and people who have no account yet. Allowing it opens sign-up through the application. | Allow or unset |
-| **All users** | Every account that is not a test login, including accounts created later | Allow or unset |
+| **Authenticated Users** | Every account that is not a test login, including accounts created later | Allow or unset |
 | **Administrators** | Every account that holds the provider `admin` role, as it holds it now. Granting or removing the role recomputes access at once. | Allow, deny or unset |
 
-Everyone and All users can't be denied: a deny would override every other entry and lock every
-account out. Everyone includes All users, so allowing Everyone also allows every existing account.
+Everyone and Authenticated Users can't be denied: a deny would override every other entry and lock every
+account out. Everyone includes Authenticated Users, so allowing Everyone also allows every existing account.
 Deny entries for groups and people still keep them out.
 
 ## Evaluation
@@ -59,7 +59,7 @@ For a person and an application:
 1. A deleted account has no access.
 2. Any matching **deny** (the person, a group they belong to, or Administrators if they hold the
    role) refuses access.
-3. Otherwise any matching **allow** (Everyone, All users, Administrators, the person, or one of
+3. Otherwise any matching **allow** (Everyone, Authenticated Users, Administrators, the person, or one of
    their groups) grants it.
 4. Otherwise there is no access.
 
@@ -107,7 +107,7 @@ allow entry (source `migration`), so nobody loses access by the mapping alone. B
 covers every client of the application, they gain its other clients too.
 
 Default groups keep working: they are ordinary groups, and joining one recomputes access. To open an
-application to everyone, allow **All users** instead of backfilling a default group.
+application to everyone, allow **Authenticated Users** instead of backfilling a default group.
 
 ### Moving off grants and group links
 
@@ -145,13 +145,17 @@ to extend), Space toggles, Cmd/Ctrl+A selects all and Escape clears. With severa
 **Remove** (or the Delete key) stages all of them for removal. Changes are staged: **Apply** shows a
 summary of what each does, then saves them one entry at a time, allows and denies before removals,
 so nobody passes through a moment with less access than either side intends. If one fails, the
-ones before it stay applied and the page says how many. Everyone and All users cannot be denied,
+ones before it stay applied and the page says how many. Everyone and Authenticated Users cannot be denied,
 and Everyone cannot invite.
 
-A person's page under **People** lists every application with whether they can sign in, the entries
-that decide it, and the person's own entry, which can be set to **Allow** or **Deny** or cleared
-right there (`GET /api/admin/users/{id}/applications`; each application carries `allowed`,
-`deciding`, `own` and `invite`). A group's page lists, read only, the applications whose lists name
+A person's page under **People** has four tabs: **Access**, **Profile**, **Sign-in** and
+**Administration**. **Access** lists their groups and every application with whether they can sign
+in, the entries that decide it, and the person's own entry, which can be set to **Allow** or
+**Deny** or cleared (`GET /api/admin/users/{id}/applications`; each application carries `allowed`,
+`deciding`, `own` and `invite`). Group memberships, own entries and grants on unregistered clients
+are staged like the Security tab: **Apply** saves them, additions first, and asks first when any of
+them can take access away. Buttons that name an action, such as **Set password** or **Delete
+account**, act at once after their own confirmation. A group's page lists, read only, the applications whose lists name
 it or a group containing it.
 
 The API:
@@ -219,7 +223,7 @@ the provider's pages or the application's own invitations
 - **In force only with an entry.** Until an application's list has at least one `invite`
   entry, invitations follow the operator's invitation settings. The first entry turns the rules on.
 - **Evaluated like access.** The inviter must be able to sign in to the application. Then any
-  matching `invite` deny refuses; otherwise any matching allow permits. All users, Administrators, groups and people can be named; Everyone cannot, since an
+  matching `invite` deny refuses; otherwise any matching allow permits. Authenticated Users, Administrators, groups and people can be named; Everyone cannot, since an
   inviter always has an account. An `invite` entry changes no grant.
 - **Allowances.** An administrator may give a person a number of invitations, optionally until a
   date (`application_invite_allowances`). With `default_invite_allowance` set on the application,

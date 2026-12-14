@@ -102,7 +102,7 @@ class OAuthClientGrantService
      * Remove a grant through this boundary so its existing tokens are revoked atomically.
      *
      * When the client belongs to a registered application, this removes the person's allow
-     * entry; their other entries (groups, All users) still apply.
+     * entry; their other entries (groups, Authenticated Users) still apply.
      */
     public function revoke(string $subject, string $clientId): bool
     {

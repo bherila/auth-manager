@@ -242,7 +242,7 @@ class AccessGroupService
                     $joined[] = (int) $group->getKey();
                 }
             }
-            // A new account is one of All users: every list that allows All users now allows it.
+            // A new account is one of Authenticated Users: every list that allows Authenticated Users now allows it.
             foreach ($this->lists->governed() as $application) {
                 $this->lists->reconcilePerson((string) $person->getKey(), $application);
             }

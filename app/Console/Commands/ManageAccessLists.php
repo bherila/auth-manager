@@ -105,7 +105,7 @@ class ManageAccessLists extends Command
 
             return self::SUCCESS;
         }
-        $this->table(['Application', 'Everyone', 'All users', 'Administrators', 'Groups', 'People', 'Denies'], $rows->all());
+        $this->table(['Application', 'Everyone', 'Authenticated Users', 'Administrators', 'Groups', 'People', 'Denies'], $rows->all());
 
         return self::SUCCESS;
     }

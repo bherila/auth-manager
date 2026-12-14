@@ -74,7 +74,7 @@ export function entryPrincipal(entry: AccessEntry): Principal {
 
 export const BUILT_IN_LABELS: Record<'everyone' | 'all_users' | 'administrators', string> = {
   everyone: 'Everyone',
-  all_users: 'All users',
+  all_users: 'Authenticated Users',
   administrators: 'Administrators',
 };
 

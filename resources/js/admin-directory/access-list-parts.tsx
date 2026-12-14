@@ -28,7 +28,7 @@ export const CODE_STATES: Record<NonNullable<InviteCode['unavailable']>, string>
 
 export type BuiltInPrincipal = 'everyone' | 'all_users' | 'administrators';
 
-/** The principals the provider defines. Everyone and All users can only be allowed: a deny would keep every account out. */
+/** The principals the provider defines. Everyone and Authenticated Users can only be allowed: a deny would keep every account out. */
 export const BUILT_IN: { principal: BuiltInPrincipal; label: string; description: string; deniable: boolean; confirm: (next: string, application: string) => string }[] = [
   {
     principal: 'everyone',
@@ -41,12 +41,12 @@ export const BUILT_IN: { principal: BuiltInPrincipal; label: string; description
   },
   {
     principal: 'all_users',
-    label: 'All users',
+    label: 'Authenticated Users',
     description: 'Every account except test logins, including accounts created later.',
     deniable: false,
     confirm: (next, application) => next === 'allow'
-      ? `Allow All users? Every account, including accounts created from now on, can sign in to ${application} unless an entry denies them.`
-      : `Stop allowing All users? Everyone who reaches ${application} only through All users loses sign-in and their tokens.`,
+      ? `Allow Authenticated Users? Every account, including accounts created from now on, can sign in to ${application} unless an entry denies them.`
+      : `Stop allowing Authenticated Users? Everyone who reaches ${application} only through Authenticated Users loses sign-in and their tokens.`,
   },
   {
     principal: 'administrators',
@@ -71,7 +71,7 @@ export const INVITE_REFUSALS: Record<string, string> = {
 export const PRINCIPAL_SOURCES: Record<string, string> = {
   group: 'a group',
   administrators: 'Administrators',
-  all_users: 'All users',
+  all_users: 'Authenticated Users',
   everyone: 'Everyone',
 };
 
@@ -206,7 +206,7 @@ export function InviteRules({ summary, list, groups, base, busy, run }: InviteRu
                 onClick={() => void (async () => {
                   const last = invite.entries.length === 1;
                   const answer = await confirm(last
-                    ? { title: 'Remove the last invite entry?', description: `Invite rules turn off: invitations to ${summary.name} go back to the rules they had before.`, confirmLabel: 'Remove entry', destructive: true }
+                    ? { title: 'Remove the last invite entry?', description: `Invite rules turn off: invitations to ${summary.name} follow the operator's invitation settings again.`, confirmLabel: 'Remove entry', destructive: true }
                     : { title: 'Remove this invite entry?', confirmLabel: 'Remove entry', destructive: true });
                   if (answer) await run(() => fetchWrapper.delete(`${base}/entries/${entry.id}`, {}), 'The invite entry was removed.');
                 })()}>
@@ -226,7 +226,7 @@ export function InviteRules({ summary, list, groups, base, busy, run }: InviteRu
               setPrincipal(next);
               if (next === 'all_users') setEffect('allow');
             }}>
-            <option value="all_users">All users</option>
+            <option value="all_users">Authenticated Users</option>
             <option value="administrators">Administrators</option>
             <option value="group">A group</option>
             <option value="person">A person</option>
@@ -251,23 +251,25 @@ export function InviteRules({ summary, list, groups, base, busy, run }: InviteRu
             </p>
           )
         ) : null}
-        <div className="flex gap-4 pb-2 text-sm">
-          <label className="flex items-center gap-2"><input type="radio" checked={effect === 'allow'} onChange={() => setEffect('allow')} /> Allow</label>
+        <fieldset className="flex h-9 items-center gap-4 text-sm">
+          <legend className="sr-only">Effect</legend>
+          <label className="flex items-center gap-2"><input type="radio" name={`${summary.key}-invite-effect`} checked={effect === 'allow'} onChange={() => setEffect('allow')} /> Allow</label>
           <label className="flex items-center gap-2">
-            <input type="radio" checked={effect === 'deny'} disabled={principal === 'all_users'} onChange={() => setEffect('deny')} /> Deny
+            <input type="radio" name={`${summary.key}-invite-effect`} checked={effect === 'deny'} disabled={principal === 'all_users'} onChange={() => setEffect('deny')} /> Deny
           </label>
-        </div>
-        <Button type="submit" size="sm" disabled={busy || needsTarget}>Add invite entry</Button>
+        </fieldset>
+        <Button type="submit" disabled={busy || needsTarget}>Add invite entry</Button>
       </form>
 
-      <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void saveDefault(event)}>
-        <div className="space-y-1">
-          <Label htmlFor={`${summary.key}-invite-default`}>Invitations each inviter receives</Label>
+      <form className="space-y-1" onSubmit={(event) => void saveDefault(event)}>
+        <Label htmlFor={`${summary.key}-invite-default`}>Invitations each inviter receives</Label>
+        <div className="flex items-center gap-2">
           <Input id={`${summary.key}-invite-default`} type="number" min={0} max={10000} placeholder="No limit" className="w-40"
+            aria-describedby={`${summary.key}-invite-default-help`}
             value={defaultAllowance} onChange={(event) => setDefaultAllowance(event.target.value)} />
+          <Button type="submit" variant="outline" disabled={busy}>Save</Button>
         </div>
-        <Button type="submit" size="sm" variant="outline" disabled={busy}>Save</Button>
-        <p className="text-muted-foreground w-full text-xs">Given at a person's first invitation. Leave empty for no limit; allowances below override it.</p>
+        <p id={`${summary.key}-invite-default-help`} className="text-muted-foreground text-xs">Given at a person's first invitation. Leave empty for no limit; allowances below override it.</p>
       </form>
 
       <div className="space-y-2">

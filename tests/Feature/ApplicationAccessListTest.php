@@ -106,7 +106,7 @@ class ApplicationAccessListTest extends TestCase
             'name' => 'New Person', 'email' => 'new.person@example.test', 'password' => 'correct horse battery staple', 'password_confirmation' => 'correct horse battery staple',
             'enabled' => true, 'client_ids' => [],
         ])->assertCreated()->json('user.id');
-        $this->assertTrue($this->allows(User::query()->findOrFail($created), $clientId), 'A new account is one of All users.');
+        $this->assertTrue($this->allows(User::query()->findOrFail($created), $clientId), 'A new account is one of Authenticated Users.');
         $token = $this->accessToken($existing, $clientId);
 
         $entry = ApplicationAccessEntry::query()->where('principal', 'all_users')->firstOrFail();

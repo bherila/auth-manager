@@ -199,10 +199,10 @@ class ApplicationAccessLists
             throw ValidationException::withMessages(['verb' => 'Unknown verb.']);
         }
         if ($verb === ApplicationAccessEntry::VERB_INVITE && $principal === ApplicationAccessEntry::PRINCIPAL_EVERYONE) {
-            throw ValidationException::withMessages(['principal' => 'Only people with an account can invite: use All users instead of Everyone.']);
+            throw ValidationException::withMessages(['principal' => 'Only people with an account can invite: use Authenticated Users instead of Everyone.']);
         }
         if (in_array($principal, ApplicationAccessEntry::ALLOW_ONLY_PRINCIPALS, true) && $effect === ApplicationAccessEntry::EFFECT_DENY) {
-            throw ValidationException::withMessages(['effect' => 'Everyone and All users can be allowed or left unset, never denied: a deny would override every other entry.']);
+            throw ValidationException::withMessages(['effect' => 'Everyone and Authenticated Users can be allowed or left unset, never denied: a deny would override every other entry.']);
         }
         if (($principal === ApplicationAccessEntry::PRINCIPAL_GROUP) !== ($groupId !== null)
             || ($principal === ApplicationAccessEntry::PRINCIPAL_PERSON) !== ($subject !== null)) {
@@ -531,7 +531,7 @@ class ApplicationAccessLists
             ->where('verb', ApplicationAccessEntry::VERB_ACCESS)
             ->sharedLock()
             ->get();
-        // Everyone includes every account, so it allows them exactly as All users does.
+        // Everyone includes every account, so it allows them exactly as Authenticated Users does.
         $allUsers = $entries->contains(static fn (ApplicationAccessEntry $entry): bool => in_array($entry->principal, ApplicationAccessEntry::ALLOW_ONLY_PRINCIPALS, true)
             && $entry->effect === ApplicationAccessEntry::EFFECT_ALLOW);
         $administrators = $entries->firstWhere('principal', ApplicationAccessEntry::PRINCIPAL_ADMINISTRATORS)?->effect;

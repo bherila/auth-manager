@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 
 import { PrincipalIcon } from '@/admin-applications/PrincipalIcon';
 import { BUILT_IN_LABELS, entryPrincipal } from '@/admin-applications/types';
-import { useConfirm } from '@/components/confirm-dialog';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 
@@ -23,9 +22,19 @@ interface PersonApplication {
   invite: { in_force: boolean; allowed: boolean } | null;
 }
 
-type Own = 'allow' | 'deny' | null;
+export type OwnChoice = 'allow' | 'deny' | null;
 
-const OWN_CHOICES: { value: Own; label: string }[] = [
+/** A staged change to the person's own entry on one application. */
+export interface OwnChange {
+  key: string;
+  name: string;
+  /** The entry as saved; removing it needs its id. */
+  entryId: number | null;
+  from: OwnChoice;
+  to: OwnChoice;
+}
+
+const OWN_CHOICES: { value: OwnChoice; label: string }[] = [
   { value: null, label: 'Not listed' },
   { value: 'allow', label: 'Allow' },
   { value: 'deny', label: 'Deny' },
@@ -36,19 +45,19 @@ interface PersonApplicationsProps {
   /** Changes whenever the person's grants, groups or status do. */
   revision: string;
   busy: boolean;
-  run: (action: () => Promise<unknown>, message: string) => Promise<void>;
+  /** Staged changes to their own entries, by application key. */
+  staged: Record<string, OwnChange>;
+  onStage: (change: OwnChange) => void;
   onError: (message: string) => void;
 }
 
 /**
  * Every application, whether this person may sign in, and the entries that decide it. Their own
- * entry, an exception for them alone, is set here; everything else on a list is changed on the
- * Applications page.
+ * entry, an exception for them alone, is staged here and saved with the page's Apply; everything
+ * else on a list is changed on the Applications page.
  */
-export function PersonApplications({ user, revision, busy, run, onError }: PersonApplicationsProps) {
+export function PersonApplications({ user, revision, busy, staged, onStage, onError }: PersonApplicationsProps) {
   const [applications, setApplications] = useState<PersonApplication[] | null>(null);
-  const [refresh, setRefresh] = useState(0);
-  const confirm = useConfirm();
 
   useEffect(() => {
     let current = true;
@@ -57,26 +66,7 @@ export function PersonApplications({ user, revision, busy, run, onError }: Perso
       .catch((caught) => { if (current) onError(errorText(caught)); });
 
     return () => { current = false; };
-  }, [user.id, revision, refresh]);
-
-  async function setOwn(application: PersonApplication, effect: Own): Promise<void> {
-    if (effect === 'deny' && !(await confirm({
-      title: `Deny ${user.name} ${application.name}?`,
-      description: 'A deny wins over every allow, including their groups. They are signed out of it and their tokens for it are revoked.',
-      confirmLabel: 'Deny',
-      destructive: true,
-    }))) return;
-    const base = appPath(`/api/admin/applications/${encodeURIComponent(application.key)}/access/entries`);
-    await run(
-      () => effect === null
-        ? fetchWrapper.delete(`${base}/${application.own?.id}`, {})
-        : fetchWrapper.put(base, { principal: 'person', subject: user.id, effect }),
-      effect === null
-        ? `${user.name}'s own entry on ${application.name} was removed; groups and built-in entries still apply.`
-        : `${user.name} is ${effect === 'allow' ? 'allowed' : 'denied'} ${application.name} by their own entry.`,
-    );
-    setRefresh((value) => value + 1);
-  }
+  }, [user.id, revision]);
 
   if (applications === null) {
     return <p className="text-muted-foreground text-sm">Loading…</p>;
@@ -88,7 +78,9 @@ export function PersonApplications({ user, revision, busy, run, onError }: Perso
   return (
     <ul className="border-border divide-border divide-y rounded-md border" data-test="admin-person-applications">
       {applications.map((application) => {
-        const own: Own = application.own?.effect ?? null;
+        const saved: OwnChoice = application.own?.effect ?? null;
+        const own: OwnChoice = staged[application.key]?.to ?? saved;
+        const unsaved = application.key in staged;
 
         return (
           <li key={application.key} className="flex flex-wrap items-start gap-3 px-3 py-2 text-sm">
@@ -98,6 +90,7 @@ export function PersonApplications({ user, revision, busy, run, onError }: Perso
                 <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${application.allowed ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground'}`}>
                   {application.allowed ? 'Can sign in' : 'No access'}
                 </span>
+                {unsaved ? <span className="text-primary text-[11px] font-medium">Unsaved</span> : null}
                 {!application.enabled ? <span className="rounded-full border border-amber-300 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-800 dark:text-amber-300">Disabled</span> : null}
               </span>
               {application.deciding.length > 0 ? (
@@ -122,7 +115,7 @@ export function PersonApplications({ user, revision, busy, run, onError }: Perso
                 data-test="admin-person-own-entry">
                 {OWN_CHOICES.map((choice) => (
                   <button key={choice.label} type="button" aria-pressed={own === choice.value} disabled={busy || own === choice.value}
-                    onClick={() => void setOwn(application, choice.value)}
+                    onClick={() => onStage({ key: application.key, name: application.name, entryId: application.own?.id ?? null, from: saved, to: choice.value })}
                     className={`px-2 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${own === choice.value
                       ? choice.value === 'deny' ? 'bg-destructive/10 text-destructive font-medium' : choice.value === 'allow' ? 'bg-success/10 text-success font-medium' : 'bg-muted font-medium'
                       : 'hover:bg-accent'}`}>

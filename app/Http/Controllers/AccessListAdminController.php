@@ -283,7 +283,7 @@ class AccessListAdminController extends Controller
     {
         $label = match ($entry->principal) {
             ApplicationAccessEntry::PRINCIPAL_EVERYONE => 'Everyone',
-            ApplicationAccessEntry::PRINCIPAL_ALL_USERS => 'All users',
+            ApplicationAccessEntry::PRINCIPAL_ALL_USERS => 'Authenticated Users',
             ApplicationAccessEntry::PRINCIPAL_ADMINISTRATORS => 'Administrators',
             ApplicationAccessEntry::PRINCIPAL_GROUP => AccessGroup::query()->whereKey($entry->access_group_id)->value('name'),
             default => User::withTrashed()->whereKey($entry->subject)->value('name'),

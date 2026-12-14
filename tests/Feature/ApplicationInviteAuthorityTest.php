@@ -48,7 +48,7 @@ class ApplicationInviteAuthorityTest extends TestCase
         $this->client = app(ClientRepository::class)->createAuthorizationCodeGrantClient('Synthetic Application', ['https://app.example.test/auth/callback']);
         $this->application = RegisteredApplication::query()->create(['key' => 'synthetic-app', 'name' => 'Synthetic Application', 'launch_url' => 'https://app.example.test', 'enabled' => true]);
         $this->application->clients()->attach($this->client->id);
-        // Inviters must be able to sign in: everyone here can, through All users.
+        // Inviters must be able to sign in: everyone here can, through Authenticated Users.
         app(LegacyAccessUpgrade::class)->run();
         $this->application = $this->application->fresh();
         app(ApplicationAccessLists::class)->put($this->application, ApplicationAccessEntry::PRINCIPAL_ALL_USERS,
@@ -72,7 +72,7 @@ class ApplicationInviteAuthorityTest extends TestCase
             ->assertOk()
             ->assertJsonPath('invite.in_force', true)
             ->assertJsonPath('invite.entries.0.principal', 'group')
-            ->assertJsonCount(1, 'entries', 'The access entries are only All users.');
+            ->assertJsonCount(1, 'entries', 'The access entries are only Authenticated Users.');
         $outsider = User::factory()->create(['user_role' => 'user']);
 
         $this->invite($this->member, 'guest@example.test');

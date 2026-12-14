@@ -295,7 +295,7 @@ export function NewApplicationForm({ registry, onCreated, onCancel, onError }: N
     <form className="border-border space-y-4 rounded-xl border p-5" onSubmit={(event) => void create(event)}>
       <div>
         <h2 className="text-lg font-semibold">Register an application</h2>
-        <p className="text-muted-foreground text-sm">Registration does not create OAuth clients or change application permissions. Its access list starts with everyone who already holds one of its clients; add Everyone, All users or groups on the Security tab.</p>
+        <p className="text-muted-foreground text-sm">Registration does not create OAuth clients or change application permissions. Its access list starts with everyone who already holds one of its clients; add Everyone, Authenticated Users or groups on the Security tab.</p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1">

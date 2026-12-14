@@ -7,6 +7,7 @@ import type { AccessEntry, AccessGroup, AccessListResponse, DirectoryUser, Effec
 import { errorText } from '@/admin-directory/types';
 import { useConfirm } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
+import { UnsavedBar } from '@/components/unsaved-bar';
 import { fetchWrapper } from '@/fetchWrapper';
 
 import { IdentityPicker } from './IdentityPicker';
@@ -50,7 +51,7 @@ const DESCRIPTIONS: Record<string, string> = {
 
 const ORDER: Record<Principal['kind'], number> = { everyone: 0, all_users: 1, administrators: 2, group: 3, person: 4 };
 
-/** Whether an effect may be set: Everyone and All users can only be allowed, and Everyone never invites. */
+/** Whether an effect may be set: Everyone and Authenticated Users can only be allowed, and Everyone never invites. */
 /** The platform's toggle key, for help text. */
 const MODIFIER = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd' : 'Ctrl';
 
@@ -77,7 +78,7 @@ function describeChange(principal: Principal, verb: Verb, from: Effect, to: Effe
     return `Everyone: allow sign-in to ${application}. Every account can sign in unless denied, and people without one can sign up.`;
   }
   if (principal.kind === 'all_users') {
-    return `All users: allow ${verb === 'access' ? 'sign-in to' : 'inviting to'} ${application} for every account, including accounts created from now on.`;
+    return `Authenticated Users: allow ${verb === 'access' ? 'sign-in to' : 'inviting to'} ${application} for every account, including accounts created from now on.`;
   }
 
   return `${name}: allow ${verb === 'access' ? 'sign-in to' : 'inviting to'} ${application}.`;
@@ -176,7 +177,7 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
     const turnsOffInvites = list.invite.in_force && changes.some((change) => change.verb === 'invite') && rows.every((row) => row.invite === null);
     const summary = changes.map((change) => describeChange(change.principal, change.verb, change.from, change.to, application.name, turnsOffInvites));
     if (turnsOnInvites) summary.push(`Invite rules turn on: from now on only people an entry allows may invite to ${application.name}.`);
-    if (turnsOffInvites) summary.push(`Invite rules turn off: no invite entry is left, so invitations to ${application.name} go back to the rules they had before, and people a removed deny kept out may invite again.`);
+    if (turnsOffInvites) summary.push(`Invite rules turn off: no invite entry is left, so invitations to ${application.name} follow the operator's invitation settings again, and people a removed deny kept out may invite again.`);
     const count = `${changes.length} change${changes.length === 1 ? '' : 's'}`;
     if (!(await confirm({ title: `Apply ${count} to ${application.name}?`, details: summary, confirmLabel: `Apply ${count}` }))) return;
 
@@ -346,15 +347,7 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
         </section>
       ) : null}
 
-      <div className="border-border bg-background sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t py-3">
-        <span className="text-muted-foreground text-sm" aria-live="polite">
-          {changes.length === 0 ? 'No unsaved changes.' : `${changes.length} unsaved change${changes.length === 1 ? '' : 's'}.`}
-        </span>
-        <span className="flex gap-2">
-          <Button type="button" variant="outline" disabled={busy || changes.length === 0} onClick={() => setStaged({})}>Discard</Button>
-          <Button type="button" disabled={busy || changes.length === 0} onClick={() => void apply()}>{busy ? 'Applying…' : 'Apply'}</Button>
-        </span>
-      </div>
+      <UnsavedBar count={changes.length} busy={busy} onDiscard={() => setStaged({})} onApply={() => void apply()} />
 
       <section aria-labelledby="effective-heading" className="space-y-2">
         <h3 id="effective-heading" className="text-sm font-semibold">Effective access</h3>

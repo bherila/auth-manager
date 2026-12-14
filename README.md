@@ -58,7 +58,7 @@ granting an OAuth client here never creates an account or permissions inside a
 connected application.
 
 Each registered application has an [access list](docs/application-access-lists.md)
-that allows or denies Everyone, All users, Administrators, [access groups](docs/access-groups.md)
+that allows or denies Everyone, Authenticated Users, Administrators, [access groups](docs/access-groups.md)
 and individual people; a deny wins. It decides sign-in only, never what a person can do
 inside the application. A group can also be [default access](docs/default-access.md):
 every new account joins it automatically, and taking someone out of it is remembered.
