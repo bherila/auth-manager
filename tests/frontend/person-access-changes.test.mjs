@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { NOTHING_STAGED, planAccessChanges, stagedCount, unstage } from '../../resources/js/admin-directory/person-access-changes.ts';
+import { NOTHING_STAGED, planAccessChanges, shownOwnChoice, stagedCount, unstage } from '../../resources/js/admin-directory/person-access-changes.ts';
 
 const context = {
   userId: 7,
@@ -62,4 +62,11 @@ test('unstaging drops exactly one change, and the count follows', () => {
   assert.deepEqual(staged.groups, { 1: false, 2: true }, 'the original is left alone');
   assert.equal(stagedCount(unstage(unstage(afterGroup, { kind: 'own', key: 'notes' }), { kind: 'client', id: 'client-a' })), 1);
   assert.equal(stagedCount(NOTHING_STAGED), 0);
+});
+
+test('a staged Not listed shows as Not listed, not as the saved choice', () => {
+  const staged = { app: own('app', 'allow', null) };
+  assert.equal(shownOwnChoice(staged, 'app', 'allow'), null);
+  assert.equal(shownOwnChoice(staged, 'other', 'deny'), 'deny');
+  assert.equal(shownOwnChoice({ app: own('app', null, 'deny') }, 'app', null), 'deny');
 });

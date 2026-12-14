@@ -7,7 +7,7 @@ import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 
 import { EffectPill } from './access-list-parts';
-import type { OwnChange, OwnChoice } from './person-access-changes';
+import { shownOwnChoice, type OwnChange, type OwnChoice } from './person-access-changes';
 import type { AccessEntry, DirectoryUser } from './types';
 import { errorText } from './types';
 
@@ -68,8 +68,8 @@ export function PersonApplications({ user, revision, busy, staged, onStage, onEr
     <ul className="border-border divide-border divide-y rounded-md border" data-test="admin-person-applications">
       {applications.map((application) => {
         const saved: OwnChoice = application.own?.effect ?? null;
-        const own: OwnChoice = staged[application.key]?.to ?? saved;
-        const unsaved = application.key in staged;
+        const own = shownOwnChoice(staged, application.key, saved);
+        const unsaved = Object.hasOwn(staged, application.key);
 
         return (
           <li key={application.key} className="flex flex-wrap items-start gap-3 px-3 py-2 text-sm">

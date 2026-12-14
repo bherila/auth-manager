@@ -39,6 +39,14 @@ interface PlanContext {
   clients: { id: string; name: string }[];
 }
 
+/**
+ * The own-entry choice to show for one application: the staged one when there is a change,
+ * including a staged Not listed (null), and otherwise the saved one.
+ */
+export function shownOwnChoice(own: Record<string, OwnChange>, key: string, saved: OwnChoice): OwnChoice {
+  return Object.hasOwn(own, key) ? own[key].to : saved;
+}
+
 export function stagedCount(staged: StagedAccess): number {
   return Object.keys(staged.groups).length + Object.keys(staged.own).length + Object.keys(staged.clients).length;
 }
