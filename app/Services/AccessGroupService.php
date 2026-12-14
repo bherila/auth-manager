@@ -502,6 +502,10 @@ class AccessGroupService
 
     private function assertNameAvailable(string $name, ?AccessGroup $except = null): void
     {
+        $reserved = AccessGroup::reservedName($name);
+        if ($reserved !== null) {
+            throw ValidationException::withMessages(['name' => "\"{$reserved}\" is a built-in name on access lists. Choose another name for the group."]);
+        }
         $taken = AccessGroup::query()
             ->where('name', $name)
             ->when($except !== null, static fn ($query) => $query->whereKeyNot($except->getKey()))

@@ -9,6 +9,11 @@ Provider administrators manage groups under **Groups** on the **People and group
 the JSON API below. Groups are available on every profile; an instance with no groups behaves
 exactly as before.
 
+Group names are unique. A new or renamed group can't take a built-in principal's name
+(**Everyone**, **Authenticated Users**, **Administrators**, or the old label **All users**),
+ignoring case and spacing, so an access list never shows two principals that read the same. A
+group that already has one of these names keeps it and can still change its description.
+
 ## How a group reaches an application
 
 Only through an entry for it on the application's access list. The group itself holds no

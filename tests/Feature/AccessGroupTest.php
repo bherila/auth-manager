@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use BWH\AuthManager\Models\AccessGroup;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
@@ -221,6 +222,26 @@ class AccessGroupTest extends TestCase
         $this->assertSame([
             ['key' => $denied->key, 'name' => 'Denied Application', 'effect' => 'deny', 'via_group_id' => null, 'via_group_name' => null],
         ], $groups[$outer]['applications']);
+    }
+
+    public function test_a_new_or_renamed_group_cannot_take_a_built_in_name(): void
+    {
+        foreach (['Everyone', '  authenticated   USERS ', 'administrators', 'All Users'] as $name) {
+            $this->asAdmin()->postJson('/api/admin/groups', ['name' => $name, 'description' => null])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('name');
+        }
+        $group = $this->group('Staff');
+        $this->asAdmin()->patchJson("/api/admin/groups/{$group}", ['name' => 'Everyone', 'description' => null])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('name');
+        $this->assertSame(['Staff'], AccessGroup::query()->pluck('name')->all());
+
+        // A group that already has one keeps it, and can still change its description.
+        $existing = AccessGroup::query()->create(['name' => 'Administrators'])->id;
+        $this->asAdmin()->patchJson("/api/admin/groups/{$existing}", ['name' => 'Administrators', 'description' => 'Older than the rule'])
+            ->assertOk()
+            ->assertJsonPath('group.description', 'Older than the rule');
     }
 
     public function test_a_group_can_be_renamed_and_described(): void
