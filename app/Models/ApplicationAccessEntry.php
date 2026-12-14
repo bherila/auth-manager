@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * One entry of an application's access list (docs/application-access-lists.md): All users, a
+ * One entry of an application's access list (docs/application-access-lists.md): Authenticated Users, a
  * group or a person is allowed or denied a verb on a registered application. Written only
  * through {@see ApplicationAccessLists}, which keeps `oauth_client_grants` in line with it.
  *

@@ -1,7 +1,8 @@
 # API authorization: the provider as authorization server for application APIs
 
-**Status: Approved (owner, 2026-10-27)**, after an independent adversarial review (see Review dispositions). Nothing
-here is implemented. This replaces the direction of #68
+**Status: Approved (owner, 2026-10-27)**, after an independent adversarial review (see Review dispositions). Only the
+sign-in authentication context is implemented (section 2, slice P2, without the catalog's
+`requires_recent_authentication`); nothing else here is. This replaces the direction of #68
 (retire the `resource` profile): its pieces become the starting point instead.
 
 ## Summary
@@ -994,11 +995,9 @@ The questions this proposal left open are decided; the sections above reflect th
 Found while inventorying what a dedicated product instance needs before its applications can
 drop their own login code. None is designed here.
 
-1. **Second factor after a password.** The emailed code is only a primary sign-in method; it
-   cannot be required after a password. Needed for `acr:mfa`. The shared relying-side
-   package's local-credential login already implements password followed by an emailed code
-   (its two-factor challenge service and routes), so the provider should reuse that code
-   rather than write the flow afresh.
+1. **Second factor after a password.** Implemented, off by default per instance
+   (`AUTH_MANAGER_REQUIRE_CODE_AFTER_PASSWORD`; see `deployment.md#sign-in-methods`). Needed for
+   `acr:mfa`.
 2. **Forced fresh sign-in.** Covered by section 2 (`auth_time`, `amr`, `acr`, `prompt=login`,
    `max_age`, `acr_values`).
 3. **Self-service account lifecycle.** Registration, email verification and email change are

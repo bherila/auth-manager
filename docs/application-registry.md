@@ -31,7 +31,7 @@ An administrator chooses an application's icon on **Administration → Applicati
 **Registration** tab, in one of three ways:
 
 - **Upload** a PNG, JPEG, GIF or WebP up to 1 MB and 16–4096 pixels a side.
-- **Find on the site**: the provider reads the home page of the launch URL's origin and lists the
+- **Find on** the launch URL's host: the provider reads the home page of the launch URL's origin and lists the
   icons it declares: `apple-touch-icon`, the web app manifest's icons, `rel="icon"` links, and the
   conventional `/apple-touch-icon.png`, larger first. Choosing one imports it. Only
   HTTPS on port 443 is fetched, directly and never through a proxy (`HTTPS_PROXY` is ignored), to an
@@ -150,4 +150,4 @@ The instance registry does not publish application data, provision user projecti
 or authorize delegated application writes. A future delegated API integration must
 establish its own trusted destination, actor proof and application authorization.
 
-Registry tables, client mappings, and their transaction use the configured Passport connection so the mapping foreign key and relationships stay with OAuth clients. Provider audit records and existing subject grants remain on the provider database; launch reads fetch granted client IDs before querying Passport. This does not change the existing grant-table migration or make cross-database auditing a distributed transaction. Existing grant storage must already be configured compatibly before enabling registry navigation.
+Registry tables, client mappings, and their transaction use the configured Passport connection so the mapping foreign key and relationships stay with OAuth clients. Provider audit records and existing subject grants remain on the provider database; launch reads fetch granted client IDs before querying Passport. This does not change the existing grant-table migration or make cross-database auditing a distributed transaction. Existing grant storage must already be configured compatibly before enabling registry navigation. [Access lists](application-access-lists.md) keep their entries on the provider database with a foreign key to `registered_applications`, so they need the registry on the same database: a separate Passport database supports neither registering an application whose clients people already hold nor any list entry.

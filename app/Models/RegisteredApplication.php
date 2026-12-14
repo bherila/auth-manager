@@ -25,12 +25,6 @@ class RegisteredApplication extends Model
         return ['enabled' => 'boolean', 'access_list_enabled_at' => 'immutable_datetime', 'default_invite_allowance' => 'integer'];
     }
 
-    /** Whether the application's access list decides who may sign in (docs/application-access-lists.md). */
-    public function hasActiveAccessList(): bool
-    {
-        return $this->access_list_enabled_at !== null;
-    }
-
     public function clients(): BelongsToMany
     {
         return $this->belongsToMany(PassportClient::class, 'registered_application_clients', 'registered_application_id', 'oauth_client_id');

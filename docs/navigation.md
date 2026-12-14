@@ -4,7 +4,7 @@ Every signed-in provider page shares one frame:
 
 - A top bar with the provider's name, the **application switcher**, the account, and sign out.
 - A sidebar of the provider's own pages. **You**: your applications, account and security, and
-  application access where delegated access is on. **Administration**, for provider
+  application access where delegated access and registry launch are both on. **Administration**, for provider
   administrators only: People, Groups, Applications, Audit log, Identity lifecycle and Mail delivery.
   On a narrow screen the sidebar opens from the menu button.
 
@@ -16,4 +16,5 @@ The sidebar is a convenience. Each page still authorizes itself; hiding Administ
 who is not an administrator protects nothing on its own.
 
 Guests, and accounts that cannot sign in, see pages without the frame. The layout is
-`resources/views/layouts/shell.blade.php`; its data comes from `app/Support/ProviderNavigation.php`.
+`resources/views/layouts/shell.blade.php`; its data comes from `app/Support/ProviderNavigation.php`,
+and `resources/js/shell.tsx` mounts the switcher.

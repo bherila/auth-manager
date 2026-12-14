@@ -8,10 +8,12 @@ use BWH\Auth\OAuth\DelegatedAccess\DelegatedContract;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Mail\AccessInvitationMail;
 use BWH\AuthManager\Models\AccessInvitation;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\DelegatedAccess\DelegatedAccessTransport;
 use BWH\AuthManager\Services\DirectoryAdminService;
 use BWH\AuthManager\Services\IdentityTombstonePurger;
@@ -455,7 +457,11 @@ class AccessInvitationTest extends TestCase
     public function test_a_new_person_joins_the_default_groups_but_an_existing_account_accepting_does_not(): void
     {
         $default = DB::table('access_groups')->insertGetId(['name' => 'Everyone', 'auto_join' => true, 'created_at' => now(), 'updated_at' => now()]);
-        DB::table('access_group_clients')->insert(['access_group_id' => $default, 'oauth_client_id' => $this->clients['other-app']->id, 'created_at' => now(), 'updated_at' => now()]);
+        // The default group reaches other-app through a group entry on its access list.
+        $otherApp = RegisteredApplication::query()->where('key', 'other-app')->sole();
+        app(ApplicationAccessLists::class)->put($otherApp, ApplicationAccessEntry::PRINCIPAL_GROUP, ApplicationAccessEntry::EFFECT_ALLOW,
+            ApplicationAccessEntry::SOURCE_ADMINISTRATOR, groupId: $default);
+        app(ApplicationAccessLists::class)->reconcileApplication($otherApp);
 
         $this->confirm();
         $person = $this->acceptAsNewPerson($this->inviteAndGetLink('Default.Person@example.test'));

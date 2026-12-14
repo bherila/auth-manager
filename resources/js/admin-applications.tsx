@@ -9,19 +9,19 @@ import type { RegisteredApplication, RegistryResponse } from '@/admin-applicatio
 import { InviteCodes, InviteRules } from '@/admin-directory/access-list-parts';
 import type { AccessGroup, AccessListResponse, GroupsResponse } from '@/admin-directory/types';
 import { errorText } from '@/admin-directory/types';
+import { ConfirmProvider } from '@/components/confirm-dialog';
+import { TabList, tabIds } from '@/components/tab-list';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 import { webUrl } from '@/lib/safe-url';
 
-type Filter = 'all' | 'list' | 'grants' | 'disabled';
+type Filter = 'all' | 'disabled';
 type Tab = 'security' | 'registration' | 'invitations' | 'codes';
 
 const FILTERS: { id: Filter; label: string }[] = [
   { id: 'all', label: 'All' },
-  { id: 'list', label: 'Access list' },
-  { id: 'grants', label: 'Grants and groups' },
   { id: 'disabled', label: 'Disabled' },
 ];
 
@@ -69,10 +69,7 @@ function ApplicationsList({ applications, selectedKey, onSelect, onNew }: {
     const text = search.trim().toLowerCase();
 
     return applications.filter((application) => (text === '' || application.name.toLowerCase().includes(text) || application.key.includes(text) || application.launch_url.toLowerCase().includes(text))
-      && (filter === 'all'
-        || (filter === 'list' && application.access_list_active)
-        || (filter === 'grants' && !application.access_list_active)
-        || (filter === 'disabled' && !application.enabled)));
+      && (filter === 'all' || !application.enabled));
   }, [applications, search, filter]);
 
   return (
@@ -106,7 +103,6 @@ function ApplicationsList({ applications, selectedKey, onSelect, onNew }: {
               </span>
             </span>
             <span className="flex flex-col items-end gap-1">
-              {application.access_list_active ? <Badge tone="primary">Access list</Badge> : <Badge>Grants</Badge>}
               {!application.enabled ? <Badge tone="warning">Disabled</Badge> : null}
             </span>
           </li>
@@ -133,7 +129,6 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
   const base = appPath(`/api/admin/applications/${encodeURIComponent(application.key)}/access`);
   const [list, setList] = useState<AccessListResponse | null>(null);
   const [busy, setBusy] = useState(false);
-  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ security: null, registration: null, invitations: null, codes: null });
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
 
@@ -166,21 +161,7 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
     }
   }
 
-  function onTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number): void {
-    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-    if (step === 0) return;
-    event.preventDefault();
-    const next = TABS[(index + step + TABS.length) % TABS.length].id;
-    onTab(next);
-    tabRefs.current[next]?.focus();
-  }
-
-  const summary = { key: application.key, name: application.name, access_list_active: application.access_list_active, entry_count: list?.entries.length ?? 0 };
-  const needsList = (
-    <p className="text-muted-foreground border-border rounded-md border border-dashed p-4 text-sm">
-      Invite rules and codes belong to an access list. Switch {application.name} to its list on the Security tab first.
-    </p>
-  );
+  const summary = { key: application.key, name: application.name, entry_count: list?.entries.length ?? 0 };
 
   return (
     <div className="space-y-5">
@@ -198,7 +179,6 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
             </a>
           </p>
           <div className="mt-2 flex flex-wrap gap-1">
-            {application.access_list_active ? <Badge tone="primary">Access list</Badge> : <Badge>Grants and groups</Badge>}
             {application.enabled ? null : <Badge tone="warning">Disabled</Badge>}
             {application.sign_up_enabled ? <Badge>Sign-up enabled</Badge> : null}
             <Badge>{application.people} {application.people === 1 ? 'person' : 'people'}</Badge>
@@ -206,18 +186,9 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
         </div>
       </header>
 
-      <div role="tablist" aria-label={application.name} className="border-border flex gap-1 overflow-x-auto border-b">
-        {TABS.map((item, index) => (
-          <button key={item.id} ref={(element) => { tabRefs.current[item.id] = element; }} type="button" role="tab"
-            id={`app-tab-${item.id}`} aria-controls={`app-panel-${item.id}`} aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1}
-            onClick={() => onTab(item.id)} onKeyDown={(event) => onTabKey(event, index)}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${tab === item.id ? 'border-primary' : 'text-muted-foreground border-transparent hover:text-foreground'}`}>
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <TabList label={application.name} idPrefix="app" items={TABS} value={tab} onChange={onTab} />
 
-      <div role="tabpanel" id={`app-panel-${tab}`} aria-labelledby={`app-tab-${tab}`}>
+      <div role="tabpanel" id={tabIds('app', tab).panel} aria-labelledby={tabIds('app', tab).tab}>
         {tab === 'registration' ? (
           <RegistrationTab key={application.key} application={application} registry={registry} onSaved={onApplication} onError={onError} />
         ) : list === null ? (
@@ -225,7 +196,7 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
         ) : tab === 'security' ? (
           <SecurityTab key={application.key} application={application} list={list} groups={groups} base={base}
             onList={setList} onReload={reload} onChanged={onChanged} onError={onError} />
-        ) : !list.application.access_list_active ? needsList : tab === 'invitations' ? (
+        ) : tab === 'invitations' ? (
           <InviteRules summary={summary} list={list} groups={groups} base={base} busy={busy} run={run} />
         ) : (
           <InviteCodes summary={summary} list={list} base={base} busy={busy} run={run} />
@@ -298,7 +269,7 @@ function ApplicationsPage() {
         {message !== null ? <p className="border-success bg-success/10 text-success rounded-md border p-3 text-sm">{message}</p> : null}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <div className={selected !== null || creating ? 'hidden lg:block' : ''}>
           <ApplicationsList applications={registry.applications} selectedKey={selected?.key ?? null} onSelect={select}
             onNew={() => { setSelection({ key: null, tab: 'security' }); setCreating(true); }} />
@@ -332,5 +303,5 @@ function ApplicationsPage() {
 
 const mount = document.getElementById('applications-admin-mount');
 if (mount !== null) {
-  createRoot(mount).render(<ApplicationsPage />);
+  createRoot(mount).render(<ConfirmProvider><ApplicationsPage /></ConfirmProvider>);
 }

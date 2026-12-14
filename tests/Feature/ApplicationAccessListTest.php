@@ -7,6 +7,7 @@ use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
+use BWH\AuthManager\Services\AccessLists\LegacyAccessUpgrade;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryArchive;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
 use BWH\AuthManager\Services\OAuthClientGrantService;
@@ -47,25 +48,23 @@ class ApplicationAccessListTest extends TestCase
         $this->assertSame(0, ApplicationAccessEntry::query()->count());
     }
 
-    public function test_an_import_preview_writes_nothing_and_apply_moves_grants_and_group_links_onto_the_list(): void
+    public function test_the_legacy_upgrade_moves_grants_and_group_links_onto_the_list_without_changing_access(): void
     {
-        [$application, $clientId] = $this->application();
+        [$application, $clientId] = $this->application(legacy: true);
         $direct = User::factory()->create(['user_role' => 'user']);
         $member = User::factory()->create(['user_role' => 'user']);
-        app(OAuthClientGrantService::class)->grant((string) $direct->id, $clientId);
-        $group = $this->group('Staff', clients: [$clientId], members: [$member]);
+        $group = $this->group('Staff', members: [$member]);
+        $this->legacyGrant($direct, $clientId, direct: true);
+        $this->legacyGrant($member, $clientId, direct: false);
+        $this->legacyLink($group, $clientId);
+        $upgrade = app(LegacyAccessUpgrade::class);
+        $this->assertTrue($upgrade->pending());
 
-        $this->artisan('auth-manager:access-lists', ['action' => 'import', 'application' => $application->key])->assertSuccessful()->run();
-        $this->assertSame(0, ApplicationAccessEntry::query()->count());
-        $this->assertDatabaseHas('access_group_clients', ['access_group_id' => $group, 'oauth_client_id' => $clientId]);
-        $this->assertFalse($application->fresh()->hasActiveAccessList());
+        $result = $upgrade->run();
 
-        $result = app(AccessListAdministration::class)->activate($application, apply: true);
-
-        $this->assertSame([], $result['granted']);
-        $this->assertSame([], $result['revoked']);
-        $this->assertSame(1, $result['group_links']);
-        $this->assertTrue($application->fresh()->hasActiveAccessList());
+        $this->assertSame([['key' => $application->key, 'entries' => 2, 'everyone' => false, 'granted' => 0, 'revoked' => 0]], $result['applications']);
+        $this->assertFalse($upgrade->pending());
+        $this->assertNotNull($application->fresh()->access_list_enabled_at);
         $this->assertDatabaseHas('application_access_entries', ['principal_key' => 'person:'.$direct->id, 'effect' => 'allow', 'source' => 'migration']);
         $this->assertDatabaseHas('application_access_entries', ['principal_key' => 'group:'.$group, 'effect' => 'allow', 'source' => 'migration']);
         $this->assertDatabaseMissing('access_group_clients', ['access_group_id' => $group]);
@@ -74,27 +73,27 @@ class ApplicationAccessListTest extends TestCase
         $this->assertDatabaseHas('oauth_client_grants', ['subject' => $direct->id, 'oauth_client_id' => $clientId, 'direct' => true]);
         $this->assertDatabaseHas('oauth_client_grants', ['subject' => $member->id, 'oauth_client_id' => $clientId, 'direct' => false]);
         $this->artisan('auth-manager:access-lists', ['action' => 'diff', 'application' => $application->key])->assertSuccessful()->run();
-        $this->assertDatabaseHas('auth_audit_log', ['event' => AccessListAdministration::EVENT_ACTIVATED]);
+        $this->assertDatabaseHas('auth_audit_log', ['event' => LegacyAccessUpgrade::EVENT_ACTIVATED]);
+
+        $this->assertSame([], $upgrade->run()['applications'], 'A second run has nothing left to move.');
     }
 
-    public function test_an_import_previews_the_clients_a_person_gains_when_an_entry_covers_the_whole_application(): void
+    public function test_the_legacy_upgrade_gives_a_person_every_client_of_an_application_they_held_one_of(): void
     {
-        [$application, $web, $mobile] = $this->application(clients: 2);
+        [, $web, $mobile] = $this->application(clients: 2, legacy: true);
         $person = User::factory()->create(['user_role' => 'user']);
-        app(OAuthClientGrantService::class)->grant((string) $person->id, $web);
+        $this->legacyGrant($person, $web, direct: true);
+        $this->assertFalse($this->allows($person, $mobile));
 
-        $preview = app(AccessListAdministration::class)->activate($application, apply: false);
+        $result = app(LegacyAccessUpgrade::class)->run();
 
-        $this->assertSame([['subject' => (string) $person->id, 'oauth_client_id' => $mobile]], $preview['granted']);
-        $this->assertFalse($this->allows($person, $mobile), 'A preview grants nothing.');
-
-        app(AccessListAdministration::class)->activate($application, apply: true);
+        $this->assertSame(1, $result['applications'][0]['granted']);
         $this->assertTrue($this->allows($person, $mobile));
     }
 
     public function test_all_users_grants_every_account_including_new_ones_and_removing_it_revokes_their_tokens(): void
     {
-        [$application, $clientId] = $this->activeApplication();
+        [$application, $clientId] = $this->application();
         $existing = User::factory()->create(['user_role' => 'user']);
 
         $this->asAdmin()->putJson("/api/admin/applications/{$application->key}/access/entries", ['principal' => 'all_users', 'effect' => 'allow'])
@@ -107,7 +106,7 @@ class ApplicationAccessListTest extends TestCase
             'name' => 'New Person', 'email' => 'new.person@example.test', 'password' => 'correct horse battery staple', 'password_confirmation' => 'correct horse battery staple',
             'enabled' => true, 'client_ids' => [],
         ])->assertCreated()->json('user.id');
-        $this->assertTrue($this->allows(User::query()->findOrFail($created), $clientId), 'A new account is one of All users.');
+        $this->assertTrue($this->allows(User::query()->findOrFail($created), $clientId), 'A new account is one of Authenticated Users.');
         $token = $this->accessToken($existing, $clientId);
 
         $entry = ApplicationAccessEntry::query()->where('principal', 'all_users')->firstOrFail();
@@ -120,7 +119,7 @@ class ApplicationAccessListTest extends TestCase
 
     public function test_all_users_cannot_be_denied(): void
     {
-        [$application] = $this->activeApplication();
+        [$application] = $this->application();
 
         $this->asAdmin()->putJson("/api/admin/applications/{$application->key}/access/entries", ['principal' => 'all_users', 'effect' => 'deny'])
             ->assertUnprocessable();
@@ -129,7 +128,7 @@ class ApplicationAccessListTest extends TestCase
 
     public function test_a_person_deny_beats_all_users_and_their_groups_and_revokes_their_tokens(): void
     {
-        [$application, $clientId] = $this->activeApplication();
+        [$application, $clientId] = $this->application();
         $person = User::factory()->create(['user_role' => 'user']);
         $group = $this->group('Staff', members: [$person]);
         $this->entry($application, ['principal' => 'all_users', 'effect' => 'allow']);
@@ -151,7 +150,7 @@ class ApplicationAccessListTest extends TestCase
 
     public function test_a_group_deny_beats_a_person_allow(): void
     {
-        [$application, $clientId] = $this->activeApplication();
+        [$application, $clientId] = $this->application();
         $person = User::factory()->create(['user_role' => 'user']);
         $group = $this->group('Suspended', members: [$person]);
         $this->entry($application, ['principal' => 'person', 'subject' => $person->id, 'effect' => 'allow']);
@@ -166,7 +165,7 @@ class ApplicationAccessListTest extends TestCase
 
     public function test_an_invitation_never_undoes_a_deny_but_an_administrator_grant_does(): void
     {
-        [$application, $clientId] = $this->activeApplication();
+        [$application, $clientId] = $this->application();
         $person = User::factory()->create(['user_role' => 'user']);
         $this->entry($application, ['principal' => 'person', 'subject' => $person->id, 'effect' => 'deny']);
 
@@ -180,7 +179,7 @@ class ApplicationAccessListTest extends TestCase
 
     public function test_a_direct_grant_and_revocation_on_a_governed_client_are_person_entries_covering_every_client(): void
     {
-        [$application, $web, $mobile] = $this->activeApplication(clients: 2);
+        [$application, $web, $mobile] = $this->application(clients: 2);
         $person = User::factory()->create(['user_role' => 'user']);
 
         $this->asAdmin()->putJson("/api/admin/users/{$person->id}/clients/{$web}")->assertOk();
@@ -194,13 +193,13 @@ class ApplicationAccessListTest extends TestCase
         $this->assertDatabaseMissing('application_access_entries', ['principal_key' => 'person:'.$person->id]);
     }
 
-    public function test_linking_a_governed_application_to_a_group_writes_a_group_entry_and_membership_follows_it(): void
+    public function test_a_group_entry_allows_its_members_as_membership_changes(): void
     {
-        [$application, $clientId] = $this->activeApplication();
+        [$application, $clientId] = $this->application();
         $person = User::factory()->create(['user_role' => 'user']);
-        $group = $this->group('Staff', clients: [$clientId]);
+        $group = $this->group('Staff');
 
-        $this->assertDatabaseMissing('access_group_clients', ['access_group_id' => $group]);
+        $this->entry($application, ['principal' => 'group', 'group_id' => $group, 'effect' => 'allow']);
         $this->assertDatabaseHas('application_access_entries', ['principal_key' => 'group:'.$group, 'effect' => 'allow']);
 
         $this->asAdmin()->putJson("/api/admin/groups/{$group}/members/{$person->id}")->assertOk();
@@ -211,14 +210,15 @@ class ApplicationAccessListTest extends TestCase
         $this->assertFalse($this->allows($person, $clientId));
 
         $this->asAdmin()->putJson("/api/admin/groups/{$group}/members/{$person->id}")->assertOk();
-        $this->asAdmin()->deleteJson("/api/admin/groups/{$group}/clients/{$clientId}")->assertOk();
+        $entry = ApplicationAccessEntry::query()->where('principal_key', 'group:'.$group)->firstOrFail();
+        $this->asAdmin()->deleteJson("/api/admin/applications/{$application->key}/access/entries/{$entry->id}")->assertOk();
         $this->assertFalse($this->allows($person, $clientId));
         $this->assertDatabaseMissing('application_access_entries', ['principal_key' => 'group:'.$group]);
     }
 
     public function test_deleting_a_group_removes_its_entries_and_what_only_they_allowed(): void
     {
-        [$application, $clientId] = $this->activeApplication();
+        [$application, $clientId] = $this->application();
         $person = User::factory()->create(['user_role' => 'user']);
         $group = $this->group('Staff', members: [$person]);
         $this->entry($application, ['principal' => 'group', 'group_id' => $group, 'effect' => 'allow']);
@@ -232,7 +232,7 @@ class ApplicationAccessListTest extends TestCase
 
     public function test_a_test_login_is_matched_only_by_an_entry_for_that_person(): void
     {
-        [$application, $clientId] = $this->activeApplication();
+        [$application, $clientId] = $this->application();
         $this->entry($application, ['principal' => 'all_users', 'effect' => 'allow']);
         $tester = User::factory()->create(['user_role' => 'user', 'is_test_login' => true]);
         app(ApplicationAccessLists::class)->reconcilePerson((string) $tester->id, $application);
@@ -244,43 +244,9 @@ class ApplicationAccessListTest extends TestCase
         $this->assertDatabaseHas('application_access_entries', ['principal_key' => 'person:'.$tester->id, 'source' => 'test_login']);
     }
 
-    public function test_an_entry_needs_an_active_list(): void
-    {
-        [$application] = $this->application();
-
-        $this->asAdmin()->putJson("/api/admin/applications/{$application->key}/access/entries", ['principal' => 'all_users', 'effect' => 'allow'])
-            ->assertUnprocessable();
-    }
-
-    public function test_deactivating_returns_entries_to_grants_and_group_links_without_changing_access(): void
-    {
-        [$application, $clientId] = $this->activeApplication();
-        $direct = User::factory()->create(['user_role' => 'user']);
-        $member = User::factory()->create(['user_role' => 'user']);
-        $group = $this->group('Staff', members: [$member]);
-        $this->entry($application, ['principal' => 'person', 'subject' => $direct->id, 'effect' => 'allow']);
-        $this->entry($application, ['principal' => 'group', 'group_id' => $group, 'effect' => 'allow']);
-        $this->entry($application, ['principal' => 'all_users', 'effect' => 'allow']);
-
-        $this->artisan('auth-manager:access-lists', ['action' => 'deactivate', 'application' => $application->key])->assertFailed()->run();
-
-        $entry = ApplicationAccessEntry::query()->where('principal', 'all_users')->firstOrFail();
-        $this->asAdmin()->deleteJson("/api/admin/applications/{$application->key}/access/entries/{$entry->id}")->assertOk();
-        $this->artisan('auth-manager:access-lists', ['action' => 'deactivate', 'application' => $application->key])->assertSuccessful()->run();
-
-        $this->assertFalse($application->fresh()->hasActiveAccessList());
-        $this->assertSame(0, ApplicationAccessEntry::query()->count());
-        $this->assertDatabaseHas('access_group_clients', ['access_group_id' => $group, 'oauth_client_id' => $clientId]);
-        $this->assertTrue($this->allows($direct, $clientId));
-        $this->assertTrue($this->allows($member, $clientId));
-
-        $this->asAdmin()->deleteJson("/api/admin/groups/{$group}/members/{$member->id}")->assertOk();
-        $this->assertFalse($this->allows($member, $clientId), 'Group links govern again.');
-    }
-
     public function test_diff_reports_and_repairs_a_grant_written_around_the_list(): void
     {
-        [$application, $clientId] = $this->activeApplication();
+        [$application, $clientId] = $this->application();
         $stray = User::factory()->create(['user_role' => 'user']);
         DB::table('oauth_client_grants')->insert(['subject' => $stray->id, 'oauth_client_id' => $clientId, 'direct' => true, 'created_at' => now(), 'updated_at' => now()]);
 
@@ -291,20 +257,32 @@ class ApplicationAccessListTest extends TestCase
         $this->assertFalse($this->allows($stray, $clientId));
     }
 
-    public function test_an_application_without_a_list_keeps_grants_and_groups(): void
+    public function test_a_client_outside_every_application_keeps_plain_grants_and_its_group_links_become_direct_grants(): void
     {
-        [, $clientId] = $this->application();
-        $person = User::factory()->create(['user_role' => 'user']);
-        $group = $this->group('Staff', clients: [$clientId], members: [$person]);
+        $clientId = $this->client();
+        $direct = User::factory()->create(['user_role' => 'user']);
+        $member = User::factory()->create(['user_role' => 'user']);
+        $group = $this->group('Staff', members: [$member]);
+        $this->assertTrue(app(OAuthClientGrantService::class)->grant((string) $direct->id, $clientId));
+        $this->legacyGrant($member, $clientId, direct: false);
+        $this->legacyLink($group, $clientId);
 
-        $this->assertDatabaseHas('access_group_clients', ['access_group_id' => $group, 'oauth_client_id' => $clientId]);
-        $this->assertTrue($this->allows($person, $clientId));
+        $result = app(LegacyAccessUpgrade::class)->run();
+
+        $this->assertSame(['applications' => [], 'links_retired' => 1, 'grants_kept' => 1], $result);
+        $this->assertDatabaseMissing('access_group_clients', ['access_group_id' => $group]);
+        $this->assertDatabaseHas('oauth_client_grants', ['subject' => $direct->id, 'oauth_client_id' => $clientId, 'direct' => true]);
+        $this->assertDatabaseHas('oauth_client_grants', ['subject' => $member->id, 'oauth_client_id' => $clientId, 'direct' => true]);
+        $this->assertDatabaseHas('auth_audit_log', ['event' => LegacyAccessUpgrade::EVENT_LINKS_RETIRED]);
         $this->assertSame(0, ApplicationAccessEntry::query()->count());
+
+        $this->asAdmin()->deleteJson("/api/admin/groups/{$group}/members/{$member->id}")->assertOk();
+        $this->assertTrue($this->allows($member, $clientId), 'Leaving the group no longer takes away what its link gave.');
     }
 
     public function test_administrators_follows_the_provider_admin_role_as_it_changes(): void
     {
-        [$application, $clientId] = $this->activeApplication();
+        [$application, $clientId] = $this->application();
         $person = User::factory()->create(['user_role' => 'user']);
         $this->entry($application, ['principal' => 'administrators', 'effect' => 'allow'])
             ->assertJsonPath('entries.0.label', 'Administrators');
@@ -321,7 +299,7 @@ class ApplicationAccessListTest extends TestCase
 
     public function test_denying_administrators_keeps_them_out_whatever_else_allows_them(): void
     {
-        [$application, $clientId] = $this->activeApplication();
+        [$application, $clientId] = $this->application();
         $person = User::factory()->create(['user_role' => 'user']);
         $this->entry($application, ['principal' => 'all_users', 'effect' => 'allow']);
         $this->entry($application, ['principal' => 'person', 'subject' => $this->admin->id, 'effect' => 'allow']);
@@ -337,7 +315,7 @@ class ApplicationAccessListTest extends TestCase
 
     public function test_everyone_allows_every_account_and_cannot_be_denied(): void
     {
-        [$application, $clientId] = $this->activeApplication();
+        [$application, $clientId] = $this->application();
         $person = User::factory()->create(['user_role' => 'user']);
 
         $this->asAdmin()->putJson("/api/admin/applications/{$application->key}/access/entries", ['principal' => 'everyone', 'effect' => 'deny'])
@@ -349,36 +327,24 @@ class ApplicationAccessListTest extends TestCase
         $this->assertTrue(app(ApplicationAccessLists::class)->allowsSignUp($application->fresh()));
     }
 
-    public function test_importing_an_application_with_sign_up_needs_an_explicit_choice(): void
+    public function test_upgrading_an_application_with_sign_up_allows_everyone(): void
     {
-        [$application, $clientId] = $this->application();
+        [$application, $clientId] = $this->application(legacy: true);
         config(['auth-manager.application_registration.applications' => [$application->key]]);
         $person = User::factory()->create(['user_role' => 'user']);
 
-        $this->artisan('auth-manager:access-lists', ['action' => 'import', 'application' => $application->key, '--apply' => true])->assertFailed()->run();
-        $this->assertFalse($application->fresh()->hasActiveAccessList());
+        $this->artisan('auth-manager:access-lists', ['action' => 'upgrade'])->assertSuccessful()->run();
 
-        $this->artisan('auth-manager:access-lists', ['action' => 'import', 'application' => $application->key, '--apply' => true, '--everyone' => true])->assertSuccessful()->run();
+        $this->assertNotNull($application->fresh()->access_list_enabled_at);
         $this->assertDatabaseHas('application_access_entries', ['principal_key' => 'everyone', 'effect' => 'allow', 'source' => 'migration']);
+        $this->assertTrue(app(ApplicationAccessLists::class)->allowsSignUp($application->fresh()));
         $this->assertTrue($this->allows($person, $clientId), 'Everyone also allows every existing account.');
-    }
-
-    public function test_closing_sign_up_on_import_leaves_existing_access_alone(): void
-    {
-        [$application, $clientId] = $this->application();
-        config(['auth-manager.application_registration.applications' => [$application->key]]);
-        $person = User::factory()->create(['user_role' => 'user']);
-
-        $this->artisan('auth-manager:access-lists', ['action' => 'import', 'application' => $application->key, '--apply' => true, '--close-sign-up' => true])->assertSuccessful()->run();
-
-        $this->assertTrue($application->fresh()->hasActiveAccessList());
-        $this->assertFalse(app(ApplicationAccessLists::class)->allowsSignUp($application->fresh()));
-        $this->assertFalse($this->allows($person, $clientId));
+        $this->artisan('auth-manager:access-lists', ['action' => 'upgrade'])->assertSuccessful()->expectsOutputToContain('Every registered application has its access list')->run();
     }
 
     public function test_a_directory_copy_carries_access_lists_and_which_applications_they_govern(): void
     {
-        [$application, $clientId] = $this->activeApplication();
+        [$application, $clientId] = $this->application();
         $member = User::factory()->create(['user_role' => 'user']);
         $denied = User::factory()->create(['user_role' => 'user']);
         $group = $this->group('Staff', members: [$member, $denied]);
@@ -396,11 +362,11 @@ class ApplicationAccessListTest extends TestCase
         $this->artisan('auth-manager:access-lists', ['action' => 'diff', 'application' => $application->key])->assertSuccessful()->run();
     }
 
-    public function test_a_version_4_archive_imports_with_no_application_governed_by_a_list(): void
+    public function test_a_version_4_archive_is_moved_onto_access_lists_on_import(): void
     {
-        [$application, $clientId] = $this->application();
+        [$application, $clientId] = $this->application(legacy: true);
         $person = User::factory()->create(['user_role' => 'user']);
-        app(OAuthClientGrantService::class)->grant((string) $person->id, $clientId);
+        $this->legacyGrant($person, $clientId, direct: true);
         $snapshot = app(DirectoryTransfer::class)->snapshot();
         unset($snapshot['tables']['application_access_entries'], $snapshot['sequence_floors']['application_access_entries']);
         $snapshot['tables']['registered_applications'] = array_map(static function (array $row): array {
@@ -413,16 +379,17 @@ class ApplicationAccessListTest extends TestCase
 
         $archive = DirectoryArchive::decode($version4);
         $this->migrateTarget();
-        app(DirectoryTransfer::class)->import($archive['checksum'], $archive['payload'], true);
+        $report = app(DirectoryTransfer::class)->import($archive['checksum'], $archive['payload'], true);
 
-        $this->assertNull(DB::table('registered_applications')->where('key', $application->key)->value('access_list_enabled_at'));
-        $this->assertSame(0, DB::table('application_access_entries')->count());
+        $this->assertSame(1, $report['access_lists_created']);
+        $this->assertNotNull(DB::table('registered_applications')->where('key', $application->key)->value('access_list_enabled_at'));
+        $this->assertDatabaseHas('application_access_entries', ['principal_key' => 'person:'.$person->id, 'effect' => 'allow', 'source' => 'migration'], 'list-copy-target');
         $this->assertTrue($this->allows($person, $clientId));
     }
 
     public function test_a_copied_entry_that_does_not_match_its_principal_is_refused(): void
     {
-        [$application] = $this->activeApplication();
+        [$application] = $this->application();
         $person = User::factory()->create(['user_role' => 'user']);
         $this->entry($application, ['principal' => 'person', 'subject' => $person->id, 'effect' => 'allow']);
         $snapshot = app(DirectoryTransfer::class)->snapshot();
@@ -453,18 +420,13 @@ class ApplicationAccessListTest extends TestCase
         $this->artisan('migrate', ['--database' => 'list-copy-target', '--force' => true])->assertSuccessful()->run();
     }
 
-    /** @return array{0: RegisteredApplication, 1: string, 2?: string} */
-    private function activeApplication(int $clients = 1): array
-    {
-        $created = $this->application($clients);
-        app(AccessListAdministration::class)->activate($created[0], apply: true);
-        $created[0] = $created[0]->fresh();
-
-        return $created;
-    }
-
-    /** @return array{0: RegisteredApplication, 1: string, 2?: string} */
-    private function application(int $clients = 1): array
+    /**
+     * A registered application, governed by its access list. `$legacy` leaves it as an older
+     * directory had it: not yet upgraded, so `LegacyAccessUpgrade` still moves its grants.
+     *
+     * @return array{0: RegisteredApplication, 1: string, 2?: string}
+     */
+    private function application(int $clients = 1, bool $legacy = false): array
     {
         $application = RegisteredApplication::query()->create([
             'key' => 'example-'.Str::lower(Str::random(6)),
@@ -472,6 +434,9 @@ class ApplicationAccessListTest extends TestCase
             'launch_url' => 'https://app.example.test',
             'enabled' => true,
         ]);
+        if (! $legacy) {
+            $application->forceFill(['access_list_enabled_at' => now()])->save();
+        }
         $ids = [];
         for ($i = 0; $i < $clients; $i++) {
             $ids[] = $this->client();
@@ -495,23 +460,29 @@ class ApplicationAccessListTest extends TestCase
         return $this->actingAs($this->admin);
     }
 
-    /**
-     * @param  list<string>  $clients
-     * @param  list<User>  $members
-     */
-    private function group(string $name, array $clients = [], array $members = []): int
+    /** @param list<User> $members */
+    private function group(string $name, array $members = []): int
     {
         $id = (int) $this->asAdmin()->postJson('/api/admin/groups', ['name' => $name, 'description' => null])
             ->assertCreated()
             ->json('group.id');
-        foreach ($clients as $clientId) {
-            $this->asAdmin()->putJson("/api/admin/groups/{$id}/clients/{$clientId}")->assertOk();
-        }
         foreach ($members as $member) {
             $this->asAdmin()->putJson("/api/admin/groups/{$id}/members/{$member->id}")->assertOk();
         }
 
         return $id;
+    }
+
+    /** A grant row as the retired grants-and-groups model wrote it, around every list. */
+    private function legacyGrant(User $user, string $clientId, bool $direct): void
+    {
+        DB::table('oauth_client_grants')->insert(['subject' => $user->id, 'oauth_client_id' => $clientId, 'direct' => $direct, 'created_at' => now(), 'updated_at' => now()]);
+    }
+
+    /** A group-to-client link as the retired model kept it. */
+    private function legacyLink(int $groupId, string $clientId): void
+    {
+        DB::table('access_group_clients')->insert(['access_group_id' => $groupId, 'oauth_client_id' => $clientId, 'created_at' => now(), 'updated_at' => now()]);
     }
 
     private function allows(User $user, string $clientId): bool

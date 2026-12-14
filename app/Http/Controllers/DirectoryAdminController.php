@@ -7,6 +7,7 @@ use BWH\AuthManager\Models\EmergencyAccessDesignation;
 use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessGroupHierarchy;
 use BWH\AuthManager\Services\DirectoryAdminService;
 use BWH\AuthManager\Services\Federation\LinkedIdentities;
 use BWH\AuthManager\Services\ProviderAdministrators;
@@ -32,7 +33,8 @@ class DirectoryAdminController extends Controller
 
     /**
      * One page of the directory, newest filter first: a name or email fragment (or an exact
-     * subject), a status, a group, or one subject for a relying application's deep link. Each
+     * subject), a status, a group (with the members of groups nested in it, unless `direct`), or
+     * one subject for a relying application's deep link. Each
      * page costs a fixed number of queries however many people the directory holds.
      */
     public function index(Request $request): JsonResponse
@@ -41,11 +43,17 @@ class DirectoryAdminController extends Controller
             'search' => ['nullable', 'string', 'max:255'],
             'status' => ['nullable', 'string', Rule::in(['active', 'disabled', 'administrators'])],
             'group' => ['nullable', 'integer', 'min:1'],
+            'direct' => ['nullable', 'boolean'],
             'subject' => ['nullable', 'string', 'max:64'],
             'page' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:'.self::MAX_PER_PAGE],
         ]);
 
+        // A client of a registered application is decided by that application's access list.
+        $registered = DB::connection(config('passport.connection'))
+            ->table('registered_application_clients')
+            ->join('registered_applications', 'registered_applications.id', '=', 'registered_application_clients.registered_application_id')
+            ->pluck('registered_applications.key', 'registered_application_clients.oauth_client_id');
         $clients = PassportClient::query()
             ->where('revoked', false)
             ->orderBy('name')
@@ -53,6 +61,7 @@ class DirectoryAdminController extends Controller
             ->map(static fn (PassportClient $client): array => [
                 'id' => (string) $client->getKey(),
                 'name' => $client->name,
+                'application_key' => $registered[(string) $client->getKey()] ?? null,
             ])
             ->values();
 
@@ -317,8 +326,10 @@ class DirectoryAdminController extends Controller
         }
 
         if (isset($input['group'])) {
+            // Members through a nested group are members too, unless only the group's own are asked for.
+            $group = (int) $input['group'];
             $query->whereIn('id', DB::table('access_group_members')
-                ->where('access_group_id', (int) $input['group'])
+                ->whereIn('access_group_id', ($input['direct'] ?? false) ? [$group] : app(AccessGroupHierarchy::class)->withNested([$group]))
                 ->select('subject'));
         }
 
@@ -383,6 +394,7 @@ class DirectoryAdminController extends Controller
      *     client_ids:list<string>,
      *     direct_client_ids:list<string>,
      *     group_ids:list<int>,
+     *     inherited_group_ids:list<int>,
      *     opted_out_group_ids:list<int>
      * }
      */
@@ -412,6 +424,7 @@ class DirectoryAdminController extends Controller
      *     client_ids:list<string>,
      *     direct_client_ids:list<string>,
      *     group_ids:list<int>,
+     *     inherited_group_ids:list<int>,
      *     opted_out_group_ids:list<int>,
      *     linked_identities:list<array<string, mixed>>,
      *     emergency_access:bool
@@ -436,6 +449,9 @@ class DirectoryAdminController extends Controller
             ->orderBy('access_group_id')
             ->get(['subject', 'access_group_id'])
             ->groupBy(static fn (object $member): int => (int) $member->subject);
+        // One read of the nesting for the whole page: groups a person is in through a group nested
+        // in them, beyond the ones they joined.
+        $containing = app(AccessGroupHierarchy::class)->containingEdges();
         $optOuts = DB::table('access_group_opt_outs')
             ->whereIn('subject', $ids)
             ->orderBy('access_group_id')
@@ -453,9 +469,10 @@ class DirectoryAdminController extends Controller
         $emergency = EmergencyAccessDesignation::query()->whereIn('user_id', $ids)->pluck('user_id')
             ->map(static fn (mixed $id): int => (int) $id)->all();
 
-        return array_map(static function (User $user) use ($grants, $groups, $optOuts, $passkeys, $administrators, $bounces, $links, $emergency): array {
+        return array_map(static function (User $user) use ($grants, $groups, $containing, $optOuts, $passkeys, $administrators, $bounces, $links, $emergency): array {
             $id = (int) $user->getKey();
             $own = $grants->get($id, collect());
+            $joined = $groups->get($id, collect())->map(static fn (object $member): int => (int) $member->access_group_id)->values()->all();
 
             return [
                 'id' => $id,
@@ -480,10 +497,8 @@ class DirectoryAdminController extends Controller
                     ->map(static fn (object $grant): string => (string) $grant->oauth_client_id)
                     ->values()
                     ->all(),
-                'group_ids' => $groups->get($id, collect())
-                    ->map(static fn (object $member): int => (int) $member->access_group_id)
-                    ->values()
-                    ->all(),
+                'group_ids' => $joined,
+                'inherited_group_ids' => array_values(array_diff(AccessGroupHierarchy::closure($containing, $joined), $joined)),
                 'opted_out_group_ids' => $optOuts->get($id, collect())
                     ->map(static fn (object $optOut): int => (int) $optOut->access_group_id)
                     ->values()

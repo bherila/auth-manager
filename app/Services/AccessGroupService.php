@@ -6,7 +6,6 @@ use BWH\Auth\Models\AuthAuditLog;
 use BWH\Auth\Support\ClientIp;
 use BWH\AuthManager\Models\AccessGroup;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
-use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
@@ -16,20 +15,18 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Groups grant applications to their members, and nothing else: no roles, no application
- * permissions. A group's applications are expanded into the per-person `oauth_client_grants`
- * rows that sign-in already checks, so a change here takes effect exactly as a direct grant
- * or revocation would. A person keeps an application while a direct grant or any of their
- * groups still grants it; when the last one goes, their grant is removed and its tokens are
- * revoked.
+ * Groups name sets of people for application access lists (docs/application-access-lists.md),
+ * and nothing else: no roles, no application permissions. A group reaches an application only
+ * through an entry for it on that application's list, so every membership change recomputes
+ * the applications whose lists name the group, and the per-person `oauth_client_grants` rows
+ * that sign-in checks follow, exactly as they would for a person's own entry.
  *
- * Every change holds the directory lock that direct grant changes take, so the two never
- * interleave.
+ * Every change holds the directory lock that list changes take, so the two never interleave.
  *
- * For an application with an active access list (docs/application-access-lists.md) a group
- * reaches it through a group entry on the list, not through `access_group_clients`: linking
- * such an application here writes that entry, and every membership change recomputes the
- * applications whose lists name the group.
+ * A group may contain other groups ({@see AccessGroupHierarchy}): their members are its members,
+ * at any depth, so a membership or nesting change recomputes every application reachable through
+ * the group and the groups that contain it. A nesting that would make a group contain itself is
+ * refused.
  */
 class AccessGroupService
 {
@@ -43,11 +40,11 @@ class AccessGroupService
 
     public const EVENT_MEMBER_REMOVED = 'access_group_member_removed';
 
-    public const EVENT_CLIENT_ADDED = 'access_group_client_added';
-
-    public const EVENT_CLIENT_REMOVED = 'access_group_client_removed';
-
     public const EVENT_AUTO_JOIN_CHANGED = 'access_group_auto_join_changed';
+
+    public const EVENT_GROUP_NESTED = 'access_group_nested';
+
+    public const EVENT_GROUP_UNNESTED = 'access_group_unnested';
 
     /** How a person came to join a default group, recorded on the membership audit row. */
     public const JOINED_BY_DIRECTORY_ADMIN = 'directory_admin';
@@ -59,10 +56,10 @@ class AccessGroupService
     public const JOINED_BY_BACKFILL = 'backfill';
 
     public function __construct(
-        private readonly OAuthClientGrantService $grants,
         private readonly ProviderAdministrators $administrators,
         private readonly DirectoryAdminAuditLogger $audit,
         private readonly ApplicationAccessLists $lists,
+        private readonly AccessGroupHierarchy $hierarchy,
     ) {}
 
     public function create(Request $request, User $actor, string $name, ?string $description): AccessGroup
@@ -103,23 +100,19 @@ class AccessGroupService
             $users = $this->administrators->lockDirectory();
             $this->administrators->actor($users, $actor, $request);
             $locked = $this->lockGroup($group);
-            $subjects = $this->memberSubjects($locked);
-            $clientIds = $this->clientIds($locked);
+            // Everyone in the group, through nested groups too, loses what it and the groups
+            // containing it gave them, unless something else still does.
+            $subjects = $this->effectiveMemberSubjects($locked);
             $governed = $this->lists->governedByGroup((int) $locked->getKey());
             // Explicit, not left to the foreign-key cascade, so reconciliation below never
             // sees the group's rows on a connection that does not enforce foreign keys.
+            DB::table('access_group_nestings')->where('access_group_id', $locked->getKey())->orWhere('member_group_id', $locked->getKey())->delete();
             DB::table('access_group_members')->where('access_group_id', $locked->getKey())->delete();
-            DB::table('access_group_clients')->where('access_group_id', $locked->getKey())->delete();
             ApplicationAccessEntry::query()->where('access_group_id', $locked->getKey())->delete();
             $locked->delete();
 
             $revoked = [];
             foreach ($subjects as $subject) {
-                foreach ($clientIds as $clientId) {
-                    if ($this->grants->reconcile($subject, $clientId) === 'revoked') {
-                        $revoked[$subject][] = $clientId;
-                    }
-                }
                 foreach ($governed as $application) {
                     $revoked[$subject] = [...($revoked[$subject] ?? []), ...$this->lists->reconcilePerson($subject, $application)['revoked']];
                 }
@@ -130,7 +123,7 @@ class AccessGroupService
             }
             $this->recordGroup($request, $actor, self::EVENT_GROUP_DELETED, $locked, [
                 'member_subjects' => $subjects,
-                'oauth_client_ids' => $clientIds,
+                'registered_application_keys' => $governed->pluck('key')->all(),
             ]);
         }, 3);
     }
@@ -160,13 +153,7 @@ class AccessGroupService
                 return $locked;
             }
 
-            $granted = [];
-            foreach ($this->clientIds($locked) as $clientId) {
-                if ($this->grants->reconcile((string) $person->getKey(), $clientId) === 'granted') {
-                    $granted[] = $clientId;
-                }
-            }
-            array_push($granted, ...$this->reconcileGoverned($locked, (string) $person->getKey())['granted']);
+            $granted = $this->reconcileGoverned($locked, (string) $person->getKey())['granted'];
             $this->audit->record($request, $actor, $person, self::EVENT_MEMBER_ADDED, [
                 'access_group_id' => $locked->getKey(),
                 'access_group_name' => $locked->name,
@@ -202,13 +189,7 @@ class AccessGroupService
                 ]);
             }
 
-            $revoked = [];
-            foreach ($this->clientIds($locked) as $clientId) {
-                if ($this->grants->reconcile((string) $person->getKey(), $clientId) === 'revoked') {
-                    $revoked[] = $clientId;
-                }
-            }
-            array_push($revoked, ...$this->reconcileGoverned($locked, (string) $person->getKey())['revoked']);
+            $revoked = $this->reconcileGoverned($locked, (string) $person->getKey())['revoked'];
             $this->audit->record($request, $actor, $person, self::EVENT_MEMBER_REMOVED, [
                 'access_group_id' => $locked->getKey(),
                 'access_group_name' => $locked->name,
@@ -261,7 +242,7 @@ class AccessGroupService
                     $joined[] = (int) $group->getKey();
                 }
             }
-            // A new account is one of All users: every list that allows All users now allows it.
+            // A new account is one of Authenticated Users: every list that allows Authenticated Users now allows it.
             foreach ($this->lists->governed() as $application) {
                 $this->lists->reconcilePerson((string) $person->getKey(), $application);
             }
@@ -273,8 +254,8 @@ class AccessGroupService
     /**
      * Bring every existing account into a default group, except deleted accounts, test logins,
      * current members and anyone an administrator took out of it. Without $apply nothing is
-     * written: the result says how many people would join and how many would gain each
-     * application they do not already hold.
+     * written: the result says how many people would join and, by application key, how many
+     * of them would gain each application whose list allows the group.
      *
      * @return array{people:int, applications:array<string,int>}
      */
@@ -292,19 +273,21 @@ class AccessGroupService
                 ->flip();
             $eligible = $users->filter(static fn (User $user): bool => ! $user->trashed() && ! $user->isTestLogin()
                 && ! $excluded->has((int) $user->getKey()))->values();
-            $clientIds = $this->clientIds($locked, current: true);
-            $held = DB::table('oauth_client_grants')
-                ->whereIn('subject', $eligible->map(static fn (User $user): int => (int) $user->getKey())->all())
-                ->whereIn('oauth_client_id', $clientIds)
-                ->get(['subject', 'oauth_client_id'])
-                ->map(static fn (object $grant): string => $grant->subject.'|'.$grant->oauth_client_id)
-                ->flip();
+            // Joining adds the group's entries to what each person matches: they gain an
+            // application the group is allowed when nothing allows or denies them there today.
+            $groupKeys = array_map(static fn (int $id): string => ApplicationAccessEntry::keyFor(ApplicationAccessEntry::PRINCIPAL_GROUP, $id),
+                $this->hierarchy->withContaining([(int) $locked->getKey()]));
+            $opening = $this->lists->governedByGroup((int) $locked->getKey())->filter(function (RegisteredApplication $application) use ($groupKeys): bool {
+                $effects = $this->lists->entries($application)->whereIn('principal_key', $groupKeys)->pluck('effect');
 
-            $applications = array_fill_keys($clientIds, 0);
+                return $effects->contains(ApplicationAccessEntry::EFFECT_ALLOW) && ! $effects->contains(ApplicationAccessEntry::EFFECT_DENY);
+            });
+
+            $applications = $opening->mapWithKeys(static fn (RegisteredApplication $application): array => [$application->key => 0])->all();
             foreach ($eligible as $user) {
-                foreach ($clientIds as $clientId) {
-                    if (! $held->has($user->getKey().'|'.$clientId)) {
-                        $applications[$clientId]++;
+                foreach ($opening as $application) {
+                    if ($this->lists->matching($user, $application)->isEmpty()) {
+                        $applications[$application->key]++;
                     }
                 }
                 if ($apply) {
@@ -340,13 +323,7 @@ class AccessGroupService
             return false;
         }
 
-        $granted = [];
-        foreach ($this->clientIds($group, current: true) as $clientId) {
-            if ($this->grants->reconcile((string) $person->getKey(), $clientId) === 'granted') {
-                $granted[] = $clientId;
-            }
-        }
-        array_push($granted, ...$this->reconcileGoverned($group, (string) $person->getKey())['granted']);
+        $granted = $this->reconcileGoverned($group, (string) $person->getKey())['granted'];
         AuthAuditLog::create([
             'user_id' => $person->getKey(),
             'email' => $person->email,
@@ -364,24 +341,26 @@ class AccessGroupService
         return true;
     }
 
-    public function addClient(Request $request, User $actor, AccessGroup $group, PassportClient $client): AccessGroup
+    /**
+     * Put one group inside another: everyone in $member, directly or through its own nested
+     * groups, becomes a member of $group and gains what it and the groups containing it give.
+     * Refused when $group is $member or is already inside it, which would close a cycle.
+     */
+    public function addMemberGroup(Request $request, User $actor, AccessGroup $group, AccessGroup $member): AccessGroup
     {
-        return DB::transaction(function () use ($request, $actor, $group, $client): AccessGroup {
+        return DB::transaction(function () use ($request, $actor, $group, $member): AccessGroup {
             $users = $this->administrators->lockDirectory();
             $this->administrators->actor($users, $actor, $request);
-            $locked = $this->lockGroup($group);
-            $active = PassportClient::query()->whereKey($client->getKey())->lockForUpdate()->first();
-            if (! $active instanceof PassportClient || $active->revoked) {
-                throw ValidationException::withMessages(['client' => 'The selected application is not active.']);
+            [$locked, $inner] = $this->lockPair($group, $member);
+            if ((int) $locked->getKey() === (int) $inner->getKey()) {
+                throw ValidationException::withMessages(['group' => 'A group cannot contain itself.']);
             }
-            $clientId = (string) $active->getKey();
-            $application = $this->lists->governing($clientId);
-            if ($application !== null) {
-                return $this->setGroupEntry($request, $actor, $users, $locked, $application, ApplicationAccessEntry::EFFECT_ALLOW, $clientId);
+            if ($this->hierarchy->wouldCycle((int) $locked->getKey(), (int) $inner->getKey())) {
+                throw ValidationException::withMessages(['group' => "{$inner->name} already contains {$locked->name}, so it cannot also be inside it."]);
             }
-            $added = DB::table('access_group_clients')->insertOrIgnore([
+            $added = DB::table('access_group_nestings')->insertOrIgnore([
                 'access_group_id' => $locked->getKey(),
-                'oauth_client_id' => $clientId,
+                'member_group_id' => $inner->getKey(),
                 'created_at' => now(),
                 'updated_at' => now(),
             ]) === 1;
@@ -389,15 +368,10 @@ class AccessGroupService
                 return $locked;
             }
 
-            $granted = [];
-            foreach ($this->memberSubjects($locked, activeOnly: true) as $subject) {
-                if ($this->grants->reconcile($subject, $clientId) === 'granted') {
-                    $granted[] = $subject;
-                    $this->recordPerson($request, $actor, $users, $subject, DirectoryAdminService::EVENT_CLIENT_GRANTED, $locked, ['oauth_client_id' => $clientId]);
-                }
-            }
-            $this->recordGroup($request, $actor, self::EVENT_CLIENT_ADDED, $locked, [
-                'oauth_client_id' => $clientId,
+            $granted = $this->reconcileNesting($request, $actor, $users, $locked, $inner, 'granted');
+            $this->recordGroup($request, $actor, self::EVENT_GROUP_NESTED, $locked, [
+                'member_group_id' => $inner->getKey(),
+                'member_group_name' => $inner->name,
                 'granted_subjects' => $granted,
             ]);
 
@@ -405,34 +379,27 @@ class AccessGroupService
         }, 3);
     }
 
-    public function removeClient(Request $request, User $actor, AccessGroup $group, PassportClient $client): AccessGroup
+    /** Take a nested group out: its members keep only what something else still gives them. */
+    public function removeMemberGroup(Request $request, User $actor, AccessGroup $group, AccessGroup $member): AccessGroup
     {
-        return DB::transaction(function () use ($request, $actor, $group, $client): AccessGroup {
+        return DB::transaction(function () use ($request, $actor, $group, $member): AccessGroup {
             $users = $this->administrators->lockDirectory();
             $this->administrators->actor($users, $actor, $request);
-            $locked = $this->lockGroup($group);
-            $clientId = (string) $client->getKey();
-            $application = $this->lists->governing($clientId);
-            if ($application !== null) {
-                return $this->setGroupEntry($request, $actor, $users, $locked, $application, null, $clientId);
-            }
-            $removed = DB::table('access_group_clients')
+            [$locked, $inner] = $this->lockPair($group, $member);
+            // What the nesting reached, read before the edge goes.
+            $governed = $this->lists->governedByGroup((int) $locked->getKey());
+            $removed = DB::table('access_group_nestings')
                 ->where('access_group_id', $locked->getKey())
-                ->where('oauth_client_id', $clientId)
+                ->where('member_group_id', $inner->getKey())
                 ->delete() === 1;
             if (! $removed) {
                 return $locked;
             }
 
-            $revoked = [];
-            foreach ($this->memberSubjects($locked) as $subject) {
-                if ($this->grants->reconcile($subject, $clientId) === 'revoked') {
-                    $revoked[] = $subject;
-                    $this->recordPerson($request, $actor, $users, $subject, DirectoryAdminService::EVENT_CLIENT_REVOKED, $locked, ['oauth_client_id' => $clientId]);
-                }
-            }
-            $this->recordGroup($request, $actor, self::EVENT_CLIENT_REMOVED, $locked, [
-                'oauth_client_id' => $clientId,
+            $revoked = $this->reconcileNesting($request, $actor, $users, $locked, $inner, 'revoked', $governed);
+            $this->recordGroup($request, $actor, self::EVENT_GROUP_UNNESTED, $locked, [
+                'member_group_id' => $inner->getKey(),
+                'member_group_name' => $inner->name,
                 'revoked_subjects' => $revoked,
             ]);
 
@@ -441,47 +408,51 @@ class AccessGroupService
     }
 
     /**
-     * Set or remove the group's entry on an application's access list, for an application
-     * linked or unlinked through the group. Members are recomputed against the whole list, so
-     * a member another entry denies gains nothing.
+     * Recompute everyone in $inner against what $group reaches, and audit each person whose
+     * access changed in the direction $kind names.
      *
      * @param  Collection<int, User>  $users
+     * @param  'granted'|'revoked'  $kind
+     * @param  Collection<int, RegisteredApplication>|null  $governed
+     * @return list<string>
      */
-    private function setGroupEntry(Request $request, User $actor, Collection $users, AccessGroup $group, RegisteredApplication $application, ?string $effect, string $clientId): AccessGroup
+    private function reconcileNesting(Request $request, User $actor, Collection $users, AccessGroup $group, AccessGroup $inner, string $kind, ?Collection $governed = null): array
     {
-        $key = ApplicationAccessEntry::keyFor(ApplicationAccessEntry::PRINCIPAL_GROUP, (int) $group->getKey());
-        if ($effect === null) {
-            if ($this->lists->remove($application, $key) === null) {
-                return $group;
-            }
-        } elseif (! $this->lists->put($application, ApplicationAccessEntry::PRINCIPAL_GROUP, $effect, ApplicationAccessEntry::SOURCE_ADMINISTRATOR,
-            groupId: (int) $group->getKey(), createdBy: (int) $actor->getKey())['changed']) {
-            return $group;
-        }
-
+        $governed ??= $this->lists->governedByGroup((int) $group->getKey());
         $changed = [];
-        foreach ($this->memberSubjects($group, activeOnly: true) as $subject) {
-            $result = $this->lists->reconcilePerson($subject, $application);
-            $clientIds = $effect === null ? $result['revoked'] : $result['granted'];
-            if ($clientIds !== []) {
+        foreach ($this->effectiveMemberSubjects($inner, activeOnly: $kind === 'granted') as $subject) {
+            $clients = [];
+            foreach ($governed as $application) {
+                array_push($clients, ...$this->lists->reconcilePerson($subject, $application)[$kind]);
+            }
+            if ($clients !== []) {
                 $changed[] = $subject;
                 $this->recordPerson($request, $actor, $users, $subject,
-                    $effect === null ? DirectoryAdminService::EVENT_CLIENT_REVOKED : DirectoryAdminService::EVENT_CLIENT_GRANTED,
-                    $group, ['oauth_client_ids' => $clientIds, 'registered_application_key' => $application->key]);
+                    $kind === 'granted' ? DirectoryAdminService::EVENT_CLIENT_GRANTED : DirectoryAdminService::EVENT_CLIENT_REVOKED,
+                    $group, ['oauth_client_ids' => $clients, 'member_group_id' => $inner->getKey()]);
             }
         }
-        $this->recordGroup($request, $actor, $effect === null ? self::EVENT_CLIENT_REMOVED : self::EVENT_CLIENT_ADDED, $group, [
-            'oauth_client_id' => $clientId,
-            'registered_application_key' => $application->key,
-            'access_list_entry' => $key,
-            $effect === null ? 'revoked_subjects' : 'granted_subjects' => $changed,
-        ]);
 
-        return $group;
+        return $changed;
     }
 
     /**
-     * Recompute one member against every active list that names the group.
+     * Both groups locked in id order, so two nesting changes on the same pair never deadlock.
+     *
+     * @return array{0: AccessGroup, 1: AccessGroup}
+     */
+    private function lockPair(AccessGroup $group, AccessGroup $member): array
+    {
+        $locked = AccessGroup::query()->whereKey([$group->getKey(), $member->getKey()])->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $outer = $locked->get($group->getKey());
+        $inner = $locked->get($member->getKey());
+        abort_unless($outer instanceof AccessGroup && $inner instanceof AccessGroup, 404);
+
+        return [$outer, $inner];
+    }
+
+    /**
+     * Recompute one member against every list that names the group or a group containing it.
      *
      * @return array{granted: list<string>, revoked: list<string>}
      */
@@ -512,20 +483,13 @@ class AccessGroupService
     }
 
     /**
-     * The group's applications. $current makes it a locking read, which sees the latest commit
-     * rather than a repeatable-read snapshot the transaction may have taken before its locks.
+     * Everyone in the group, directly or through a group nested in it.
      *
      * @return list<string>
      */
-    public function clientIds(AccessGroup $group, bool $current = false): array
+    public function effectiveMemberSubjects(AccessGroup $group, bool $activeOnly = false): array
     {
-        return DB::table('access_group_clients')
-            ->where('access_group_id', $group->getKey())
-            ->orderBy('oauth_client_id')
-            ->when($current, static fn ($query) => $query->sharedLock())
-            ->pluck('oauth_client_id')
-            ->map(static fn (mixed $id): string => (string) $id)
-            ->all();
+        return $this->hierarchy->membersOf([(int) $group->getKey()], $activeOnly);
     }
 
     private function lockGroup(AccessGroup $group): AccessGroup
@@ -538,6 +502,10 @@ class AccessGroupService
 
     private function assertNameAvailable(string $name, ?AccessGroup $except = null): void
     {
+        $reserved = AccessGroup::reservedName($name);
+        if ($reserved !== null) {
+            throw ValidationException::withMessages(['name' => "\"{$reserved}\" is a built-in name on access lists. Choose another name for the group."]);
+        }
         $taken = AccessGroup::query()
             ->where('name', $name)
             ->when($except !== null, static fn ($query) => $query->whereKeyNot($except->getKey()))

@@ -7,7 +7,8 @@ each instance's registered applications and configured API endpoints. Keep
 delegated writes disabled until the reference-adapter checks also pass for the
 real application.
 
-Active users reach `/applications/manage` from the provider home page. The list
+Active users reach `/applications/manage` from **Application access** in the provider's
+navigation. The list
 is limited to their granted, enabled registered applications with configured
 integrations. A launcher grant permits the provider to ask the application;
 the application still decides whether the actor can browse or edit accounts.

@@ -9,8 +9,8 @@ use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
-use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
+use BWH\AuthManager\Services\AccessLists\LegacyAccessUpgrade;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryArchive;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -41,7 +41,8 @@ class ApplicationSignUpTest extends TestCase
         $this->client = app(ClientRepository::class)->createAuthorizationCodeGrantClient('Synthetic Application', ['https://app.example.test/auth/callback']);
         $this->application = RegisteredApplication::query()->create(['key' => 'synthetic-app', 'name' => 'Synthetic Application', 'launch_url' => 'https://app.example.test', 'enabled' => true]);
         $this->application->clients()->attach($this->client->id);
-        app(AccessListAdministration::class)->activate($this->application, apply: true, everyone: true);
+        // Sign-up is on: the upgrade gives an application the operator listed an Everyone allow.
+        app(LegacyAccessUpgrade::class)->run();
         $this->application = $this->application->fresh();
     }
 
@@ -91,8 +92,6 @@ class ApplicationSignUpTest extends TestCase
         $this->post(self::PAGE, ['email' => 'Newcomer@example.test'])->assertRedirect(self::PAGE);
         $assertCard($this->get(self::PAGE)->assertOk()->assertSee('data-test="sign-up-sent"', false)->getContent(), 'link sent');
 
-        app(ApplicationAccessLists::class)->remove($this->application, ApplicationAccessEntry::keyFor(ApplicationAccessEntry::PRINCIPAL_EVERYONE));
-        app(AccessListAdministration::class)->deactivate($this->application->fresh());
         $person = User::factory()->create(['user_role' => 'user']);
         $this->actingAs($person)->withSession([EnsureCredentialVersion::SESSION_KEY => (int) $person->credential_version]);
 
@@ -227,15 +226,14 @@ class ApplicationSignUpTest extends TestCase
 
     public function test_someone_signed_in_signs_up_with_their_account(): void
     {
-        // Without an active list, the operator's setting alone decides, and a sign-up is a direct grant.
-        app(ApplicationAccessLists::class)->remove($this->application, ApplicationAccessEntry::keyFor(ApplicationAccessEntry::PRINCIPAL_EVERYONE));
-        app(AccessListAdministration::class)->deactivate($this->application->fresh());
         $person = User::factory()->create(['user_role' => 'user']);
         $this->actingAs($person)->withSession([EnsureCredentialVersion::SESSION_KEY => (int) $person->credential_version]);
 
         $this->get(self::PAGE)->assertOk()->assertSee('Sign up with this account');
         $this->post(self::PAGE)->assertRedirect(self::PAGE);
 
+        // The sign-up is a person allow entry on the list, which grants the client.
+        $this->assertDatabaseHas('application_access_entries', ['subject' => $person->id, 'source' => ApplicationAccessEntry::SOURCE_REGISTRATION]);
         $this->assertTrue(DB::table('oauth_client_grants')->where('subject', $person->id)->where('oauth_client_id', $this->client->id)->exists());
         $this->get(self::PAGE)->assertOk()->assertSee('You can sign in to Synthetic Application with this account.');
         $this->assertDatabaseHas('auth_audit_log', ['event' => 'application_sign_up_joined', 'user_id' => $person->id, 'succeeded' => true]);

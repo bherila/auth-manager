@@ -83,7 +83,7 @@ The `worker` subcommand is internal to the detached user-systemd service; orches
 
 ## Completion and rollback
 
-Migrations and config/route/view caches complete before switching `current`. Migration failure leaves the old release serving. After switching, `/up`, both public marker values, and queue activation must succeed. A post-switch failure or termination restores the previous pointer, restarts its queue and verifies its public markers. On a failed first deployment the queue is stopped and the new pointer is removed. Schema changes are never rolled back automatically; only reviewed backward-compatible migrations are eligible.
+Migrations and config/route/view caches complete before switching `current`. Migration failure leaves the old release serving. After switching, `/up`, both public marker values, and queue activation must succeed. A post-switch failure or termination restores the previous pointer, restarts its queue and verifies its public markers. On a failed first deployment the queue is stopped and the new pointer is removed. Schema changes are never rolled back automatically; only reviewed backward-compatible migrations are eligible. With the opt-in `--require-safe-rollback` flag, a failure restores only an approved previous revision and otherwise holds the instance in maintenance; see [guarded rollback](deployment.md#guarded-rollback-across-a-security-floor).
 
 Poll `ROOT/incoming/RELEASE_ID.status.json`, verifying all identifiers against the approved request:
 

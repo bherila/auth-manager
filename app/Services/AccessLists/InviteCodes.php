@@ -71,9 +71,6 @@ class InviteCodes
             $code = DB::transaction(function () use ($request, $actor, $application, $normalized, $label, $maxUses, $expiresAt, $owner, $payload, $via): ApplicationInviteCode {
                 $users = $this->administrators->lockDirectory();
                 $this->administrators->actorOrApplicationPerson($users, $actor, $request, $via);
-                if (! $application->fresh()?->hasActiveAccessList()) {
-                    throw ValidationException::withMessages(['application' => 'Invite codes need the application\'s access list to be active.']);
-                }
                 if ($owner !== null) {
                     $person = $users->first(static fn (User $user): bool => (int) $user->getKey() === $owner);
                     abort_unless($person instanceof User && ! $person->trashed(), 404);
@@ -134,7 +131,7 @@ class InviteCodes
         $code = ApplicationInviteCode::query()->where('code_hash', ApplicationInviteCode::hashCode($normalized))
             ->when($lock, fn ($query) => $query->lockForUpdate())->first();
         $application = $code === null ? null : RegisteredApplication::query()->whereKey($code->registered_application_id)->where('enabled', true)->first();
-        if (! $code instanceof ApplicationInviteCode || ! $application instanceof RegisteredApplication || ! $application->hasActiveAccessList()
+        if (! $code instanceof ApplicationInviteCode || ! $application instanceof RegisteredApplication
             || ($only !== null && (int) $only->getKey() !== (int) $application->getKey())) {
             return [null, null];
         }

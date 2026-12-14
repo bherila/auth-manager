@@ -11,8 +11,8 @@ use Illuminate\Database\Eloquent\Collection;
 /**
  * Who may invite people to an application (docs/application-access-lists.md, "Inviting").
  *
- * The rules are in force only for an application whose access list is active and has at least
- * one `invite` entry; until then invitations follow the rules they always had. In force, the
+ * The rules are in force only for an application whose access list has at least one `invite`
+ * entry; until then invitations follow the operator's invitation settings. In force, the
  * inviter needs access to the application, an `invite` allow and no `invite` deny, evaluated
  * like access (deny wins), and,
  * when they have an allowance (or the application gives every inviter one), an unexpired one
@@ -25,11 +25,10 @@ class InviteAuthority
 
     public function inForce(RegisteredApplication $application): bool
     {
-        return $application->hasActiveAccessList()
-            && ApplicationAccessEntry::query()
-                ->where('registered_application_id', $application->getKey())
-                ->where('verb', ApplicationAccessEntry::VERB_INVITE)
-                ->exists();
+        return ApplicationAccessEntry::query()
+            ->where('registered_application_id', $application->getKey())
+            ->where('verb', ApplicationAccessEntry::VERB_INVITE)
+            ->exists();
     }
 
     /**

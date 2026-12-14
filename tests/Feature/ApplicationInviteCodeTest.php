@@ -8,9 +8,9 @@ use BWH\AuthManager\Models\ApplicationInviteCode;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
-use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\AccessLists\InviteCodes;
+use BWH\AuthManager\Services\AccessLists\LegacyAccessUpgrade;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryArchive;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
 use BWH\AuthManager\Services\OAuthClientGrantService;
@@ -43,7 +43,7 @@ class ApplicationInviteCodeTest extends TestCase
         $this->client = app(ClientRepository::class)->createAuthorizationCodeGrantClient('Synthetic Application', ['https://app.example.test/auth/callback']);
         $this->application = RegisteredApplication::query()->create(['key' => 'synthetic-app', 'name' => 'Synthetic Application', 'launch_url' => 'https://app.example.test', 'enabled' => true]);
         $this->application->clients()->attach($this->client->id);
-        app(AccessListAdministration::class)->activate($this->application, apply: true);
+        app(LegacyAccessUpgrade::class)->run();
         $this->application = $this->application->fresh();
     }
 
@@ -74,9 +74,6 @@ class ApplicationInviteCodeTest extends TestCase
         $this->actingAs($this->admin)->postJson(self::CODES, ['max_uses' => 1, 'payload' => ['blob' => str_repeat('x', InviteCodes::MAX_PAYLOAD_BYTES)]])->assertUnprocessable();
         $user = User::factory()->create(['user_role' => 'user']);
         $this->actingAs($user)->postJson(self::CODES, ['max_uses' => 1])->assertForbidden();
-
-        app(AccessListAdministration::class)->deactivate($this->application);
-        $this->actingAs($this->admin)->postJson(self::CODES, ['max_uses' => 1])->assertUnprocessable()->assertJsonValidationErrors('application');
     }
 
     /**
@@ -201,7 +198,7 @@ class ApplicationInviteCodeTest extends TestCase
         $other = app(ClientRepository::class)->createAuthorizationCodeGrantClient('Other Application', ['https://other.example.test/auth/callback']);
         $otherApplication = RegisteredApplication::query()->create(['key' => 'other-app', 'name' => 'Other', 'launch_url' => 'https://other.example.test', 'enabled' => true]);
         $otherApplication->clients()->attach($other->id);
-        app(AccessListAdministration::class)->activate($otherApplication, apply: true);
+        app(LegacyAccessUpgrade::class)->run();
 
         $first = $this->withBasicAuth((string) $this->client->id, (string) $this->client->plainSecret)
             ->getJson('/api/reconciliation/code-redemptions?limit=2')

@@ -11,6 +11,7 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\AccessLists\InviteCodes;
+use BWH\AuthManager\Services\AccessLists\LegacyAccessUpgrade;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -57,9 +58,7 @@ class ApplicationInviteAdministrationTest extends TestCase
         $this->actor = User::factory()->create(['user_role' => 'user']);
         $this->grant($this->actor, 'example-app');
         $this->grant($this->actor, 'other-app');
-        foreach (['example-app', 'other-app'] as $key) {
-            app(AccessListAdministration::class)->activate(RegisteredApplication::query()->where('key', $key)->sole(), apply: true);
-        }
+        app(LegacyAccessUpgrade::class)->run();
         $this->application = RegisteredApplication::query()->where('key', 'example-app')->sole();
     }
 
@@ -115,9 +114,6 @@ class ApplicationInviteAdministrationTest extends TestCase
         $this->send("/api/application-invite-codes/{$id}/revoke", '{}', 'other-app')->assertNotFound()->assertJsonPath('error', 'code_not_found');
         $this->send("/api/application-invite-codes/{$id}/revoke", '{}')->assertOk()->assertJsonPath('code.status', 'revoked');
         $this->assertNotNull($code->fresh()->revoked_at);
-
-        app(AccessListAdministration::class)->deactivate($this->application->fresh());
-        $this->send('/api/application-invite-codes', '{"max_uses":1}')->assertStatus(409)->assertJsonPath('error', 'access_list_inactive');
     }
 
     public function test_an_application_redeems_its_own_codes_for_the_actor_once(): void

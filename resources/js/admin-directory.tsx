@@ -1,14 +1,16 @@
-import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { GroupsPanel } from '@/admin-directory/GroupsPanel';
 import { NewPersonForm } from '@/admin-directory/NewPersonForm';
 import { PeopleList } from '@/admin-directory/PeopleList';
-import { PersonDetail } from '@/admin-directory/PersonDetail';
+import { PersonDetail, type PersonTab } from '@/admin-directory/PersonDetail';
 import type { DirectoryQuery } from '@/admin-directory/query';
 import { listQueryString, pageQueryString, readQuery } from '@/admin-directory/query';
 import type { AccessGroup, DirectoryResponse, DirectoryUser, GroupsResponse } from '@/admin-directory/types';
 import { errorText } from '@/admin-directory/types';
+import { ConfirmProvider } from '@/components/confirm-dialog';
+import { TabList, tabIds } from '@/components/tab-list';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -92,7 +94,6 @@ function DirectoryAdminPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ people: null, groups: null, new: null });
 
   const updateQuery = useCallback((next: Partial<DirectoryQuery>): void => {
     setQuery((current) => ({ ...current, ...next }));
@@ -153,6 +154,7 @@ function DirectoryAdminPage() {
     setGroups(((await fetchWrapper.get(appPath('/api/admin/groups'))) as GroupsResponse).groups);
   }, []);
 
+  const [personTab, setPersonTab] = useState<PersonTab>('access');
   const selectedRef = useRef<DirectoryUser | null>(null);
   selectedRef.current = selected;
   // Bumped whenever the open person changes, so a read started for someone else is dropped.
@@ -225,15 +227,6 @@ function DirectoryAdminPage() {
     setError(nextError);
   }
 
-  function onTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number): void {
-    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-    if (step === 0) return;
-    event.preventDefault();
-    const next = TABS[(index + step + TABS.length) % TABS.length].id;
-    setTab(next);
-    tabRefs.current[next]?.focus();
-  }
-
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
@@ -241,7 +234,7 @@ function DirectoryAdminPage() {
           <p className="text-primary text-sm font-semibold">Administration</p>
           <h1 className="text-2xl font-bold tracking-tight">People and groups</h1>
           <p className="text-muted-foreground mt-1 max-w-3xl text-sm">
-            Manage provider sign-in, credentials, and coarse application grants here. Each connected application owns its own accounts and permissions.
+            Manage provider accounts, credentials and groups here; who may sign in to each application is set on its access list. Each connected application owns its own accounts and permissions.
           </p>
         </div>
         <ConfirmAdministration onMessage={(next) => { setError(null); setMessage(next); }} onError={reportError} />
@@ -252,19 +245,10 @@ function DirectoryAdminPage() {
         {message ? <p className="border-success bg-success/10 text-success rounded-md border p-3 text-sm">{message}</p> : null}
       </div>
 
-      <div role="tablist" aria-label="Directory" className="border-border flex gap-1 border-b">
-        {TABS.map((item, index) => (
-          <button key={item.id} ref={(element) => { tabRefs.current[item.id] = element; }} type="button" role="tab"
-            id={`tab-${item.id}`} aria-controls={`panel-${item.id}`} aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1}
-            onClick={() => setTab(item.id)} onKeyDown={(event) => onTabKey(event, index)}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${tab === item.id ? 'border-primary' : 'text-muted-foreground border-transparent hover:text-foreground'}`}>
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <TabList label="Directory" idPrefix="directory" items={TABS} value={tab} onChange={setTab} />
 
-      <div role="tabpanel" id="panel-people" aria-labelledby="tab-people" hidden={tab !== 'people'}>
-        <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
+      <div role="tabpanel" id={tabIds('directory', 'people').panel} aria-labelledby={tabIds('directory', 'people').tab} hidden={tab !== 'people'}>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
           <div className={selected !== null ? 'hidden lg:block' : ''}>
             <PeopleList query={query} searchText={searchText} onSearchText={setSearchText} onQuery={updateQuery}
               people={data.users} pagination={data.pagination} loading={loading} groups={groups}
@@ -273,7 +257,7 @@ function DirectoryAdminPage() {
           <div className={selected === null ? 'hidden lg:block' : ''}>
             {selected !== null ? (
               <PersonDetail key={selected.id} user={selected} clients={data.clients} groups={groups}
-                passwordResetAvailable={data.password_reset_available} onBack={() => open(null)}
+                passwordResetAvailable={data.password_reset_available} tab={personTab} onTab={setPersonTab} onBack={() => open(null)}
                 onChanged={changed} onError={reportError} />
             ) : (
               <p className="text-muted-foreground border-border rounded-md border border-dashed p-8 text-center text-sm">
@@ -284,8 +268,8 @@ function DirectoryAdminPage() {
         </div>
       </div>
 
-      <div role="tabpanel" id="panel-groups" aria-labelledby="tab-groups" hidden={tab !== 'groups'}>
-        <GroupsPanel groups={groups} clients={data.clients} onChanged={changed} onError={reportError}
+      <div role="tabpanel" id={tabIds('directory', 'groups').panel} aria-labelledby={tabIds('directory', 'groups').tab} hidden={tab !== 'groups'}>
+        <GroupsPanel groups={groups} onChanged={changed} onError={reportError}
           onShowMembers={(group) => {
             // Close any open person, or a narrow screen keeps showing them instead of the members.
             selectionGeneration.current++;
@@ -297,7 +281,7 @@ function DirectoryAdminPage() {
           }} />
       </div>
 
-      <div role="tabpanel" id="panel-new" aria-labelledby="tab-new" hidden={tab !== 'new'}>
+      <div role="tabpanel" id={tabIds('directory', 'new').panel} aria-labelledby={tabIds('directory', 'new').tab} hidden={tab !== 'new'}>
         <NewPersonForm clients={data.clients} onError={reportError}
           onCreated={async (person, nextMessage) => {
             open(person);
@@ -311,5 +295,5 @@ function DirectoryAdminPage() {
 
 const mount = document.getElementById('directory-admin-mount');
 if (mount) {
-  createRoot(mount).render(<DirectoryAdminPage />);
+  createRoot(mount).render(<ConfirmProvider><DirectoryAdminPage /></ConfirmProvider>);
 }

@@ -6,8 +6,8 @@ use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
-use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
+use BWH\AuthManager\Services\AccessLists\LegacyAccessUpgrade;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryArchive;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
 use BWH\AuthManager\Services\OAuthClientGrantService;
@@ -73,27 +73,27 @@ class ApplicationAdmissionsTest extends TestCase
             ->assertJsonPath('admission.source', 'group');
     }
 
-    public function test_activation_records_current_holders_from_an_accepted_invitation_or_their_first_grant(): void
+    public function test_the_legacy_upgrade_records_current_holders_from_an_accepted_invitation_or_their_first_grant(): void
     {
         $inviter = User::factory()->create(['user_role' => 'user']);
         $invited = User::factory()->create(['user_role' => 'user']);
         $earlier = User::factory()->create(['user_role' => 'user']);
-        app(OAuthClientGrantService::class)->grant((string) $invited->id, (string) $this->client->id);
-        app(OAuthClientGrantService::class)->grant((string) $earlier->id, (string) $this->client->id);
-        DB::table('oauth_client_grants')->where('subject', $earlier->id)->update(['created_at' => '2025-03-04 05:06:07']);
+        // Grants as the retired grants-and-groups model wrote them, before the list existed.
+        DB::table('oauth_client_grants')->insert([
+            ['subject' => $invited->id, 'oauth_client_id' => $this->client->id, 'direct' => true, 'created_at' => now(), 'updated_at' => now()],
+            ['subject' => $earlier->id, 'oauth_client_id' => $this->client->id, 'direct' => true, 'created_at' => '2025-03-04 05:06:07', 'updated_at' => now()],
+        ]);
         DB::table('access_invitations')->insert([
             'id' => 7, 'application' => 'synthetic-app', 'email' => 'invited@example.test', 'email_normalized' => 'invited@example.test',
             'token_hash' => hash('sha256', 'synthetic'), 'inviter_id' => $inviter->id, 'inviter_credential_version' => 0,
             'access' => json_encode(['application_admin' => false, 'workspaces' => []]), 'expires_at' => now()->addDay(),
             'accepted_at' => '2026-01-02 03:04:05', 'accepted_user_id' => $invited->id, 'created_at' => now(), 'updated_at' => now(),
         ]);
-
-        $preview = app(AccessListAdministration::class)->activate($this->application, apply: false);
-        $this->assertSame(2, $preview['admissions']);
-        $this->assertSame(0, DB::table('application_admissions')->count(), 'A preview records nothing.');
+        $this->assertSame(0, DB::table('application_admissions')->count());
 
         $this->activate();
 
+        $this->assertSame(2, DB::table('application_admissions')->count());
         $this->assertDatabaseHas('application_admissions', ['subject' => $invited->id, 'source' => 'invitation', 'source_id' => '7', 'invited_by' => $inviter->id]);
         $this->assertSame('2026-01-02 03:04:05', (string) DB::table('application_admissions')->where('subject', $invited->id)->value('admitted_at'));
         $this->assertDatabaseHas('application_admissions', ['subject' => $earlier->id, 'source' => 'migration', 'invited_by' => null]);
@@ -135,6 +135,12 @@ class ApplicationAdmissionsTest extends TestCase
             ->assertJsonPath('admissions.0.subject', $people[1]->providerSubject());
 
         $this->withBasicAuth((string) $other->id, (string) $other->plainSecret)->getJson(self::ENDPOINT)
+            ->assertOk()->assertJsonPath('application', 'other-app')->assertJsonCount(0, 'admissions');
+        $otherApplication->forceFill(['enabled' => false])->save();
+        $this->withBasicAuth((string) $other->id, (string) $other->plainSecret)->getJson(self::ENDPOINT)
+            ->assertNotFound()->assertJsonPath('error', 'application_has_no_access_list');
+        $unregistered = app(ClientRepository::class)->createAuthorizationCodeGrantClient('Unregistered Application', ['https://unregistered.example.test/auth/callback']);
+        $this->withBasicAuth((string) $unregistered->id, (string) $unregistered->plainSecret)->getJson(self::ENDPOINT)
             ->assertNotFound()->assertJsonPath('error', 'application_has_no_access_list');
         $this->withBasicAuth((string) $this->client->id, 'wrong-secret')->getJson(self::ENDPOINT)->assertUnauthorized();
     }
@@ -164,9 +170,10 @@ class ApplicationAdmissionsTest extends TestCase
         $this->assertSame(0, DB::table('application_admissions')->where('subject', $person->id)->count());
     }
 
+    /** Move the application, registered as an older directory had it, onto its access list. */
     private function activate(): void
     {
-        app(AccessListAdministration::class)->activate($this->application, apply: true);
+        app(LegacyAccessUpgrade::class)->run();
         $this->application = $this->application->fresh();
     }
 }

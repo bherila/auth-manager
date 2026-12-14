@@ -3,6 +3,8 @@ import type { Pagination } from './query';
 export interface OAuthClient {
   id: string;
   name: string;
+  /** The registered application whose access list decides this client, if any. */
+  application_key: string | null;
 }
 
 export interface DirectoryUser {
@@ -25,6 +27,8 @@ export interface DirectoryUser {
   client_ids: string[];
   direct_client_ids: string[];
   group_ids: number[];
+  /** Groups the person is in only because a group they joined is inside them. */
+  inherited_group_ids: number[];
   /** Default groups an administrator took this person out of; a backfill never re-adds them. */
   opted_out_group_ids: number[];
 }
@@ -42,8 +46,25 @@ export interface AccessGroup {
   description: string | null;
   /** New accounts join this group automatically: the instance's default access. */
   auto_join: boolean;
+  /** Active people in the group itself, by account id. */
+  member_ids: number[];
   member_count: number;
-  client_ids: string[];
+  /** Groups directly inside this one: their members are members of this group too. */
+  member_group_ids: number[];
+  /** Active people in the group itself or in any group inside it. */
+  effective_member_count: number;
+  /** Applications whose access lists name this group or a group containing it. */
+  applications: GroupReach[];
+}
+
+export interface GroupReach {
+  key: string;
+  name: string;
+  /** What decides for the group's members, a deny anywhere on the path first. */
+  effect: 'allow' | 'deny';
+  /** Set when the deciding entry names a group containing this one rather than the group itself. */
+  via_group_id: number | null;
+  via_group_name: string | null;
 }
 
 export interface GroupsResponse {
@@ -53,8 +74,6 @@ export interface GroupsResponse {
 export interface AccessListSummary {
   key: string;
   name: string;
-  /** The application's list decides who may sign in; otherwise grants and groups do. */
-  access_list_active: boolean;
   entry_count: number;
 }
 
@@ -80,8 +99,6 @@ export interface AccessListResponse {
   application: {
     key: string;
     name: string;
-    access_list_active: boolean;
-    access_list_enabled_at: string | null;
     client_ids: string[];
   };
   entries: AccessEntry[];

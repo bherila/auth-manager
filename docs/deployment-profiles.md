@@ -5,7 +5,7 @@
 | Profile | OAuth behavior | Scopes |
 | --- | --- | --- |
 | `identity` (default) | Preserves the existing authorization-code OAuth behavior. Resource-server helpers are disabled. | `identity:read` |
-| `resource` | Enables the authorization server, S256 PKCE, RFC 8707 resource indicators, authorization-server metadata, dynamic client registration, and RFC 7662 introspection. | `mcp:use`, `offers:read` |
+| `resource` | Enables the authorization server, S256 PKCE, RFC 8707 resource indicators, authorization-server metadata, dynamic client registration, and RFC 7662 introspection. | `identity:read` for sign-in, plus the resource-bound `mcp:use` and `offers:read` |
 
 `bherila`, the former name of the default profile, is still accepted as an alias of
 `identity`. A deployment that sets `AUTH_MANAGER_PROFILE=bherila` (or `"profile":

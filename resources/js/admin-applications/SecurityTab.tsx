@@ -1,13 +1,15 @@
-import { Plus, Trash2 } from 'lucide-react';
+import { useListSelection } from 'bwh-auth';
+import { Plus, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import { EffectPill, INVITE_REFUSALS, PersonSearch, PRINCIPAL_SOURCES, SOURCE_LABELS } from '@/admin-directory/access-list-parts';
 import type { AccessEntry, AccessGroup, AccessListResponse, DirectoryUser, EffectiveAccess } from '@/admin-directory/types';
 import { errorText } from '@/admin-directory/types';
+import { useConfirm } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
+import { UnsavedBar } from '@/components/unsaved-bar';
 import { fetchWrapper } from '@/fetchWrapper';
 
-import { ActivationCard } from './ActivationCard';
 import { IdentityPicker } from './IdentityPicker';
 import { applyOrder } from './apply-order';
 import { PrincipalIcon } from './PrincipalIcon';
@@ -49,7 +51,10 @@ const DESCRIPTIONS: Record<string, string> = {
 
 const ORDER: Record<Principal['kind'], number> = { everyone: 0, all_users: 1, administrators: 2, group: 3, person: 4 };
 
-/** Whether an effect may be set: Everyone and All users can only be allowed, and Everyone never invites. */
+/** Whether an effect may be set: Everyone and Authenticated Users can only be allowed, and Everyone never invites. */
+/** The platform's toggle key, for help text. */
+const MODIFIER = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd' : 'Ctrl';
+
 function allowed(principal: Principal, verb: Verb, effect: AccessEntry['effect']): boolean {
   if (verb === 'invite' && principal.kind === 'everyone') return false;
   if (effect === 'deny' && (principal.kind === 'everyone' || principal.kind === 'all_users')) return false;
@@ -73,7 +78,7 @@ function describeChange(principal: Principal, verb: Verb, from: Effect, to: Effe
     return `Everyone: allow sign-in to ${application}. Every account can sign in unless denied, and people without one can sign up.`;
   }
   if (principal.kind === 'all_users') {
-    return `All users: allow ${verb === 'access' ? 'sign-in to' : 'inviting to'} ${application} for every account, including accounts created from now on.`;
+    return `Authenticated Users: allow ${verb === 'access' ? 'sign-in to' : 'inviting to'} ${application} for every account, including accounts created from now on.`;
   }
 
   return `${name}: allow ${verb === 'access' ? 'sign-in to' : 'inviting to'} ${application}.`;
@@ -86,10 +91,10 @@ function describeChange(principal: Principal, verb: Verb, from: Effect, to: Effe
  */
 export function SecurityTab({ application, list, groups, base, onList, onReload, onChanged, onError }: SecurityTabProps) {
   const [staged, setStaged] = useState<Record<string, Permissions>>({});
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [checked, setChecked] = useState<{ person: DirectoryUser; access: EffectiveAccess } | null>(null);
+  const confirm = useConfirm();
 
   const server = useMemo((): Record<string, Permissions & { ids: Record<Verb, number | null> }> => {
     const rows: Record<string, Permissions & { ids: Record<Verb, number | null> }> = {};
@@ -118,8 +123,14 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
     .map(({ verb }) => ({ key, principal: next.principal, verb, from: server[key]?.[verb] ?? null, to: next[verb], id: server[key]?.ids[verb] ?? null }))
     .filter((change) => change.from !== change.to)), [staged, server]);
 
-  const selected = rows.find((row) => principalKey(row.principal) === selectedKey) ?? rows[0] ?? null;
-  const selectedRowKey = selected === null ? null : principalKey(selected.principal);
+  const rowKeys = useMemo(() => rows.map((row) => principalKey(row.principal)), [rows]);
+  const selection = useListSelection({
+    keys: rowKeys,
+    defaultSelectedKeys: rowKeys.slice(0, 1),
+    onDelete: (keys) => removeMany(rows.filter((row) => keys.includes(principalKey(row.principal))).map((row) => row.principal)),
+  });
+  const selectedRows = rows.filter((row) => selection.isSelected(principalKey(row.principal)));
+  const selected = selectedRows.length === 1 ? selectedRows[0] : null;
 
   function stage(principal: Principal, verb: Verb, effect: Effect): void {
     const key = principalKey(principal);
@@ -136,19 +147,24 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
     });
   }
 
-  function remove(principal: Principal): void {
-    const key = principalKey(principal);
-    if (server[key] === undefined) {
-      setStaged((current) => { const copy = { ...current }; delete copy[key]; return copy; });
-    } else {
-      setStaged((current) => ({ ...current, [key]: { principal, access: null, invite: null } }));
-    }
+  /** Stages removal of each principal; one added since the last Apply is simply dropped. */
+  function removeMany(principals: Principal[]): void {
+    if (busy || principals.length === 0) return;
+    setStaged((current) => {
+      const copy = { ...current };
+      for (const principal of principals) {
+        const key = principalKey(principal);
+        if (server[key] === undefined) delete copy[key];
+        else copy[key] = { principal, access: null, invite: null };
+      }
+      return copy;
+    });
   }
 
   function add(principal: Principal): void {
     const key = principalKey(principal);
     setAdding(false);
-    setSelectedKey(key);
+    selection.setSelection([key]);
     if (server[key] !== undefined || staged[key] !== undefined) return;
     // A new principal starts allowed to sign in, the way a permissions dialog starts with Read.
     setStaged((current) => ({ ...current, [key]: { principal, access: 'allow', invite: null } }));
@@ -159,10 +175,11 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
     const turnsOnInvites = !list.invite.in_force && changes.some((change) => change.verb === 'invite' && change.to !== null);
     // Removing the last invite entry switches invite rules off, as on the Invitations tab.
     const turnsOffInvites = list.invite.in_force && changes.some((change) => change.verb === 'invite') && rows.every((row) => row.invite === null);
-    const summary = changes.map((change) => `• ${describeChange(change.principal, change.verb, change.from, change.to, application.name, turnsOffInvites)}`);
-    if (turnsOnInvites) summary.push(`• Invite rules turn on: from now on only people an entry allows may invite to ${application.name}.`);
-    if (turnsOffInvites) summary.push(`• Invite rules turn off: no invite entry is left, so invitations to ${application.name} go back to the rules they had before, and people a removed deny kept out may invite again.`);
-    if (!window.confirm(`Apply ${changes.length} change${changes.length === 1 ? '' : 's'} to ${application.name}?\n\n${summary.join('\n')}`)) return;
+    const summary = changes.map((change) => describeChange(change.principal, change.verb, change.from, change.to, application.name, turnsOffInvites));
+    if (turnsOnInvites) summary.push(`Invite rules turn on: from now on only people an entry allows may invite to ${application.name}.`);
+    if (turnsOffInvites) summary.push(`Invite rules turn off: no invite entry is left, so invitations to ${application.name} follow the operator's invitation settings again, and people a removed deny kept out may invite again.`);
+    const count = `${changes.length} change${changes.length === 1 ? '' : 's'}`;
+    if (!(await confirm({ title: `Apply ${count} to ${application.name}?`, details: summary, confirmLabel: `Apply ${count}` }))) return;
 
     setBusy(true);
     let granted = 0;
@@ -217,24 +234,6 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
     }
   }
 
-  async function deactivate(): Promise<void> {
-    if (!window.confirm(`Turn off ${application.name}'s access list? Its person and group entries become direct grants and group links again; nobody's access changes. A list with All users, Administrators, a deny or invite rules cannot be turned off.`)) return;
-    setBusy(true);
-    try {
-      await fetchWrapper.delete(`${base}/activation`, {});
-      await onReload();
-      await onChanged(`${application.name} is decided by grants and groups again.`);
-    } catch (caught) {
-      onError(errorText(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (!list.application.access_list_active) {
-    return <ActivationCard application={application} base={base} onReload={onReload} onChanged={onChanged} onError={onError} />;
-  }
-
   const allEntries = [...list.entries, ...list.invite.entries];
 
   return (
@@ -243,7 +242,10 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
         <div className="flex items-end justify-between gap-2">
           <div>
             <h3 id="principals-heading" className="text-sm font-semibold">Groups and people</h3>
-            <p className="text-muted-foreground text-xs">Select one to see and change what it may do. A deny always wins.</p>
+            <p className="text-muted-foreground text-xs">
+              Select one to see and change what it may do. A deny always wins. Shift-click selects a range and {MODIFIER}-click adds one,
+              to remove several at once; Delete removes the selection.
+            </p>
           </div>
           <Button type="button" variant="outline" size="sm" onClick={() => setAdding((value) => !value)} aria-expanded={adding}>
             <Plus /> Add
@@ -255,15 +257,14 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
               label="Add a person, group or built-in principal" onPick={add} autoFocus />
           </div>
         ) : null}
-        <ul role="listbox" aria-label={`Principals on ${application.name}`} className="border-border divide-border max-h-80 divide-y overflow-y-auto rounded-md border">
+        <ul {...selection.getListProps({ 'aria-label': `Principals on ${application.name}` })} className="border-border divide-border max-h-80 divide-y overflow-y-auto rounded-md border">
           {rows.map((row) => {
             const key = principalKey(row.principal);
             const removed = row.access === null && row.invite === null;
             const pending = staged[key] !== undefined;
 
             return (
-              <li key={key} role="option" aria-selected={key === selectedRowKey} tabIndex={0}
-                onClick={() => setSelectedKey(key)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedKey(key); } }}
+              <li key={key} {...selection.getOptionProps(key)}
                 className="hover:bg-accent/60 aria-selected:bg-accent flex cursor-pointer items-center gap-3 px-3 py-2 text-sm outline-none focus-visible:ring-2">
                 <PrincipalIcon principal={row.principal} />
                 <span className={`min-w-0 flex-1 ${removed ? 'text-muted-foreground line-through' : ''}`}>
@@ -282,6 +283,26 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
         </ul>
       </section>
 
+      {selectedRows.length > 1 ? (
+        <section aria-labelledby="bulk-heading" className="border-border bg-muted/30 flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
+          <div>
+            <h3 id="bulk-heading" className="text-sm font-semibold">{selectedRows.length} selected</h3>
+            <p className="text-muted-foreground text-xs">{selectedRows.map((row) => principalName(row.principal)).join(', ')}</p>
+          </div>
+          <div className="flex gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={selection.clearSelection}><X /> Clear selection</Button>
+            <Button type="button" variant="outline" size="sm" disabled={busy || selectedRows.every((row) => row.access === null && row.invite === null)}
+              onClick={() => removeMany(selectedRows.map((row) => row.principal))}>
+              <Trash2 /> Remove {selectedRows.length}
+            </Button>
+          </div>
+        </section>
+      ) : null}
+
+      {selected === null && selectedRows.length === 0 && rows.length > 0 ? (
+        <p className="text-muted-foreground text-sm">Select a group or person to see what it may do.</p>
+      ) : null}
+
       {selected !== null ? (
         <section aria-labelledby="permissions-heading" className="space-y-2">
           <div className="flex items-start justify-between gap-2">
@@ -289,7 +310,7 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
               <h3 id="permissions-heading" className="text-sm font-semibold">Permissions for {principalName(selected.principal)}</h3>
               <p className="text-muted-foreground text-xs">{DESCRIPTIONS[selected.principal.kind]}</p>
             </div>
-            <Button type="button" variant="ghost" size="sm" onClick={() => remove(selected.principal)} disabled={selected.access === null && selected.invite === null}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => removeMany([selected.principal])} disabled={busy || (selected.access === null && selected.invite === null)}>
               <Trash2 /> Remove
             </Button>
           </div>
@@ -321,20 +342,12 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
             </tbody>
           </table>
           {!list.invite.in_force ? (
-            <p className="text-muted-foreground text-xs">No invite entry yet: invitations to {application.name} follow the rules they always had. The first one turns invite rules on.</p>
+            <p className="text-muted-foreground text-xs">No invite entry yet: invitations to {application.name} follow the operator's invitation settings. The first one turns invite rules on.</p>
           ) : null}
         </section>
       ) : null}
 
-      <div className="border-border bg-background sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t py-3">
-        <span className="text-muted-foreground text-sm" aria-live="polite">
-          {changes.length === 0 ? 'No unsaved changes.' : `${changes.length} unsaved change${changes.length === 1 ? '' : 's'}.`}
-        </span>
-        <span className="flex gap-2">
-          <Button type="button" variant="outline" disabled={busy || changes.length === 0} onClick={() => setStaged({})}>Discard</Button>
-          <Button type="button" disabled={busy || changes.length === 0} onClick={() => void apply()}>{busy ? 'Applying…' : 'Apply'}</Button>
-        </span>
-      </div>
+      <UnsavedBar count={changes.length} busy={busy} onDiscard={() => setStaged({})} onApply={() => void apply()} />
 
       <section aria-labelledby="effective-heading" className="space-y-2">
         <h3 id="effective-heading" className="text-sm font-semibold">Effective access</h3>
@@ -388,10 +401,6 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
               ))}
             </tbody>
           </table>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-muted-foreground text-xs">Turning the list off returns {application.name} to direct grants and group links.</p>
-            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void deactivate()}>Turn off the access list</Button>
-          </div>
         </div>
       </details>
     </div>
