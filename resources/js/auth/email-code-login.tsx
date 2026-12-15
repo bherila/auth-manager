@@ -222,13 +222,15 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
   if (step !== 'code') {
     const requesting = step === 'requesting';
     return (
-      <div>
+      <form id="email-code-request-form" noValidate onSubmit={(event) => {
+        event.preventDefault();
+        if (!requesting) void requestCode();
+      }}>
         <Button
-          type="button"
+          type="submit"
           variant="ghost"
           size="lg"
           className="w-full"
-          onClick={() => void requestCode()}
           disabled={requesting}
           aria-busy={requesting}
           aria-describedby={error ? ERROR_ID : undefined}
@@ -241,7 +243,7 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
             {error}
           </p>
         ) : null}
-      </div>
+      </form>
     );
   }
 

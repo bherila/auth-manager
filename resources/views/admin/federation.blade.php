@@ -1,0 +1,38 @@
+@extends('layouts.shell')
+
+@section('title', 'Federation')
+
+@push('head')
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+@endpush
+
+@section('page')
+    <main class="mx-auto max-w-5xl space-y-6 px-4 py-8">
+        <header>
+            <h1 class="text-2xl font-bold tracking-tight">Federation</h1>
+            <p class="text-muted-foreground mt-2 text-sm">Route sign-in to another Auth Manager. People and application access stay under local control.</p>
+        </header>
+        <section aria-labelledby="limits-heading" class="bg-muted/40 border-border space-y-3 rounded-xl border p-5 text-sm">
+            <h2 id="limits-heading" class="font-semibold">Deployment limits · Locked</h2>
+            @unless ($deployment['enabled'])
+                <p role="status">Federation is off. Identity providers and sign-in rules are read-only.</p>
+            @endunless
+            <dl class="grid gap-3 break-all sm:grid-cols-2">
+                <div><dt class="text-muted-foreground">Local issuer</dt><dd>{{ $deployment['local_issuer'] }}</dd></div>
+                <div><dt class="text-muted-foreground">Permitted upstream issuers</dt><dd>{{ implode(', ', $deployment['allowed_issuers']) ?: ($deployment['issuer_allowlist_required'] ? 'None' : 'No allowlist set') }}</dd></div>
+                <div><dt class="text-muted-foreground">Secret references</dt><dd>{{ implode(', ', $deployment['secret_references']) ?: 'None' }}</dd></div>
+                <div><dt class="text-muted-foreground">Automatic linking</dt><dd>Off · Locked</dd></div>
+                <div><dt class="text-muted-foreground">Website recovery by email code</dt><dd>{{ $deployment['website_recovery'] ? 'Enabled' : 'Disabled' }}</dd></div>
+                <div><dt class="text-muted-foreground">Code-only sign-in</dt><dd>{{ $deployment['code_only'] ? 'Enabled' : 'Disabled' }}</dd></div>
+            </dl>
+        </section>
+        <script type="application/json" id="federation-data">{!! \Illuminate\Support\Js::encode(compact('deployment', 'providers', 'rules')) !!}</script>
+        <div id="admin-federation-mount">
+            <noscript>Enable JavaScript to review identity providers and sign-in rules.</noscript>
+        </div>
+    </main>
+@endsection
+
+@push('scripts')
+    @vite(['resources/js/admin-federation.tsx'])
+@endpush

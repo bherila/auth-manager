@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use BWH\Auth\Http\Middleware\AppendOAuthAuthorizationResponseIssuer;
 use BWH\Auth\Http\Middleware\EnforceOAuthPkce;
 use BWH\Auth\Http\Middleware\EnforceOAuthResourceIndicator;
+use BWH\Auth\Models\TwoFactorAttempt;
 use BWH\Auth\OAuth\Server\OAuthResourceIndicator;
 use BWH\Auth\OAuth\Server\ResourceAccessTokenRepository;
 use BWH\AuthManager\Models\User;
@@ -12,6 +13,7 @@ use BWH\AuthManager\Services\OAuthClientGrantService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -21,13 +23,16 @@ use Laravel\Passport\ClientRepository;
 use Laravel\Passport\Passport;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Tests\Concerns\ExercisesFederatedMcp;
 use Tests\TestCase;
 
 #[RunTestsInSeparateProcesses]
 #[PreserveGlobalState(false)]
 class ResourceOAuthTest extends TestCase
 {
+    use ExercisesFederatedMcp;
     use RefreshDatabase;
+    use RequiresFederatedSignIn;
 
     private const ISSUER = 'https://identity.example.test';
 
@@ -120,6 +125,28 @@ class ResourceOAuthTest extends TestCase
         $this->assertSame(self::ISSUER.'/connect/register', $customPathConfig['oauth_server']['registration_endpoint']);
     }
 
+    public function test_a_recovery_code_cannot_issue_an_mcp_code_even_when_consent_is_skipped(): void
+    {
+        $this->withoutVite();
+        Mail::fake();
+        [$user,$client] = $this->grantedClient();
+        $user->update(['email' => 'person@staff.example.test']);
+        [$provider,,$link] = $this->requireFederation($user);
+        $link->forceFill(['window_renewed_at' => now()->subDay()])->save();
+        $provider->forceFill(['enabled' => false, 'disabled_at' => now()])->save();
+        $this->postJson('/login/email-code', ['email' => $user->email])->assertOk();
+        $attempt = TwoFactorAttempt::sole();
+        $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $attempt->token, 'code' => $attempt->code])->assertOk();
+        $response = $this->get('/oauth/authorize?'.http_build_query([
+            'client_id' => (string) $client->getKey(), 'redirect_uri' => 'https://app.example.test/oauth/callback',
+            'response_type' => 'code', 'scope' => 'mcp:use offers:read', 'resource' => self::RESOURCE, 'state' => 'recovery',
+            'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', str_repeat('v', 64), true)), '+/', '-_'), '='),
+            'code_challenge_method' => 'S256',
+        ]));
+        $response->assertUnauthorized()->assertJson(['error' => 'access_denied']);
+        $this->assertDatabaseCount('oauth_auth_codes', 0);
+    }
+
     public function test_resource_binding_survives_code_and_refresh_grants_and_rejects_wrong_targets(): void
     {
         [$user, $client, $secret] = $this->grantedClient();
@@ -178,6 +205,47 @@ class ResourceOAuthTest extends TestCase
                 $this->assertSame('access_denied', $query['error']);
             }
         }
+    }
+
+    public function test_g13_two_consent_pages_keep_their_own_client_redirect_scopes_and_resource(): void
+    {
+        $this->withoutVite();
+        config(['auth-manager.federation.enabled' => true]);
+        [$user, $mcp, $secret] = $this->grantedClient();
+        $this->actingAs($user);
+        $identity = app(ClientRepository::class)->createAuthorizationCodeGrantClient(
+            'Second Application', ['https://other.example.test/callback'],
+        );
+        app(OAuthClientGrantService::class)->grant((string) $user->getKey(), (string) $identity->getKey());
+        $first = [...$this->authorizationParameters($mcp), 'prompt' => 'consent', 'state' => 'first'];
+        $second = [...$first, 'client_id' => (string) $identity->getKey(), 'scope' => 'identity:read',
+            'redirect_uri' => 'https://other.example.test/callback', 'state' => 'second'];
+        unset($second['resource']);
+        $this->get('/oauth/authorize?'.http_build_query($first))->assertOk()->assertSee('Example Application');
+        $firstToken = session('authToken');
+        $this->get('/oauth/authorize?'.http_build_query($second))->assertOk()->assertSee('Second Application');
+        $secondToken = session('authToken');
+        $this->assertNotSame($firstToken, $secondToken);
+
+        $approved = $this->post('/oauth/authorize', ['auth_token' => $firstToken])->assertRedirect();
+        $location = (string) $approved->headers->get('Location');
+        $this->assertStringStartsWith($first['redirect_uri'].'?', $location);
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+        $this->assertSame('first', $query['state']);
+        $this->assertSame(self::ISSUER, $query['iss']);
+        $this->post('/oauth/authorize', ['auth_token' => $firstToken])->assertForbidden();
+        $denied = $this->delete('/oauth/authorize', ['auth_token' => $secondToken])->assertRedirect();
+        $location = (string) $denied->headers->get('Location');
+        $this->assertStringStartsWith($second['redirect_uri'].'?', $location);
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $error);
+        $this->assertSame('second', $error['state']);
+        $this->assertSame('access_denied', $error['error']);
+        $this->assertSame(self::ISSUER, $error['iss']);
+
+        $issued = $this->post('/oauth/token', $this->tokenPayload($mcp, $secret, $query['code'], str_repeat('v', 64), self::RESOURCE))->assertOk();
+        $claims = OAuthResourceIndicator::tokenClaims((string) $issued->json('access_token'));
+        $this->assertSame(self::RESOURCE, $claims['resource']);
+        $this->assertSame(['mcp:use', 'offers:read'], $claims['scopes']);
     }
 
     public function test_only_validated_authorization_error_redirects_receive_an_issuer(): void

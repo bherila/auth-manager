@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Http\Controllers;
 
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Impersonation\Impersonations;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -46,6 +47,7 @@ class EndSessionController extends Controller
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+        FederatedSignIn::afterLogout($request);
 
         return redirect()->away($destination);
     }

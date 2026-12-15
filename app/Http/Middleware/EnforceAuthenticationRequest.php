@@ -6,6 +6,8 @@ use BWH\Auth\Models\PasskeyCredential;
 use BWH\Auth\OAuth\AuthenticationRequirement;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
+use BWH\AuthManager\Services\Federation\FederatedSignIn;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -187,6 +189,13 @@ final class EnforceAuthenticationRequest
             'methods' => self::offeredMethods($requirement->acrValues),
         ]);
         $request->session()->put('url.intended', $request->fullUrl());
+
+        if ($user instanceof User && ($rule = app(FederationPolicy::class)->required($user))) {
+            $signIn = app(FederatedSignIn::class);
+            abort_unless($signIn->usable($rule->provider), 503, 'The required identity provider is unavailable.', ['Retry-After' => '60']);
+
+            return $signIn->start($request, $rule);
+        }
 
         return redirect()->route('auth-manager.login');
     }

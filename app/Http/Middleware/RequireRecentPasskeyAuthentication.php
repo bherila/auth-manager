@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Http\Middleware;
 use BWH\Auth\Http\Middleware\RequirePasswordConfirmation;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\TrustedDevices;
 use BWH\AuthManager\Support\Mount;
 use Closure;
@@ -37,6 +38,9 @@ final class RequireRecentPasskeyAuthentication
     public function handle(Request $request, Closure $next): Response
     {
         $enrollment = $request->isMethod('POST') && Mount::is($request, 'api/passkeys/register/options', 'api/passkeys/register');
+        if ($this->protects($request) && app(FederationPolicy::class)->websiteOnly($request)) {
+            return new JsonResponse(['message' => 'Sign in with your provider to manage passkeys.'], 403);
+        }
         if ($this->protects($request) && $request->user() !== null && ! $this->hasFreshAuthentication($request)
             && ! ($enrollment && $this->hasFreshEnrollmentConfirmation($request))) {
             // A password alone cannot replace a skipped second factor. Keep that

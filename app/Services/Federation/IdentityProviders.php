@@ -10,6 +10,8 @@ use BWH\AuthManager\Services\ProviderAdministrators;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -54,7 +56,8 @@ final class IdentityProviders
     public function update(Request $request, User $actor, IdentityProvider $provider, array $changes): IdentityProvider
     {
         return DB::transaction(function () use ($request, $actor, $provider, $changes): IdentityProvider {
-            $this->administrators->actor($this->administrators->lockDirectory(), $actor, $request, recent: true);
+            $directory = $this->administrators->lockDirectory();
+            $this->administrators->actor($directory, $actor, $request, recent: true);
             $locked = IdentityProvider::query()->whereKey($provider->getKey())->lockForUpdate()->firstOrFail();
             $locked->forceFill(array_intersect_key($changes, array_flip(self::MUTABLE)));
             $changed = array_keys($locked->getDirty());
@@ -67,6 +70,32 @@ final class IdentityProviders
                 // Links record the issuer they were made under; changing it would orphan them.
                 if (LinkedIdentity::query()->where('identity_provider_id', $locked->getKey())->exists()) {
                     throw ValidationException::withMessages(['issuer' => 'This provider has linked identities, so its issuer cannot change. Add a new provider instead.']);
+                }
+            }
+            $locked->revision++;
+            $locked->tested_at = null;
+            if ($locked->isDirty('enabled')) {
+                if ($locked->enabled) {
+                    $locked->reenabled_at = now();
+                } else {
+                    $guard = app(EmergencyAccessGuard::class);
+                    if ($guard->requiredRuleExists() && $guard->localAdministrators($directory)->isEmpty()) {
+                        throw ValidationException::withMessages(['enabled' => 'Designate a local emergency administrator before disabling this provider.']);
+                    }
+                    $locked->disabled_at = now();
+                    $locked->reenabled_at = null;
+                    // A new outage starts with no renewals from an earlier incident.
+                    LinkedIdentity::query()->where('identity_provider_id', $locked->id)->update(['outage_verified_at' => null]);
+                    DB::afterCommit(static function () use ($locked): void {
+                        foreach (config('auth-manager.security_alerts.recipients', []) as $recipient) {
+                            try {
+                                Mail::raw('An administrator disabled identity provider '.$locked->key.'. Review the configured fallback methods.',
+                                    static fn ($message) => $message->to($recipient)->subject('Identity provider disabled'));
+                            } catch (\Throwable) {
+                                Log::warning('Could not deliver the provider outage alert.', ['provider_id' => $locked->id]);
+                            }
+                        }
+                    });
                 }
             }
             $this->save($locked);

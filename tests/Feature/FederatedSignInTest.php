@@ -16,6 +16,7 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -613,6 +614,179 @@ class FederatedSignInTest extends TestCase
         $this->post('/login/federation/start')->assertRedirect('/login')->assertSessionHasErrors('email');
     }
 
+    public function test_a17_a_mounted_federation_callback_cannot_start_another_upstream_hop(): void
+    {
+        $this->rule($this->provider());
+        $this->post('/login/continue', ['email' => 'person@'.self::DOMAIN])->assertRedirect('/login');
+        foreach ([
+            ['auth_manager_federation' => '1'],
+            ['redirect_uri' => 'https://another.example.test/auth/login/federation/other/callback'],
+        ] as $outer) {
+            session(['url.intended' => url('/oauth/authorize').'?'.http_build_query($outer)]);
+            $this->post('/login/federation/start')->assertForbidden();
+        }
+        $this->assertTokenNeverRequested();
+    }
+
+    public function test_a17_an_existing_federated_session_upstream_does_not_allow_a_second_hop(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $this->link(User::factory()->create(), $provider);
+        $this->fakeUpstream(['amr' => ['fed']]);
+        [$state, $query] = $this->startFlow('person@'.self::DOMAIN);
+        $this->assertSame('1', $query['auth_manager_federation']);
+        $this->upstreamCallback($state)->assertRedirect('/login')->assertSessionHasErrors('federation');
+        $this->assertGuest();
+    }
+
+    public function test_b8_both_local_logout_paths_require_a_new_upstream_presentation_even_on_retry(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $person = User::factory()->create();
+        $this->link($person, $provider);
+        foreach (['/logout', '/oauth/end-session'] as $path) {
+            $this->signedIn($person, []);
+            $this->call($path === '/logout' ? 'POST' : 'GET', $path)->assertRedirect();
+            $this->assertGuest();
+            [$state, $query] = $this->startFlow('person@'.self::DOMAIN);
+            $this->assertSame('login', $query['prompt']);
+            // A silent response without auth_time cannot satisfy the request.
+            $this->upstreamCallback($state)->assertRedirect('/login')->assertSessionHasErrors('federation');
+            $this->assertGuest();
+            [, $retry] = $this->startFlow('person@'.self::DOMAIN);
+            $this->assertSame('login', $retry['prompt']);
+        }
+    }
+
+    public function test_b7_required_reauthentication_proves_the_same_local_subject_and_resumes_the_original_request(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider)->forceFill(['mode' => SignInRule::MODE_REQUIRED])->save();
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+        $this->link($person, $provider);
+        [$state] = $this->startFlow($person->email);
+        $this->upstreamCallback($state)->assertRedirect();
+        $this->assertAuthenticatedAs($person);
+        $before = session(AuthenticationContext::SESSION_KEY);
+        $outer = url('/oauth/authorize').'?client_id=original&prompt=login&state=outer';
+        $start = $this->get($outer)->assertRedirect();
+        parse_str((string) parse_url((string) $start->headers->get('Location'), PHP_URL_QUERY), $query);
+        $this->assertSame('login', $query['prompt']);
+        $this->assertNotSame('outer', $query['state']);
+
+        // A second tab may have selected another application when the first is cancelled.
+        $this->get($outer.'&tab=two')->assertRedirect();
+        $this->get('/login/federation/kinship/callback?'.http_build_query([
+            'error' => 'access_denied', 'state' => $query['state'], 'iss' => self::ISSUER,
+        ]))->assertRedirect('/login')->assertSessionHas('url.intended', $outer);
+        $this->get('/login')->assertOk()->assertSee('id="federation-start-form"', false)->assertDontSee('id="password-login-form"', false);
+        $retry = $this->post('/login/federation/start')->assertRedirect();
+        parse_str((string) parse_url((string) $retry->headers->get('Location'), PHP_URL_QUERY), $retryQuery);
+        $this->assertSame('login', $retryQuery['prompt']);
+        $this->assertNotSame($query['state'], $retryQuery['state']);
+        $this->fakeUpstream(['auth_time' => now()->timestamp]);
+        $this->upstreamCallback($retryQuery['state'])->assertRedirect($outer);
+        $this->assertAuthenticatedAs($person);
+        $this->assertNotSame($before['presentation'], session(AuthenticationContext::SESSION_KEY)['presentation']);
+        $this->assertSame(['fed'], session(AuthenticationContext::SESSION_KEY)['amr']);
+
+        $next = $this->get($outer.'&tab=two')->assertRedirect();
+        parse_str((string) parse_url((string) $next->headers->get('Location'), PHP_URL_QUERY), $nextQuery);
+        $this->fakeUpstream(['sub' => 'OtherSubject', 'auth_time' => now()->timestamp]);
+        $this->upstreamCallback($nextQuery['state'])->assertForbidden()->assertSessionMissing(FederatedSignIn::PENDING_LINK_KEY);
+        $this->assertAuthenticatedAs($person);
+    }
+
+    public function test_g10_duplicate_issuer_and_advertised_omission_are_refused_before_exchange(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->get('/login/federation/kinship/callback?'.http_build_query([
+            'code' => 'synthetic', 'state' => $state, 'iss' => self::ISSUER,
+        ]).'&iss='.rawurlencode(self::ISSUER))->assertRedirect('/login')->assertSessionHasErrors('federation');
+        $this->assertTokenNeverRequested();
+
+        $provider->forceFill(['callback_issuer_policy' => 'advertised'])->save();
+        Http::fake([self::ISSUER.'/.well-known/oauth-authorization-server' => Http::response([
+            'issuer' => self::ISSUER, 'authorization_response_iss_parameter_supported' => true,
+        ])]);
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->upstreamCallback($state, null)->assertRedirect('/login')->assertSessionHasErrors('federation');
+        $this->assertTokenNeverRequested();
+    }
+
+    public function test_g10_another_providers_callback_is_refused_even_if_both_allow_legacy_responses(): void
+    {
+        $provider = $this->provider();
+        $provider->forceFill(['callback_issuer_policy' => 'when_present'])->save();
+        $provider->replicate()->forceFill(['key' => 'another', 'issuer' => 'https://another.example.test'])->save();
+        $this->rule($provider);
+        $person = User::factory()->create();
+        $this->link($person, $provider);
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->get('/login/federation/another/callback?'.http_build_query(['state' => $state, 'code' => 'synthetic']))
+            ->assertRedirect('/login')->assertSessionHasErrors('federation');
+        $this->assertTokenNeverRequested();
+        $this->assertGuest();
+
+        [$retry] = $this->startFlow('person@'.self::DOMAIN);
+        $this->upstreamCallback($retry, null)->assertRedirect();
+        $this->assertAuthenticatedAs($person);
+        Http::assertSentCount(2);
+    }
+
+    public function test_g10_changed_provider_or_rule_revisions_invalidate_pending_flows(): void
+    {
+        $provider = $this->provider();
+        $rule = $this->rule($provider);
+        foreach ([$rule, $provider] as $model) {
+            [$state] = $this->startFlow('person@'.self::DOMAIN);
+            $model->increment('revision');
+            $this->upstreamCallback($state)->assertRedirect('/login')->assertSessionHasErrors('federation');
+        }
+        $this->assertTokenNeverRequested();
+    }
+
+    public function test_g12_advertised_metadata_outage_is_retryable_with_no_redirect(): void
+    {
+        $provider = $this->provider();
+        $provider->forceFill(['callback_issuer_policy' => 'advertised'])->save();
+        $this->rule($provider);
+        Http::fake([self::ISSUER.'/.well-known/oauth-authorization-server' => Http::failedConnection()]);
+        $this->post('/login/continue', ['email' => 'person@'.self::DOMAIN])->assertRedirect();
+        $this->post('/login/federation/start')->assertStatus(503)->assertHeader('Retry-After', '60')->assertHeaderMissing('Location');
+        $this->assertTokenNeverRequested();
+    }
+
+    public function test_g34_a_temporary_outage_and_a_definite_denial_have_different_responses(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $link = $this->link(User::factory()->create(), $provider);
+        foreach (['/oauth/token', '/api/oauth/user'] as $path) {
+            foreach ([503, 403] as $status) {
+                Http::swap(new Factory);
+                Http::fake([
+                    self::ISSUER.$path => Http::response([], $status),
+                    self::ISSUER.'/*' => Http::response(['token_type' => 'Bearer', 'access_token' => 'synthetic', 'expires_in' => 300]),
+                ]);
+                [$state] = $this->startFlow('person@'.self::DOMAIN);
+                $response = $this->upstreamCallback($state);
+                if ($status === 503) {
+                    $response->assertStatus(503)->assertHeader('Retry-After', '60');
+                } else {
+                    $response->assertRedirect('/login')->assertSessionHasErrors('federation');
+                }
+                $this->assertGuest();
+                $this->assertNull($link->fresh()->retired_at);
+                $this->assertNull($link->fresh()->last_authenticated_at);
+            }
+        }
+    }
+
     public function test_a30_every_new_route_has_a_named_or_prefixed_throttle(): void
     {
         $names = [
@@ -655,6 +829,7 @@ class FederatedSignInTest extends TestCase
      */
     private function fakeUpstream(array $identity = []): void
     {
+        Http::swap(new Factory);
         Http::fake([
             self::ISSUER.'/oauth/token' => Http::response(['token_type' => 'Bearer', 'access_token' => 'upstream-access-marker', 'refresh_token' => 'upstream-refresh-marker', 'expires_in' => 300]),
             self::ISSUER.'/api/oauth/user' => Http::response([

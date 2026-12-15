@@ -7,6 +7,7 @@ use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Models\ProviderImpersonation;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Impersonation\Impersonations;
 use BWH\AuthManager\Services\Impersonation\ImpersonationTokenContext;
 use BWH\AuthManager\Services\OAuthAuthenticationContextCarrier;
@@ -44,6 +45,10 @@ class GrantAwareAuthCodeRepository extends ResourceAuthCodeRepository
             throw OAuthServerException::accessDenied('A provider account is required.');
         }
 
+        $policy = app(FederationPolicy::class);
+        if ($policy->websiteOnly(request()) && ($resource !== null || array_diff($scopeIdentifiers, ['identity:read']) !== [])) {
+            throw OAuthServerException::accessDenied('This sign-in permits website access only.');
+        }
         $impersonation = app(ImpersonationTokenContext::class)->authorizationFor((string) $subject);
         if ($impersonation !== null) {
             $this->persistImpersonationAuthCode($authCodeEntity, $hasResourceColumn, $resource, $scopeIdentifiers, $impersonation);
@@ -58,7 +63,7 @@ class GrantAwareAuthCodeRepository extends ResourceAuthCodeRepository
                 : null;
 
             if (! $user instanceof User
-                || ! $user->canLogin()
+                || ! $user->canLogin() || ! app(FederationPolicy::class)->browserAllowed(request(), $user)
                 || ! is_int($sessionVersion)
                 || $sessionVersion !== (int) $user->credential_version) {
                 throw OAuthServerException::accessDenied('The authenticated session is no longer valid.');
@@ -132,7 +137,7 @@ class GrantAwareAuthCodeRepository extends ResourceAuthCodeRepository
                 ? request()->session()->get(EnsureCredentialVersion::SESSION_KEY)
                 : null;
 
-            if (! $target instanceof User || ! $target->canLogin()
+            if (! $target instanceof User || ! $target->canLogin() || app(FederationPolicy::class)->required($target)
                 || (int) $target->credential_version !== $impersonation->target_credential_version
                 || ! $actor instanceof User || ! $actor->canLogin()
                 || ! is_int($sessionVersion) || $sessionVersion !== (int) $actor->credential_version

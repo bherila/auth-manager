@@ -2,9 +2,14 @@
 
 namespace BWH\AuthManager\Http\Controllers;
 
+use BWH\Auth\Models\PasskeyCredential;
+use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\TrustedDevice;
+use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccountSettingsService;
+use BWH\AuthManager\Services\Federation\EmergencyAccessGuard;
 use BWH\AuthManager\Services\Federation\FederationLimits;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Federation\LinkedIdentities;
 use BWH\AuthManager\Services\TrustedDevices;
 use Closure;
@@ -18,13 +23,24 @@ final class AccountSettingsController extends Controller
 {
     public function show(Request $request, TrustedDevices $trustedDevices): Response
     {
+        /** @var User $user */
+        $user = $request->user();
+        $enabled = app(FederationLimits::class)->enabled();
+        $policy = app(FederationPolicy::class);
+        $required = $enabled ? $policy->required($user) : null;
+        $id = (int) $user->getKey();
+        $links = $enabled ? app(LinkedIdentities::class)->payloads([$id])[$id] : null;
+
         return response()->view('settings.account', [
-            'person' => $request->user(),
-            // Shown only while federation is enabled (docs/federation.md); always a list.
-            'linkedIdentities' => app(FederationLimits::class)->enabled()
-                ? app(LinkedIdentities::class)->payloads([(int) $request->user()->getKey()])[(int) $request->user()->getKey()]
-                : null,
-            'trustedDevices' => TrustedDevices::enabled()
+            'person' => $user,
+            'linkedIdentities' => $links,
+            'required' => $required,
+            'emergency' => $enabled && app(EmergencyAccessGuard::class)->isDesignated($user),
+            'upstreamLinked' => $required !== null && collect($links)->contains('provider.key', $required->provider->key),
+            'enrolled' => $enabled && PasskeyCredential::query()->where('user_id', $id)->exists(),
+            'passkeyFallback' => $required !== null && $policy->fallback($required, SignInRule::FALLBACK_PASSKEY),
+            'codeFallback' => $required !== null && $policy->fallback($required, SignInRule::FALLBACK_EMAIL_CODE),
+            'trustedDevices' => $required === null && TrustedDevices::enabled()
                 ? $trustedDevices->listFor($request->user())->map(static fn (TrustedDevice $device): array => [
                     'device' => $device,
                     'current' => $trustedDevices->isThisBrowser($request, $device),

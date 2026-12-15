@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Providers;
 
+use BWH\Auth\Contracts\LocalCredentialPolicy;
 use BWH\Auth\Events\AuthMailSent;
 use BWH\Auth\Events\PasskeyLoginSucceeded;
 use BWH\Auth\Events\TwoFactorLoginSucceeded;
@@ -14,6 +15,7 @@ use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Listeners\LockDownReportedAccount;
 use BWH\AuthManager\Models\PassportClient;
+use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\OAuth\ApplicationInvitationScopeRepository;
 use BWH\AuthManager\OAuth\GrantAwareAccessTokenRepository;
@@ -21,6 +23,8 @@ use BWH\AuthManager\OAuth\GrantAwareAuthCodeRepository;
 use BWH\AuthManager\OAuth\GrantAwareRefreshTokenRepository;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\EmailProof;
+use BWH\AuthManager\Services\Federation\FederatedCredentials;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Impersonation\ImpersonationTokenContext;
 use BWH\AuthManager\Services\Mail\RecordAuthMailSent;
 use BWH\AuthManager\Services\OAuthAuthenticationContextCarrier;
@@ -60,6 +64,7 @@ class AppServiceProvider extends ServiceProvider
         // authorization endpoints in the session and audit middleware this service
         // requires. Registering both would expose an unguarded second path.
         Passport::ignoreRoutes();
+        $this->app->extend(LocalCredentialPolicy::class, static fn (LocalCredentialPolicy $base) => new FederatedCredentials($base));
 
         $this->app->bind(AuthCodeRepository::class, GrantAwareAuthCodeRepository::class);
         $this->app->bind(AccessTokenRepository::class, GrantAwareAccessTokenRepository::class);
@@ -174,6 +179,7 @@ class AppServiceProvider extends ServiceProvider
 
         Event::listen(Login::class, static function (Login $event): void {
             if ($event->user instanceof User && request()->hasSession()) {
+                request()->session()->forget(FederationPolicy::SESSION);
                 request()->session()->put(
                     EnsureCredentialVersion::SESSION_KEY,
                     (int) $event->user->credential_version,
@@ -194,6 +200,7 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(PasskeyLoginSucceeded::class, static function (PasskeyLoginSucceeded $event): void {
             if ($event->user instanceof User && request()->hasSession()) {
                 AuthenticationContext::recordPasskey(request(), $event->user, $event->credential, $event->userVerified);
+                app(FederationPolicy::class)->signedInLocally(request(), $event->user, SignInRule::FALLBACK_PASSKEY, $event->userVerified);
             }
         });
         Event::listen(TwoFactorLoginSucceeded::class, static function (TwoFactorLoginSucceeded $event): void {
@@ -201,6 +208,7 @@ class AppServiceProvider extends ServiceProvider
                 return;
             }
 
+            app(FederationPolicy::class)->signedInLocally(request(), $event->user, SignInRule::FALLBACK_EMAIL_CODE);
             $afterPassword = request()->session()->get(LoginController::PASSWORD_CHALLENGE_SESSION_KEY.'.token') === (string) $event->attempt->getAttribute('token');
             AuthenticationContext::record(
                 request(),

@@ -29,15 +29,31 @@ final class FederationAdminController extends Controller
         private readonly SignInRules $rules,
     ) {}
 
+    public function page(): Response
+    {
+        return response()->view('admin.federation', $this->configuration())->header('Cache-Control', 'private, no-store');
+    }
+
     public function index(): JsonResponse
     {
-        return response()->json([
-            'deployment' => $this->limits->payload(),
+        return response()->json($this->configuration())->header('Cache-Control', 'private, no-store');
+    }
+
+    /** @return array<string, mixed> */
+    private function configuration(): array
+    {
+        return [
+            'deployment' => [
+                ...$this->limits->payload(),
+                'automatic_linking' => false,
+                'website_recovery' => (bool) config('auth-manager.federation.website_recovery', false),
+                'code_only' => (bool) config('auth-manager.sign_in.code_only'),
+            ],
             'providers' => IdentityProvider::query()->orderBy('key')->get()
                 ->map(fn (IdentityProvider $provider): array => $this->providerPayload($provider))->values(),
             'rules' => SignInRule::query()->with(['provider', 'domains'])->orderBy('id')->get()
                 ->map(fn (SignInRule $rule): array => $this->rulePayload($rule))->values(),
-        ])->header('Cache-Control', 'private, no-store');
+        ];
     }
 
     public function storeProvider(Request $request): JsonResponse
@@ -180,6 +196,8 @@ final class FederationAdminController extends Controller
             'callback_issuer_policy' => $provider->callback_issuer_policy,
             // Register this at the upstream as the client's redirect URI.
             'redirect_uri' => FederatedSignIn::callbackUrl($provider),
+            'tested_at' => $provider->tested_at?->toISOString(),
+            'disabled_at' => $provider->disabled_at?->toISOString(),
             'created_at' => $provider->created_at?->toISOString(),
             'updated_at' => $provider->updated_at?->toISOString(),
         ];

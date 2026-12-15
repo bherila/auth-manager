@@ -63,6 +63,7 @@ class LinkedIdentity extends Model
             'linked_at' => 'datetime',
             'last_authenticated_at' => 'datetime',
             'window_renewed_at' => 'datetime',
+            'outage_verified_at' => 'datetime',
             'retired_at' => 'datetime',
         ];
     }

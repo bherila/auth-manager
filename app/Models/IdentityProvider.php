@@ -39,7 +39,7 @@ class IdentityProvider extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['enabled' => 'boolean'];
+        return ['enabled' => 'boolean', 'revision' => 'integer', 'tested_at' => 'datetime', 'disabled_at' => 'datetime', 'reenabled_at' => 'datetime'];
     }
 
     public function getRouteKeyName(): string

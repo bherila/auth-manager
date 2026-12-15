@@ -40,6 +40,7 @@ final class DirectoryTransfer
         'access_invitations' => ['id', 'application', 'email', 'email_normalized', 'token_hash', 'pending_key', 'inviter_id', 'inviter_credential_version', 'access', 'expires_at', 'last_sent_at', 'link_handed_over', 'send_count', 'revoked_at', 'revoked_by', 'accepted_at', 'accepted_user_id', 'roles_status', 'roles_outcome', 'roles_request_id', 'roles_operation_id', 'roles_checked_at', 'requesting_client_id', 'invite_code_id', 'registration', 'created_at', 'updated_at'],
         'identity_tombstones' => ['id', 'public_id', 'subject', 'provider_subject', 'tombstoned_at', 'purge_after', 'provider_purged_at', 'purge_reason', 'unacknowledged_clients', 'created_at', 'updated_at'],
         'identity_tombstone_clients' => ['id', 'identity_tombstone_id', 'oauth_client_id', 'oauth_client_name', 'acknowledged_at', 'created_at', 'updated_at'],
+        ...FederationArchive::COLUMNS,
     ];
 
     /** @return array<string, mixed> */
@@ -84,6 +85,13 @@ final class DirectoryTransfer
                 if ($name === 'identity_tombstones') {
                     foreach ($rows as &$row) {
                         $row['provider_subject'] ??= (string) $row['subject'];
+                    }
+                    unset($row);
+                }
+                if (in_array($name, ['identity_providers', 'sign_in_rules', 'sign_in_rule_domains'], true)) {
+                    $flag = $name === 'sign_in_rule_domains' ? 'alias' : 'enabled';
+                    foreach ($rows as &$row) {
+                        $row[$flag] = (bool) $row[$flag] ? '1' : '0';
                     }
                     unset($row);
                 }
@@ -320,6 +328,7 @@ final class DirectoryTransfer
         }
         $this->assertSubjects($tables);
         $this->assertReferences($tables, $payload['sequence_floors']['users']);
+        app(FederationArchive::class)->validate($tables);
         $this->assertGroupNesting($tables['access_group_nestings']);
 
         return $tables;
@@ -454,6 +463,10 @@ final class DirectoryTransfer
             'application_invite_code_redemptions' => ['application_invite_code_id' => 'application_invite_codes', 'user_id' => 'users'],
             'access_invitations' => ['inviter_id' => 'users', 'revoked_by' => 'users', 'accepted_user_id' => 'users', 'requesting_client_id' => 'oauth_clients', 'invite_code_id' => 'application_invite_codes'],
             'identity_tombstone_clients' => ['identity_tombstone_id' => 'identity_tombstones'],
+            'sign_in_rules' => ['identity_provider_id' => 'identity_providers'],
+            'sign_in_rule_domains' => ['sign_in_rule_id' => 'sign_in_rules'],
+            'linked_identities' => ['identity_provider_id' => 'identity_providers', 'user_id' => 'users'],
+            'emergency_access_designations' => ['user_id' => 'users', 'designated_by' => 'users'],
         ];
         foreach ($references as $table => $columns) {
             foreach ($tables[$table] as $row) {

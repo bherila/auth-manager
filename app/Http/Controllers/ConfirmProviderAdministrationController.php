@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Http\Controllers;
 
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,7 +20,7 @@ final class ConfirmProviderAdministrationController extends Controller
             /** @var User $actor */
             $actor = $request->user();
             $locked = $administrators->actor($administrators->lockDirectory(), $actor, $request);
-            if (! Hash::check($input['password'], $locked->password)) {
+            if (app(FederationPolicy::class)->required($locked) || ! Hash::check($input['password'], $locked->password)) {
                 throw ValidationException::withMessages(['password' => 'The password could not be confirmed.']);
             }
             // A password confirmation proves only this administrative purpose.

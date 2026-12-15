@@ -100,3 +100,7 @@ session scope.
 ### Identity endpoint permission
 
 Clients reading `GET /api/oauth/user` must request `identity:read` at authorization. Update clients before rolling out this change. Existing tokens without this scope receive HTTP 403 and require a new authorization. An API-only token does not grant profile access.
+
+## Federation policy
+
+Both profiles enforce required sign-in rules. A website-only outage code cannot authorize a dynamic MCP client or any resource-bound or API grant. See the [federation runbook](federation.md#outage-and-recovery).

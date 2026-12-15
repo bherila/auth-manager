@@ -132,6 +132,11 @@ in effect. Other instances retain their own settings.
 
 ## Sign-in methods
 
+A [required federation rule](federation.md) overrides local reset and trusted-browser
+settings for covered accounts. Website-only outage codes require both code-only sign-in
+and `AUTH_MANAGER_FEDERATION_WEBSITE_RECOVERY`. An upstream verified address can
+document linking evidence. Local address verification remains independent.
+
 These settings apply to this instance only. Set them in the instance's persistent
 runtime environment and rebuild the configuration cache. A value outside what a
 setting accepts stops the configuration from loading.

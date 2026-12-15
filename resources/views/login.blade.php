@@ -182,14 +182,26 @@
                 @else
                     <p role="status" class="text-muted-foreground mt-6 text-sm">{{ $federation['provider'] }} isn't available right now. Use another way to sign in.</p>
                 @endif
-                <div class="mt-6 flex items-center gap-3" aria-hidden="true">
-                    <hr class="border-border flex-1" />
-                    <span class="text-muted-foreground text-xs font-medium tracking-wide uppercase">or</span>
-                    <hr class="border-border flex-1" />
-                </div>
+                @if ($federation['available'] && $offeredMethods !== [])
+                    <div class="mt-6 flex items-center gap-3" aria-hidden="true">
+                        <hr class="border-border flex-1" />
+                        <span class="text-muted-foreground text-xs font-medium tracking-wide uppercase">or</span>
+                        <hr class="border-border flex-1" />
+                    </div>
+                @endif
             @endif
 
-            <p class="text-muted-foreground mt-1 text-sm">Use a passkey, or your email and password.</p>
+            @if (($federation['mode'] ?? null) === 'required')
+                <p role="status" class="text-muted-foreground mt-3 text-sm">
+                    @if ($offeredMethods === [])
+                        Your organization requires its sign-in service. Contact your administrator if you need help.
+                    @else
+                        Use one of the recovery methods below. An emailed code only permits website sign-in.
+                    @endif
+                </p>
+            @else
+                <p class="text-muted-foreground mt-1 text-sm">Use a passkey, or your email and password.</p>
+            @endif
 
             {{-- Passkey (React island). The placeholder matches the mounted button's
                  height so the card does not jump when the bundle hydrates. --}}
@@ -234,8 +246,12 @@
                     </div>
                 @endif
 
+                {{-- Without a password, associate the address with the code island's form.
+                     Enter and the code button must request the same recovery method. --}}
+                @if ($offers('password'))
                 <form id="password-login-form" method="POST" action="{{ route('auth-manager.login') }}" class="space-y-4">
                     @csrf
+                @endif
 
                     <div class="space-y-2">
                         <x-ui.label for="email">Email</x-ui.label>
@@ -243,6 +259,7 @@
                             type="email"
                             id="email"
                             name="email"
+                            :form="$offers('password') ? null : 'email-code-request-form'"
                             :value="old('email', in_array($federationStep, ['local', 'upstream'], true) ? $federation['email'] : null)"
                             required
                             autocomplete="username webauthn"
@@ -307,8 +324,8 @@
                     </label>
 
                     <x-ui.button type="submit" size="lg" class="w-full">Sign in</x-ui.button>
-                    @endif
                 </form>
+                @endif
             </div>
             @endif
 

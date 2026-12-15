@@ -13,6 +13,7 @@ import { appPath } from '@/lib/app-path';
 import { joinedThrough } from './group-nesting';
 import { ImpersonationPanel } from './ImpersonationPanel';
 import { NOTHING_STAGED, type OwnChange, planAccessChanges, type StagedAccess, stagedCount, unstage } from './person-access-changes';
+import { EmergencyDesignation, PersonFederation } from './PersonFederation';
 import { PersonApplications } from './PersonApplications';
 import { StatusPill } from './StatusPill';
 import type { AccessGroup, DirectoryUser, OAuthClient, Outcome } from './types';
@@ -303,6 +304,11 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
       </div>
 
       <div role="tabpanel" id={ids('sign-in').panel} aria-labelledby={ids('sign-in').tab} hidden={tab !== 'sign-in'} className="space-y-5">
+        {tab === 'sign-in' && (
+          <Section id={`${key}-identity`} title="Linked identity">
+            <PersonFederation key={user.id} user={user} busy={busy} confirmThen={confirmThen} />
+          </Section>
+        )}
         <Section
           id={`${key}-recovery`}
           title="Getting back in"
@@ -313,7 +319,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
               onClick={() => confirmThen(
                 {
                   title: `Remove all ${user.passkey_count} of ${user.name}'s passkeys?`,
-                  description: 'Their sessions in every application end, and they sign in next with their password or a recovery link.',
+                  description: 'Their sessions in every application end. Make sure they can sign in again with another allowed method.',
                   confirmLabel: 'Remove passkeys',
                   destructive: true,
                 },
@@ -322,7 +328,9 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
               )}>
               Remove passkeys
             </Button>
-            {passwordResetAvailable ? (
+            {user.requires_upstream ? (
+              <p className="text-muted-foreground self-center text-xs">Upstream sign-in is required. Local password resets are unavailable.</p>
+            ) : passwordResetAvailable ? (
               <Button type="button" variant="outline" disabled={busy || user.status !== 'active'} data-test="admin-user-send-recovery"
                 onClick={() => void run(() => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/recovery`), {}), `A password reset link was emailed to ${user.email}.`)}>
                 Email a password reset link
@@ -331,19 +339,21 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
               <p className="text-muted-foreground self-center text-xs">Self-service password reset is off here, so set a temporary password below instead.</p>
             )}
           </div>
-          <form className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]" onSubmit={(event) => void resetPassword(event)}>
-            <div className="space-y-1">
-              <Label htmlFor={`${key}-password`}>New password</Label>
-              <Input id={`${key}-password`} type="password" autoComplete="new-password" minLength={passwordMinLength} value={password}
-                onChange={(event) => setPassword(event.target.value)} required />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor={`${key}-password-confirmation`}>Confirm password</Label>
-              <Input id={`${key}-password-confirmation`} type="password" autoComplete="new-password" minLength={passwordMinLength} value={passwordConfirmation}
-                onChange={(event) => setPasswordConfirmation(event.target.value)} required />
-            </div>
-            <Button className="self-end" type="submit" variant="outline" disabled={busy || password.length < passwordMinLength}>Set password</Button>
-          </form>
+          {!user.requires_upstream && (
+            <form className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]" onSubmit={(event) => void resetPassword(event)}>
+              <div className="space-y-1">
+                <Label htmlFor={`${key}-password`}>New password</Label>
+                <Input id={`${key}-password`} type="password" autoComplete="new-password" minLength={passwordMinLength} value={password}
+                  onChange={(event) => setPassword(event.target.value)} required />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor={`${key}-password-confirmation`}>Confirm password</Label>
+                <Input id={`${key}-password-confirmation`} type="password" autoComplete="new-password" minLength={passwordMinLength} value={passwordConfirmation}
+                  onChange={(event) => setPasswordConfirmation(event.target.value)} required />
+              </div>
+              <Button className="self-end" type="submit" variant="outline" disabled={busy || password.length < passwordMinLength}>Set password</Button>
+            </form>
+          )}
         </Section>
       </div>
 
@@ -368,6 +378,12 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
             {isAdministrator ? 'Remove provider administrator' : 'Grant provider administrator'}
           </Button>
         </Section>
+
+        {(isAdministrator || user.emergency_access) && (
+          <Section id={`${key}-emergency`} title="Emergency access">
+            <EmergencyDesignation user={user} busy={busy} confirmThen={confirmThen} />
+          </Section>
+        )}
 
         <Section id={`${key}-account`} title="Account" description="Deactivating the account stops sign-in and revokes sessions and tokens. Deleting it removes the account; connected applications reconcile their own records.">
           <div className="flex flex-wrap gap-2">

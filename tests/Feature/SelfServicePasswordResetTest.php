@@ -23,6 +23,7 @@ use Tests\TestCase;
 final class SelfServicePasswordResetTest extends TestCase
 {
     use RefreshDatabase;
+    use RequiresFederatedSignIn;
 
     private const NEW_PASSWORD = 'a-new-synthetic-password';
 
@@ -201,6 +202,17 @@ final class SelfServicePasswordResetTest extends TestCase
         $this->post('/reset-password', $this->resetFields($user, $this->tokenFor($user)))->assertRedirect('/login');
 
         $this->assertSame(0, TwoFactorAttempt::count());
+    }
+
+    public function test_a_password_link_issued_before_required_federation_no_longer_works(): void
+    {
+        $user = $this->person();
+        $token = $this->tokenFor($user);
+        $this->requireFederation($user);
+        $this->from("/reset-password/{$token}")->post('/reset-password', $this->resetFields($user, $token))
+            ->assertSessionHasErrors(['email' => 'This password reset link is invalid or has expired. Request a new one.']);
+        $this->assertTrue(Hash::check('synthetic-password', $user->fresh()->password));
+        Mail::assertNotSent(PasswordResetNoticeMail::class);
     }
 
     public function test_a_token_cannot_be_used_twice(): void

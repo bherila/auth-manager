@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Services;
 use BWH\Auth\Models\AuthAuditLog;
 use BWH\Auth\Support\ClientIp;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -22,7 +23,7 @@ final class AccountSettingsService
             // may have disabled the account or reset its password since middleware.
             $user = User::query()->lockForUpdate()->findOrFail($request->user()->getAuthIdentifier());
             abort_unless($user->canLogin(), 403);
-            if (! Hash::check($currentPassword, $user->password)) {
+            if (app(FederationPolicy::class)->required($user) || ! Hash::check($currentPassword, $user->password)) {
                 throw ValidationException::withMessages(['current_password' => 'The current password is incorrect.']);
             }
             $user->forceFill([

@@ -49,6 +49,8 @@ final class FederationAudit
             'identity_provider_id' => (int) $provider->getKey(),
             'identity_provider_key' => $provider->key,
             'issuer' => $provider->issuer,
+            ...($event === self::EVENT_PROVIDER_UPDATED && in_array('enabled', $changedFields, true)
+                ? ['enabled' => (bool) $provider->enabled] : []),
             'changed_fields' => $changedFields,
         ]);
     }

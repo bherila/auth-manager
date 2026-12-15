@@ -6,6 +6,7 @@ use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\TestLoginTicket;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Support\Mount;
 use BWH\AuthManager\Support\StaticApplicationClients;
 use Illuminate\Support\Facades\DB;
@@ -73,7 +74,7 @@ final class TestLoginTickets
 
     private function eligible(PassportClient $client, User $user): bool
     {
-        return $this->clientEnabled($client) && $user->isTestLogin() && ! $user->hasRole('admin') && $user->canLogin()
+        return $this->clientEnabled($client) && $user->isTestLogin() && ! $user->hasRole('admin') && $user->canLogin() && ! app(FederationPolicy::class)->required($user)
             && $this->grants->allows((string) $user->getKey(), (string) $client->getKey(), true);
     }
 

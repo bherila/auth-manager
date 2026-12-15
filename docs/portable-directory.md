@@ -22,6 +22,7 @@ matching built assets before these commands become available.
 | OAuth client IDs, recognized secret hashes, redirect/grant metadata, provider client grants and whether each is direct, [access groups](access-groups.md) with their members and applications | Source `APP_KEY`, OAuth private signing keys, runtime secrets and private integration keys |
 | Application registrations and client mappings | Replay/nonce stores, invitation email-verification codes and audit history |
 | Invitation business state, token hashes and delegated-operation IDs | Source cache, queues and imported-directory receipts |
+| Federation providers, rules, linked identities and emergency-access designations | Upstream client secrets, successful provider tests, outage declarations and refresh-window renewals |
 | Tombstones and client acknowledgement records | Automatic configuration changes or source deletion |
 
 The archive also carries source issuer/RP provenance, sign-in assurance settings and
@@ -44,6 +45,17 @@ client third-party; clearing them would incorrectly make Passport trust it as
 first-party. `historical_client_owners` reports these preserved references.
 
 ## Protect the material
+
+Archive version 8 carries [federation](federation.md) and preserves both active and retired
+issuer and subject pairs. A retired pair stays claimed even after its account or provider was
+purged. Import refuses duplicate pairs, active links to a missing or deleted account, mismatched
+issuers, and conflicting rule domains. Configure the target issuer allowlist and client secret
+references before importing. A required rule also needs federation enabled and a designated
+local emergency administrator. Check emergency access and test the upstream on the target
+before opening traffic. A copied `last_authenticated_at` records history only. The target
+requires a new renewal before a required rule permits refresh.
+A version 7 archive still imports with empty federation tables. If the source had links that
+version 7 omitted, make a new export with version 8 before moving the directory.
 
 Archive version 7 carries [nested groups](access-groups.md#groups-inside-groups): which group is
 inside which. Import refuses a group inside itself or a loop of groups. A version 6 archive still

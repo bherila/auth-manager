@@ -1,7 +1,7 @@
 # Restoring the provider database
 
 Restoring the provider's database from a backup rolls back everything that happened after the
-backup was taken: people disabled or deleted, grants and group memberships removed, passwords and
+backup was taken: people disabled or deleted, upstream identities unlinked, grants and group memberships removed, passwords and
 second factors reset, and the credential generation (`credential_version`) each of those raised.
 Until those changes are made again, a session or token they ended matches the database again, and
 a relying application asking about that person is told what was true at backup time.
@@ -26,7 +26,10 @@ consumer's side, in `bherila/auth-laravel`.)
 The guard notices a restore the operator has not yet declared. Every authentication event appends
 to the audit log, so its highest id only grows. On each identity status request the provider
 compares that id with a small file holding the highest id it has seen and the epoch it was seen
-under, and records any growth.
+under, and records any growth. With federation enabled the provider also records the mark
+after an unlink commits. It checks the guard before federated sign-in or accepting a restored
+link. Sign-in returns HTTP 503 with `Retry-After: 60` on a detected rollback. Keep the guard
+enabled and the file outside the backup. The guard cannot detect changes it never observed.
 
 - If the database is **behind** the file at the same epoch, it was rolled back: identity status
   answers HTTP 503 with `Retry-After: 60` until the operator raises the epoch. The file records that
@@ -66,6 +69,9 @@ small write when the log has grown.
 4. **Reapply the changes made after the backup**, from the off-box audit copy
    ([reading it](#reading-the-export-for-step-4)), for the window between the backup time and the
    restore:
+   - for a directory using federation, [reconcile restored links](#reconcile-restored-links)
+     even if the export contains no unlinks. Review the restored providers, rules and
+     emergency-access designations before reopening sign-in.
    - people disabled or deleted (`directory_user_disabled`, `directory_user_tombstoned`) — disable
      or delete them again;
    - OAuth client grants removed (`directory_client_revoked`), access-group members removed
@@ -214,18 +220,24 @@ the existing log.
 #### Reading the export for step 4
 
 The rows step 4 reapplies are those of the epoch before the raise (`e<old epoch>-` objects) with a
-`created_at` after the backup time. Copy the days from the backup's date to the restore's into a
+`created_at` at or after the backup time. Include the boundary second and check it for overlap. Copy the days from the backup's date to the restore's into a
 private working directory, then filter:
 
 ```sh
+set -euo pipefail
+umask 077
 aws s3 cp s3://<bucket>/audit/<yyyy>/<mm>/ ./audit-window/ --recursive \
   --exclude '*' --include '<dd>/e<old epoch>-*' --include '<dd+1>/e<old epoch>-*'
 find ./audit-window -name '*.jsonl.gz' -print0 | xargs -0 gzip -dc \
-  | jq -c 'select(.created_at > "<backup time, YYYY-MM-DD HH:MM:SS>")
+  | jq -c 'select(.created_at >= "<backup time, YYYY-MM-DD HH:MM:SS>")
       | select(.event | IN("directory_user_disabled", "directory_user_tombstoned",
           "directory_client_revoked", "access_group_member_removed", "access_group_client_removed",
-          "directory_password_reset", "provider_administrator_changed"))' \
-  | sort -u
+          "directory_password_reset", "provider_administrator_changed",
+          "linked_identity_bound", "linked_identity_unlinked",
+          "sign_in_rule_created", "sign_in_rule_updated", "sign_in_rule_deleted",
+          "identity_provider_created", "identity_provider_updated", "identity_provider_deleted",
+          "emergency_access_designated", "emergency_access_removed"))' \
+  | sort -u > changes.jsonl
 ```
 
 The filter is a starting point: read the whole window for second-factor resets and other changes
@@ -237,6 +249,38 @@ no row in the restored database, and their id may since have been issued to some
 The copy ends at the last hourly run before the restore. Changes made after it are not in the copy
 and have to be recovered some other way, which is why the export must be kept current.
 
+#### Reconcile restored links
+
+Stay in maintenance mode after raising the epoch. Raising it allows the guard to accept the
+restored database, including resurrected links, so complete this step before serving traffic.
+Use the verified old epoch's export in a new private working directory. Review changes in
+audit ID order, especially repeat bindings of a retired pair, address changes and reused IDs.
+The audit holds subject hashes, so it cannot safely recreate a binding. Recheck any new link
+with its owner and require fresh proof. Reapply removals and restrictions, including rule,
+provider and emergency-access changes, using the administrator screens. Check the exact issuer,
+domains, secret reference and local emergency administrator, then test the upstream again.
+
+Run the following with the epoch **before** the raise in `old_epoch`. Review the dry run
+first. Even an empty unlink file must be applied to clear every restored upstream and outage
+renewal. Use an empty file only after confirming the window contains no missing changes.
+
+```sh
+umask 077
+jq -c 'select(.event == "linked_identity_unlinked" and .succeeded == true)' changes.jsonl > unlinks.jsonl
+php artisan auth-manager:federation-recover unlinks.jsonl --previous-epoch="$old_epoch"
+# After checking the count and matching it to the restored directory
+php artisan auth-manager:federation-recover unlinks.jsonl --previous-epoch="$old_epoch" --apply
+```
+
+The command verifies the link ID, provider, issuer, subject hash, account ID and address hash.
+It skips absent and already retired rows. A mismatch stops the batch. Check the original
+records and manually reconcile ambiguous changes before retrying. Applying retires matching
+links, advances the accounts' credential generations, revokes their access and records each
+unlink. Historical `last_authenticated_at` survives but grants no renewal. Repeating the dry
+run must report zero links to retire. Keep traffic stopped until any changes after the last
+export have been checked against an independent record. Disable accounts whose status is
+uncertain.
+
 #### Checking the export is current
 
 `php artisan auth-manager:audit-export --status` writes nothing. It prints the newest object, the
@@ -246,3 +290,7 @@ under the same epoch, or if no destination is configured. Run it from monitoring
 fails. From the bucket's side, `aws s3 ls s3://<bucket>/audit/<yyyy>/<mm>/<dd>/` lists the day's
 objects, and `aws s3api get-object-retention --bucket <bucket> --key <key>` shows each one's lock
 mode and retain-until date.
+
+## Federation policy
+
+An upstream timeout never activates fallback. Use a designated local emergency administrator to declare the outage, check the alert and re-enable the provider after recovery. Website-only email codes cannot reset passwords or renew the refresh window. See the [federation runbook](federation.md#outage-and-recovery).
