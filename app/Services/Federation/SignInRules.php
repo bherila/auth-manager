@@ -58,7 +58,7 @@ final class SignInRules
             $this->administrators->actor($users, $actor, $request, recent: true);
             $claims = $this->claims($attributes['domain'], $attributes['aliases'], null);
             $settings = $this->settings($attributes);
-            $this->assertPolicy($users, $settings);
+            $this->assertPolicy($users, $settings, (int) $provider->getKey());
             $rule = new SignInRule;
             $rule->forceFill(['identity_provider_id' => $provider->getKey(), ...$settings])->save();
             $this->writeClaims($rule, $claims);
@@ -116,7 +116,10 @@ final class SignInRules
             if ($changed === []) {
                 return $locked->load('domains', 'provider');
             }
-            $this->assertPolicy($users, $settings);
+            $this->assertPolicy($users, $settings, $locked->identity_provider_id,
+                $locked->getOriginal('mode') !== SignInRule::MODE_REQUIRED || $locked->isDirty('identity_provider_id')
+                || ($locked->enabled && $locked->isDirty('enabled')) || in_array('domain', $changed, true) || in_array('aliases', $changed, true));
+            $locked->revision++;
             $locked->save();
             if (in_array('domain', $changed, true) || in_array('aliases', $changed, true)) {
                 $this->writeClaims($locked, $claims);
@@ -214,7 +217,7 @@ final class SignInRules
      * @param  Collection<int, User>  $users
      * @param  array{enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int}  $settings
      */
-    private function assertPolicy(Collection $users, array $settings): void
+    private function assertPolicy(Collection $users, array $settings, int $providerId, bool $needsTest = true): void
     {
         if ($settings['refresh_window_days'] < 1 || $settings['refresh_window_days'] > SignInRule::REFRESH_WINDOW_MAX_DAYS) {
             throw ValidationException::withMessages(['refresh_window_days' => 'The refresh window is 1 to '.SignInRule::REFRESH_WINDOW_MAX_DAYS.' days.']);
@@ -234,9 +237,11 @@ final class SignInRules
         if ($this->emergencyAccess->localAdministrators($users)->isEmpty()) {
             throw ValidationException::withMessages(['mode' => 'A required rule needs at least one designated emergency-access administrator who can sign in locally.']);
         }
-        // TODO(#228 phase 2, B14): a rule may become required only after a test sign-in through its
-        // provider has succeeded since its last configuration change. The upstream sign-in flow is
-        // not built yet, so no test sign-in can succeed: fail closed and refuse `required` outright.
-        throw ValidationException::withMessages(['mode' => 'A rule cannot be required until a test sign-in through its provider has succeeded, which this release cannot perform yet.']);
+        if ($needsTest) {
+            $provider = IdentityProvider::query()->whereKey($providerId)->lockForUpdate()->firstOrFail();
+            if (! $provider->tested_at || ! app(FederatedSignIn::class)->usable($provider)) {
+                throw ValidationException::withMessages(['mode' => 'A required rule needs a successful test sign-in on this provider since its last change.']);
+            }
+        }
     }
 }

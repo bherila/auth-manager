@@ -91,10 +91,10 @@ backup lost from the hourly off-box audit copy.
 ## Identity federation
 
 An installation can delegate sign-in for selected email domains to another Auth Manager instance
-while keeping its own directory and subjects. It is off by default. This release has the data model,
-deployment limits, administrator endpoints (no screens yet), the stored emergency-access designation,
-an email-first sign-in page that offers a domain's upstream, and linking by the account owner. Rules
-route but don't enforce yet: local sign-in stays available. See [identity federation](docs/federation.md).
+while keeping its own directory and subjects. Federation is off by default. Administrators can pilot a preferred
+provider, require upstream sign-in and declare an outage from the [federation
+screens](docs/federation.md). Verify emergency access and relying application
+compatibility before enforcing a rule.
 
 ## Stack
 

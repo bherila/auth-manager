@@ -459,3 +459,7 @@ subject, revalidate authority for each request, fail closed on missing or invali
 claims or provider failures, and separately enforce record relationships, OAuth
 scopes, privacy and audit requirements. The provider does not choose those feature
 permissions. Removing the provider role, client opt-in or grant ends the observation.
+
+## Federation policy
+
+Use the stored emergency designation in the directory and verify local access at `/login?emergency=1`. Check assurance and the advertised issuer before issuing application grants. See the [federation runbook](federation.md#outage-and-recovery).

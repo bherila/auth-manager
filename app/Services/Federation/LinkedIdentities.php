@@ -6,6 +6,7 @@ use BWH\AuthManager\Models\IdentityProvider;
 use BWH\AuthManager\Models\LinkedIdentity;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\ProviderAdministrators;
+use BWH\AuthManager\Services\RecoveryHighWater;
 use BWH\AuthManager\Support\ProviderSubjects;
 use Carbon\CarbonInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -49,6 +50,7 @@ final class LinkedIdentities
     /** The account an issuer + subject pair is linked to, compared byte for byte, or null. */
     public function resolve(string $issuer, string $subject): ?User
     {
+        $this->requireCurrentDirectory();
         $link = LinkedIdentity::query()->active()->with('provider')
             ->where('issuer', $issuer)->where('upstream_subject', $subject)->get()
             ->first(static fn (LinkedIdentity $link): bool => hash_equals($link->issuer, $issuer)
@@ -68,6 +70,7 @@ final class LinkedIdentities
      */
     public function activeLink(IdentityProvider $provider, string $issuer, string $subject): ?LinkedIdentity
     {
+        $this->requireCurrentDirectory();
         if (! hash_equals($provider->issuer, $issuer)) {
             return null;
         }
@@ -89,10 +92,12 @@ final class LinkedIdentities
      */
     public function lockForSignIn(LinkedIdentity $link, IdentityProvider $provider): ?User
     {
+        $this->requireCurrentDirectory();
+
         return DB::transaction(function () use ($link, $provider): ?User {
             $user = $link->user_id === null ? null : User::query()->whereKey($link->user_id)->lockForUpdate()->first();
             $locked = LinkedIdentity::query()->whereKey($link->getKey())->lockForUpdate()->first();
-            $lockedProvider = IdentityProvider::query()->whereKey($provider->getKey())->first();
+            $lockedProvider = IdentityProvider::query()->whereKey($provider->getKey())->lockForUpdate()->first();
             if (! $user instanceof User || ! $locked instanceof LinkedIdentity || $locked->retired_at !== null
                 || $locked->user_id !== (int) $user->getKey()
                 || (int) $locked->identity_provider_id !== (int) $provider->getKey()
@@ -102,8 +107,17 @@ final class LinkedIdentities
                 || ! hash_equals($link->upstream_subject, $locked->upstream_subject)) {
                 return null;
             }
+            $required = app(FederationPolicy::class)->required($user);
+            if (($required && $required->identity_provider_id !== (int) $provider->getKey())
+                || app(EmergencyAccessGuard::class)->isDesignated($user)
+                || (int) ($provider->revision ?? 1) !== $lockedProvider->revision) {
+                return null;
+            }
             if ($user->canLogin()) {
                 $this->recordUpstreamSignIn($locked, now());
+                if ($lockedProvider->tested_at === null) {
+                    $lockedProvider->forceFill(['tested_at' => now()])->save();
+                }
             }
 
             return $user;
@@ -130,11 +144,14 @@ final class LinkedIdentities
      */
     public function linkAfterUpstreamSignIn(Request $request, User $owner, IdentityProvider $provider, string $issuer, string $subject, ?string $verifiedEmail, CarbonInterface $authenticatedAt): LinkedIdentity
     {
+        $this->requireCurrentDirectory();
+
         return DB::transaction(function () use ($request, $owner, $provider, $issuer, $subject, $verifiedEmail, $authenticatedAt): LinkedIdentity {
             // The order every designation and administrator change takes, so neither can slip past this.
             $users = $this->administrators->lockDirectory();
             $locked = $this->administrators->target($users, $owner);
             abort_unless($locked->canLogin(), 403);
+            abort_if(app(FederationPolicy::class)->websiteOnly($request), 403);
             abort_unless((int) $owner->credential_version === (int) $locked->credential_version, 409, 'Your account changed. Sign in again.');
             $lockedProvider = IdentityProvider::query()->whereKey($provider->getKey())->lockForUpdate()->first();
             if (! $lockedProvider instanceof IdentityProvider || ! $lockedProvider->enabled || ! hash_equals($lockedProvider->issuer, $issuer)) {
@@ -230,6 +247,7 @@ final class LinkedIdentities
                 'linked_at' => now(),
                 'last_authenticated_at' => null,
                 'window_renewed_at' => null,
+                'outage_verified_at' => null,
                 'verification_source' => LinkedIdentity::VERIFIED_BY_ADMINISTRATOR,
                 'verified_email' => null,
                 'retired_at' => null,
@@ -262,11 +280,20 @@ final class LinkedIdentities
             $lockedLink = LinkedIdentity::query()->whereKey($link->getKey())->lockForUpdate()->first();
             abort_unless($lockedLink instanceof LinkedIdentity && $lockedLink->retired_at === null
                 && $lockedLink->user_id === (int) $locked->getKey(), 404);
+            if (app(FederationPolicy::class)->required($locked)?->identity_provider_id === $lockedLink->identity_provider_id) {
+                throw ValidationException::withMessages(['link' => 'Change the required sign-in rule before removing its only identity.']);
+            }
             $this->retire($lockedLink, LinkedIdentity::RETIRED_UNLINKED);
             $this->administrators->invalidateAuthority($locked);
             $this->audit->link($request, $actor, $locked, FederationAudit::EVENT_IDENTITY_UNLINKED, $lockedLink, [
                 'changed_fields' => ['linked_identities'],
             ]);
+
+            // A restore immediately after this commit must be visible even before the next
+            // identity status request. A transaction that rolls back must never move the mark.
+            if (app(FederationLimits::class)->enabled()) {
+                DB::afterCommit(static fn (): bool => app(RecoveryHighWater::class)->current());
+            }
 
             return $locked;
         }, 3);
@@ -338,6 +365,13 @@ final class LinkedIdentities
             'last_authenticated_at' => $link->last_authenticated_at?->toISOString(),
             'verification_source' => $link->verification_source,
         ];
+    }
+
+    private function requireCurrentDirectory(): void
+    {
+        if (app(FederationLimits::class)->enabled()) {
+            abort_unless(app(RecoveryHighWater::class)->current(), 503, 'Directory recovery is required.', ['Retry-After' => '60']);
+        }
     }
 
     private function retire(LinkedIdentity $link, string $reason): void

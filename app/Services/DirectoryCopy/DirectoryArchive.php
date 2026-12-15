@@ -17,15 +17,17 @@ final class DirectoryArchive
      * `application_invite_code_redemptions`, `registered_applications.access_list_enabled_at` and
      * `default_invite_allowance`, and `access_invitations.invite_code_id`. 6:
      * `access_invitations.registration`. 7: nested groups, `access_group_nestings`.
+     * 8: federation configuration, linked identities and emergency-access designations.
      */
-    public const VERSION = 7;
+    public const VERSION = 8;
 
     /**
      * Versions still read. A version 2 archive's subjects were its account ids; an archive
      * older than 4 had no default groups and no opt-outs; one older than 5 had no access lists;
      * one older than 6 had no sign-up links; one older than 7 had no nested groups.
+     * Before version 8, archives carried no federation tables.
      */
-    public const READABLE = [2, 3, 4, 5, 6, 7];
+    public const READABLE = [2, 3, 4, 5, 6, 7, 8];
 
     public const MAX_BYTES = 67108864;
 
@@ -81,6 +83,16 @@ final class DirectoryArchive
         }
         if ($envelope['version'] < 7) {
             $payload = self::fromVersion6($payload);
+        }
+
+        if ($envelope['version'] < 8 && is_array($payload['tables'] ?? null) && is_array($payload['sequence_floors'] ?? null)) {
+            foreach (array_keys(FederationArchive::COLUMNS) as $name) {
+                if (($payload['tables'][$name] ?? []) !== [] || ($payload['sequence_floors'][$name] ?? 1) !== 1) {
+                    throw new InvalidArgumentException('An older directory archive cannot carry federation data.');
+                }
+                $payload['tables'][$name] = [];
+                $payload['sequence_floors'][$name] = 1;
+            }
         }
 
         return ['checksum' => $envelope['sha256'], 'payload' => $payload];

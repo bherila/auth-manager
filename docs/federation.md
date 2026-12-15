@@ -2,11 +2,8 @@
 
 An installation can delegate sign-in for selected email domains to an upstream identity provider
 while keeping its own directory, local subjects, application access and consent. The design and its
-acceptance criteria are in issue #228. This page describes what is built: the data model, the
-deployment limits, the administrator endpoints, the email-first sign-in page, the upstream sign-in
-flow and linking by the account owner. **Rules route; they don't enforce yet**: a rule offers its
-provider after an address is submitted, but local methods stay available in every mode, and
-`required` cannot be saved (see [What is not built yet](#what-is-not-built-yet)).
+acceptance criteria are in issue #228. Start with a preferred rule and an explicitly linked account.
+A required rule checks the local account at sign-in and again during OAuth authorization and refresh.
 
 Federation is off by default. With it off, an installation behaves exactly as before: the sign-in
 page is unchanged, the provider and rule configuration is readable but cannot be changed, and every
@@ -25,6 +22,8 @@ own; embedded, a host can also set them through `auth-manager-embedded.config.au
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `AUTH_MANAGER_FEDERATION_ENABLED` | `false` | Whether federation can be configured at all. Anything other than true or false stops the configuration from loading. |
+| `AUTH_MANAGER_FEDERATION_WEBSITE_RECOVERY` | `false` | Permit a configured outage email code when code-only sign-in is enabled. Check every relying application's assurance policy first. |
+| `AUTH_MANAGER_IDENTITY_RESPONSE_ISSUER` | `false` | On the upstream identity profile, advertise and include the local authorization response issuer. The resource profile already supplies its issuer. |
 | `AUTH_MANAGER_FEDERATION_ISSUERS` | empty | Comma-separated issuers an upstream provider may have, compared exactly (no trailing slash). Standalone, empty permits any HTTPS issuer and a non-empty list permits only its entries. **Embedded, the list is mandatory**: empty permits no upstream at all. |
 | `AUTH_MANAGER_FEDERATION_SECRET_REFERENCES` | empty | Comma-separated names of upstream client secrets (lowercase letters, digits and dashes). For each name, `AUTH_MANAGER_FEDERATION_SECRET_<NAME>` holds the secret, with the name upper-cased and dashes as underscores: `family-upstream` is read from `AUTH_MANAGER_FEDERATION_SECRET_FAMILY_UPSTREAM`. A listed name without a value stops the configuration from loading. |
 
@@ -123,7 +122,7 @@ While federation is enabled and at least one rule is, `/login` asks for the addr
    gets the same answer.
 2. **The routed step.** An address that matches no rule continues to the existing local methods with
    the address filled in. One that matches shows **Continue with *provider*** above the local methods,
-   in every mode in this release. A rule whose `upstream_prompt` is `redirect` skips this step and
+   for optional and preferred rules. Required rules show only configured fallback methods when available. A rule whose `upstream_prompt` is `redirect` skips this step and
    goes upstream straight after **Continue**; cancelling there returns to it. **Change email**
    (`POST /login/change-email`) returns to the first step and forgets every pending upstream flow.
 3. **Upstream.** `POST /login/federation/start` starts a sign-in through the routed rule's provider
@@ -143,7 +142,7 @@ The identity's issuer and subject choose the account, never an address:
 
 - **Linked** to an active account: it signs in as that account, with its own subject, grants and
   roles. The session records `amr` `fed` at the `single` rung and the callback's time as `auth_time`,
-  whatever the upstream reported; an application asking for `mfa` or a passkey is asked for one here.
+  whatever the upstream reported. It cannot satisfy an application that requires MFA or a passkey.
   `last_authenticated_at` and the refresh window's renewal move. The audit row's method is
   `federated`.
 - **Linked to a disabled account**, or a **retired** pair: refused. A retired pair is taken over only
@@ -184,8 +183,7 @@ the upstream sign-in's time as `last_authenticated_at`.
 Linking needs both halves in the same browser: the upstream sign-in, and a fresh local sign-in with
 the proof managing passkeys needs. It is refused for a test login, an emergency-access
 administrator, an account already linked at that provider, and an upstream identity that was ever
-linked. An account cannot start an upstream sign-in while signed in, so linking always starts from
-the sign-in page while signed out.
+linked. Start linking while signed out. A signed-in reauthentication must return to the same account.
 
 ## Emergency access
 
@@ -229,12 +227,69 @@ throttle bucket, per administrator.
 Rule saves check, besides the domains: a refresh window of 1 to 90 days; no fallback methods with
 `never`, at least one otherwise; and under `required`, an `always` fallback lists passkeys only.
 
-**A rule cannot be `required` in this release.** Saving one is refused unless a designated
-emergency-access administrator can sign in locally, and then still refused, because a rule may
-become required only after a test sign-in through its provider has succeeded since its last
-configuration change, and that test sign-in is not built yet.
+A required rule needs a designated, eligible local emergency administrator. Promotion also
+requires a successful sign-in by a linked account through the enabled provider since its last
+edit. Provider changes clear the test result. Account settings show linked sign-ins while
+federation is enabled.
 
-Account settings (`/settings`) list the account's linked sign-in while federation is enabled.
+## Pilot and rollout
+
+1. Back up the directory and verify the [recovery procedure](recovery.md). Apply the additive
+   migrations with federation off. Leave all instances off until every serving process runs
+   compatible code. Keep signing keys, sessions, databases and client registrations separate.
+2. On the upstream, register the local instance as an OAuth client with `identity:read`.
+   For a provider keyed `family`, the redirect might be
+   `https://local.example.test/login/federation/family/callback`. Include the exact mount
+   prefix when embedded. Grant access to a synthetic pilot account. Verify callers support
+   RFC 9207 before enabling identity response issuer metadata. Require `iss` once advertised.
+3. Configure the issuer allowlist, secret references, alert recipients
+   (`AUTH_MANAGER_SECURITY_ALERT_EMAILS`) and federation switch on the local instance.
+   Reload cached configuration and workers. In the directory, designate a local administrator
+   and check sign-in in a separate browser at `/login?emergency=1`. This page exposes local
+   methods. The server still applies the account's rule.
+4. In `/admin/federation`, create an enabled provider and a preferred rule. Copy the displayed
+   callback URL to the upstream registration. Bind the pilot's exact upstream subject in
+   the directory. Sign in through that provider. Check the account's unchanged local subject,
+   application grants, consent, logout and reauthentication. A second upstream hop is refused.
+5. Before enforcement, verify every relying application checks `acr` and `amr` before
+   issuing grants and checks the issuer when advertised. Check linked account coverage,
+   emergency access, offboarding and restore in isolation. Rehearse the outage procedure.
+   Promote the rule only after these checks. Record release, migration and deployment
+   acceptance separately for each installation.
+6. For rollback, use the emergency account to return affected rules to preferred after
+   approving the return of local credentials. Disabling federation globally also removes
+   enforcement. Keep the new columns and directory records through a code rollback.
+   Keep traffic closed if the previous release cannot enforce the required policy.
+
+## Outage and recovery
+
+A required rule blocks passwords, password reset, remembered sign-ins and trusted-browser
+shortcuts, including when the provider is unavailable. A provider in use cannot be removed.
+A timeout, cancellation or failed sign-in never enables recovery. Temporary upstream failures
+return HTTP 503 with `Retry-After`. Local logout requires a fresh upstream sign-in on return.
+
+Use the emergency account to disable the provider explicitly. Keep the rule enabled.
+Check the security alert and audit entry. Offer enrolled passkeys first. An `always`
+fallback permits only passkeys and never extends the refresh window. During a declared
+outage, `provider_disabled` may also offer a website-only email code if both deployment
+settings permit it. A code session carries `single` and `otp`. It can request only
+`identity:read` without a resource, even if the client skips consent. It cannot enrol a
+passkey or link an identity. Re-enable the provider promptly and test a new upstream
+sign-in. Pending fallback codes and sessions are rechecked against the provider and rule
+revisions and cannot survive a disable and re-enable cycle.
+
+A successful linked sign-in renews the account's window for all existing connections.
+The default is seven days. During a declared outage a user-verified fallback passkey
+can renew it separately. That proof expires at the earlier of the rule's deadline and
+24 hours after re-enabling. No email code extends the window. On expiry the identity
+status becomes inactive and pending codes and refreshes are refused. Refresh checks
+use local state. Reauthenticate upstream and retry the same unexpired refresh token.
+Ordinary expiry, revocation, account disablement and local access checks still apply.
+Disable the local account promptly for offboarding. There is no background upstream
+account synchronization or upstream logout.
+
+See [portable directories](portable-directory.md) for archive version 8 and
+[recovery](recovery.md) for replaying unlinks and raising the epoch after restore.
 
 ## Audit
 
@@ -252,19 +307,5 @@ Link events store a SHA-256 of the upstream subject, never the subject itself, a
 name, picture, group or other claim. They reach the [off-box audit copy](recovery.md) like every
 other row.
 
-## What is not built yet
-
-- Enforcement of any rule: modes, fallback, the refresh window and the lockout guards of phase 2 and
-  3. A rule routes the sign-in page, but local methods stay available in every mode, at every other
-  entry point (passkey-first sign-in, reset, remembered logins) and for every address.
-- After a local sign-out, the next upstream redirect does not yet send `prompt=login` or force the
-  confirmation step.
-- Upstream sign-out.
-- The test sign-in that must succeed before a rule becomes `required`; until it exists, `required`
-  cannot be saved.
-- Refusing an upstream that would itself redirect upstream, which needs the upstream's metadata at
-  flow start. Today only an issuer equal to this provider's own is refused.
-- `identity:directory-export`, directory copy and the restore runbook do not carry or check linked
-  identities, providers, rules or designations yet. A copy leaves links behind: people sign in
-  locally and are linked again.
-- Administrator screens: this release has the JSON endpoints only.
+Provider updates include the new enabled state when it changes. Each
+`federation_fallback_sign_in` records the account, method, provider, rule and verification status.

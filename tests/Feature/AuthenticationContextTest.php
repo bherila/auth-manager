@@ -9,6 +9,7 @@ use BWH\Auth\OAuth\AuthenticationRequirement;
 use BWH\AuthManager\Http\Middleware\EnforceAuthenticationRequest;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
+use BWH\AuthManager\Services\Federation\LinkedIdentities;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -28,6 +29,7 @@ use Tests\TestCase;
 final class AuthenticationContextTest extends TestCase
 {
     use RefreshDatabase;
+    use RequiresFederatedSignIn;
 
     private const CALLBACK = 'https://app.example.test/oauth/callback';
 
@@ -366,6 +368,50 @@ final class AuthenticationContextTest extends TestCase
             'grant_type' => 'refresh_token', 'client_id' => (string) $client->getKey(), 'client_secret' => $secret, 'refresh_token' => $tokens->json('refresh_token'),
         ])->assertOk();
         $this->freshIdentity($refreshed->json('access_token'))->assertOk()->assertJson($expected);
+    }
+
+    public function test_required_sign_in_pauses_an_existing_connection_and_pending_code_without_consuming_them(): void
+    {
+        [$user, $client, $secret] = $this->granted();
+        $this->signInWithPassword($user);
+        $clientFields = ['client_id' => (string) $client->getKey(), 'client_secret' => $secret];
+        $exchange = fn (string $code) => $this->postJson('/oauth/token', [...$clientFields,
+            'grant_type' => 'authorization_code', 'redirect_uri' => self::CALLBACK, 'code' => $code, 'code_verifier' => $this->verifier()]);
+        $refresh = fn (string $token) => $this->postJson('/oauth/token', [...$clientFields,
+            'grant_type' => 'refresh_token', 'refresh_token' => $token]);
+        $tokens = $exchange($this->callbackQuery($this->authorize($user, $client))['code'])->assertOk();
+        $pending = $this->callbackQuery($this->authorize($user, $client))['code'];
+        $before = DB::table('oauth_refresh_tokens')->first();
+        [,,$link] = $this->requireFederation($user);
+        $this->assertEquals($before, DB::table('oauth_refresh_tokens')->first());
+        $link->forceFill(['window_renewed_at' => now()->subDays(7)->addMinute()])->save();
+        $rotated = $refresh($tokens->json('refresh_token'))->assertOk()->json('refresh_token');
+        $this->travel(2)->minutes();
+        $refresh($rotated)->assertStatus(400)->assertJson(['error' => 'invalid_grant']);
+        $exchange($pending)->assertStatus(400)->assertJson(['error' => 'invalid_grant']);
+        $this->assertSame(1, DB::table('oauth_refresh_tokens')->where('revoked', false)->count());
+        app(LinkedIdentities::class)->recordUpstreamSignIn($link, now());
+        $current = $refresh($rotated)->assertOk();
+        $this->getJson('/settings')->assertUnauthorized();
+        $this->assertGuest();
+        $this->freshIdentity($current->json('access_token'))->assertOk()->assertJson(['amr' => ['pwd']]);
+    }
+
+    public function test_a_recovery_code_permits_a_website_sign_in_with_its_actual_assurance(): void
+    {
+        [$user, $client, $secret] = $this->granted();
+        [$provider,,$link] = $this->requireFederation($user);
+        $link->forceFill(['window_renewed_at' => now()->subDay()])->save();
+        $provider->forceFill(['enabled' => false, 'disabled_at' => now()])->save();
+        $this->postJson('/login/email-code', ['email' => $user->email])->assertOk();
+        $attempt = TwoFactorAttempt::sole();
+        $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $attempt->token, 'code' => $attempt->code])->assertOk();
+        $code = $this->callbackQuery($this->authorize($user, $client))['code'];
+        $tokens = $this->postJson('/oauth/token', [
+            'grant_type' => 'authorization_code', 'client_id' => (string) $client->getKey(), 'client_secret' => $secret,
+            'redirect_uri' => self::CALLBACK, 'code' => $code, 'code_verifier' => $this->verifier(),
+        ])->assertOk();
+        $this->freshIdentity($tokens->json('access_token'))->assertOk()->assertJson(['amr' => ['otp'], 'acr' => AuthenticationRequirement::ACR_SINGLE]);
     }
 
     public function test_an_unknown_context_is_left_out_of_the_identity_response(): void

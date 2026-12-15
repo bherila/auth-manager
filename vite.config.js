@@ -12,6 +12,7 @@ export default defineConfig({
                 'resources/js/shell.tsx',
                 'resources/js/admin-applications.tsx',
                 'resources/js/audit-log.tsx',
+                'resources/js/admin-federation.tsx',
                 'resources/js/login.tsx',
                 'resources/js/admin-directory.tsx',
                 'resources/js/passkey-management.tsx',

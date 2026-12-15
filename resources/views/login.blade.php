@@ -182,14 +182,26 @@
                 @else
                     <p role="status" class="text-muted-foreground mt-6 text-sm">{{ $federation['provider'] }} isn't available right now. Use another way to sign in.</p>
                 @endif
-                <div class="mt-6 flex items-center gap-3" aria-hidden="true">
-                    <hr class="border-border flex-1" />
-                    <span class="text-muted-foreground text-xs font-medium tracking-wide uppercase">or</span>
-                    <hr class="border-border flex-1" />
-                </div>
+                @if ($offeredMethods !== [])
+                    <div class="mt-6 flex items-center gap-3" aria-hidden="true">
+                        <hr class="border-border flex-1" />
+                        <span class="text-muted-foreground text-xs font-medium tracking-wide uppercase">or</span>
+                        <hr class="border-border flex-1" />
+                    </div>
+                @endif
             @endif
 
-            <p class="text-muted-foreground mt-1 text-sm">Use a passkey, or your email and password.</p>
+            @if (($federation['mode'] ?? null) === 'required')
+                <p role="status" class="text-muted-foreground mt-3 text-sm">
+                    @if ($offeredMethods === [])
+                        Your organization requires its sign-in service. Contact your administrator if you need help.
+                    @else
+                        Use one of the recovery methods below. An emailed code only permits website sign-in.
+                    @endif
+                </p>
+            @else
+                <p class="text-muted-foreground mt-1 text-sm">Use a passkey, or your email and password.</p>
+            @endif
 
             {{-- Passkey (React island). The placeholder matches the mounted button's
                  height so the card does not jump when the bundle hydrates. --}}

@@ -6,6 +6,7 @@ use BWH\AuthManager\Http\Middleware\AuthenticateReconciliationClient;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\ProviderImpersonation;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Impersonation\Impersonations;
 use BWH\AuthManager\Services\RecoveryHighWater;
 use BWH\AuthManager\Support\ProviderSubjects;
@@ -53,7 +54,7 @@ final class IdentityStatusController extends Controller
 
         $user = User::query()->whereProviderSubject($subject)->first();
         // Do not let a database's collation or numeric coercion stand in for the exact subject.
-        if (! $user instanceof User || ! hash_equals($user->providerSubject(), $subject) || ! $user->canLogin()) {
+        if (! $user instanceof User || ! hash_equals($user->providerSubject(), $subject) || ! $user->canLogin() || ! app(FederationPolicy::class)->current($user)) {
             return response()->json($inactive);
         }
         // Explicit per-client assignments are required even in the resource profile.

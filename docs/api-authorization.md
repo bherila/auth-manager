@@ -295,6 +295,11 @@ deploying the next key before activation.
 
 ### Refresh tokens
 
+For a [required federation rule](federation.md), the account window applies in addition
+to the existing one-day refresh lifetime and the planned 30-day idle and 90-day absolute
+limits. A refresh preserves the original `auth_time`, `amr` and `acr`. An expired
+federation window suspends refresh without consuming the token.
+
 - Rotating: every refresh returns a new refresh token and revokes the old one (Passport's
   behaviour, already present).
 - **Reuse detection:** presenting an already-rotated refresh token revokes the whole lineage
@@ -971,6 +976,17 @@ P6 and L3 are released; sign-in step-up (P2 + L1) is useful on its own and can s
 
 ## Decisions (owner, 2026-10-27)
 
+**Federation amendment (#228).** Website recovery by email cannot authorize API or
+MCP access, including for first-party clients that skip consent. This check applies when
+issuing the code. Future consent records must preserve it. Future personal tokens must
+report inactive outside the federation window and cannot be created during email recovery.
+
+When per-application minimum assurance ships, show the affected connection count and
+audit the administrator's choice and count. Count missing context, a lower assurance
+level (`single`, `mfa`, `phishing-resistant` in ascending order), or no overlap with
+the required methods. Apply the minimum at next consent. Keep existing connections by
+default or offer to stop affected connections at their next refresh.
+
 The questions this proposal left open are decided; the sections above reflect them.
 
 1. **Agent connection refresh:** 30 days idle, 90 days absolute.
@@ -1004,7 +1020,9 @@ drop their own login code. None is designed here.
    administrator-mediated or absent. Self-service password reset is implemented, off by default
    per instance (`AUTH_MANAGER_ALLOW_PASSWORD_RESET`; see `deployment.md#sign-in-methods`). It was
    required by the owner on 2026-10-27, because signing in with an emailed code is not an
-   acceptable recovery path.
+   acceptable recovery path. A required federation rule blocks self-service reset. Its
+   only emailed exception is website access during a declared provider outage. Verified
+   upstream email is linking evidence only.
 4. **New-device and sign-in location alerts, trusted devices.** Alerts are not present. Trusted
    devices are implemented, off by default per instance (`AUTH_MANAGER_ALLOW_TRUSTED_DEVICES`; see
    `account-security.md#trusted-browsers`).

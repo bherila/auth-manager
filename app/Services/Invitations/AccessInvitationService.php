@@ -13,6 +13,7 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessGroupService;
 use BWH\AuthManager\Services\AccessLists\InviteAuthority;
 use BWH\AuthManager\Services\AccessLists\InviteRefused;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Mail\OutboundMail;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Support\ApplicationInvitations;
@@ -492,6 +493,9 @@ final class AccessInvitationService
             $account = $this->accountFor($locked, true);
             $verified = false;
             if ($newAccount !== null) {
+                if (app(FederationPolicy::class)->requiresUpstream($locked->email)) {
+                    throw new InvitationUnavailable('sign_in_required');
+                }
                 if ($account !== null || $signedIn !== null) {
                     throw new InvitationUnavailable('account_exists');
                 }

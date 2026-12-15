@@ -18,21 +18,30 @@
             <dl class="mt-4 space-y-2"><dt class="text-muted-foreground text-sm">Name</dt><dd>{{ $person->name }}</dd><dt class="text-muted-foreground text-sm">Email</dt><dd>{{ $person->email }}</dd></dl>
             <p class="text-muted-foreground mt-4 text-sm">Contact an administrator to change your name or email. Application preferences and report settings stay in each application.</p>
         </section>
-        <section aria-labelledby="password-heading" class="rounded-xl border border-border bg-card p-6">
-            <h2 id="password-heading" class="text-lg font-semibold">Change password</h2>
-            <p class="text-muted-foreground mt-2 text-sm">Confirm your current password. Changing it signs you out of provider sessions and revokes connected application tokens. Applications may keep their own session until they next check with this provider.</p>
-            <div id="account-settings-mount" data-password-min-length="{{ config('auth-manager.password_min_length') }}" data-password-url="{{ route('auth-manager.settings.password') }}" data-login-url="{{ route('auth-manager.login') }}"></div>
-            <noscript><p class="mt-4">Enable JavaScript to change your password.</p></noscript>
-        </section>
+        @if ($required === null)
+            <section aria-labelledby="password-heading" class="rounded-xl border border-border bg-card p-6">
+                <h2 id="password-heading" class="text-lg font-semibold">Change password</h2>
+                <p class="text-muted-foreground mt-2 text-sm">Confirm your current password. Changing it signs you out of provider sessions and revokes connected application tokens. Applications may keep their own session until they next check with this provider.</p>
+                <div id="account-settings-mount" data-password-min-length="{{ config('auth-manager.password_min_length') }}" data-password-url="{{ route('auth-manager.settings.password') }}" data-login-url="{{ route('auth-manager.login') }}"></div>
+                <noscript><p class="mt-4">Enable JavaScript to change your password.</p></noscript>
+            </section>
+        @endif
         <section aria-labelledby="passkeys-heading" class="rounded-xl border border-border bg-card p-6">
             <h2 id="passkeys-heading" class="text-lg font-semibold">Passkeys</h2>
-            <p class="text-muted-foreground my-3 text-sm">Passkeys belong to the domain where you register them. They are never copied between providers. Keep access to your email or password before removing a passkey. A passkey sign-in may require signing in again on your next visit.</p>
+            <p class="text-muted-foreground my-3 text-sm">Passkeys belong to the domain where you register them. They are never copied between providers. @if ($required)Check your recovery options below before removing a passkey.@else Keep access to your email or password before removing a passkey. A passkey sign-in may require signing in again on your next visit.@endif</p>
             <x-ui.button :href="route('auth-manager.settings.passkeys')" variant="outline">Manage passkeys</x-ui.button>
         </section>
         @if ($linkedIdentities !== null)
             <section aria-labelledby="linked-identities-heading" class="rounded-xl border border-border bg-card p-6" data-test="linked-identities">
                 <h2 id="linked-identities-heading" class="text-lg font-semibold">Linked sign-in</h2>
-                <p class="text-muted-foreground mt-2 text-sm">Other identity providers you can sign in through. They never change your account, your applications or your access here. To link one, choose it on the sign-in page while signed out; you then sign in here to confirm. Contact an administrator to unlink one.</p>
+                <p class="text-muted-foreground mt-2 text-sm">Your email address is {{ $person->email_verified_at ? 'verified by this Auth Manager' : 'unverified here' }}. Linking another provider leaves your local email and access unchanged.</p>
+                @if ($emergency)
+                    <p class="mt-2 text-sm">This emergency administrator account always signs in locally and cannot link another provider.</p>
+                @elseif ($required === null)
+                    <p class="mt-2 text-sm">To link a provider, select it while signed out and sign in here to confirm. Contact an administrator to unlink.</p>
+                @else
+                    <p class="mt-2 text-sm">Contact an administrator to change your linked identity.</p>
+                @endif
                 @if (session('status'))
                     <p role="status" class="mt-3 text-sm">{{ session('status') }}</p>
                 @endif
@@ -44,9 +53,33 @@
                 @else
                     <ul class="mt-4 space-y-2">
                         @foreach ($linkedIdentities as $linked)
-                            <li class="text-sm"><span class="font-medium">{{ $linked['provider']['display_name'] ?? 'Removed provider' }}</span> <span class="text-muted-foreground">linked {{ $linked['linked_at'] }}</span></li>
+                            <li class="text-sm"><span class="font-medium">{{ $linked['provider']['display_name'] ?? 'Removed provider' }}</span> <span class="text-muted-foreground">linked {{ $linked['linked_at'] }} · {{ $linked['verification_source'] === 'administrator' ? 'Approved by an administrator' : 'Confirmed by upstream sign-in' }}</span></li>
                         @endforeach
                     </ul>
+                @endif
+            </section>
+            <section aria-labelledby="methods-heading" class="rounded-xl border border-border bg-card p-6 text-sm" data-test="sign-in-readiness">
+                <h2 id="methods-heading" class="text-lg font-semibold">Sign-in and recovery</h2>
+                @if ($required !== null)
+                    <p class="mt-3">Sign-in through {{ $required->provider->display_name }} is required. Passwords and password resets are unavailable.</p>
+                    @if (! $upstreamLinked)
+                        <p class="mt-2">The required provider is not linked. Contact an administrator.</p>
+                    @elseif (! $required->provider->enabled)
+                        <p class="mt-2">Your administrator has disabled the required provider.</p>
+                    @endif
+                    @if ($passkeyFallback)
+                        <p class="mt-2">{{ $enrolled ? 'A recovery passkey is enrolled and available now.' : 'You can use a recovery passkey once you enroll one.' }}</p>
+                    @elseif (in_array(\BWH\AuthManager\Models\SignInRule::FALLBACK_PASSKEY, $required->fallback_methods ?? [], true))
+                        <p class="mt-2">{{ $enrolled ? 'Your passkey is ready for a declared outage.' : 'Enroll a recovery passkey before an outage.' }}</p>
+                    @endif
+                    @if ($codeFallback)
+                        <p class="mt-2">Email code recovery is available now. It provides single-factor sign-in only.</p>
+                    @elseif (! $passkeyFallback || ! $enrolled)
+                        <p class="mt-2">No local recovery method is available now. Contact an administrator if you cannot sign in.</p>
+                    @endif
+                @else
+                    <p class="mt-3">Local sign-in supports {{ config('auth-manager.sign_in.code_after_password') ? 'a password followed by an email code' : 'a password' }}{{ config('auth-manager.sign_in.code_only') ? ' or an email code alone' : '' }}.</p>
+                    <p class="mt-2">{{ $enrolled ? 'A passkey is enrolled.' : 'No passkey is enrolled.' }}</p>
                 @endif
             </section>
         @endif
@@ -83,11 +116,23 @@
                 @endif
             </section>
         @endif
-        <section aria-labelledby="recovery-heading">
-            <h2 id="recovery-heading" class="text-lg font-semibold">Trouble signing in?</h2>
-            <p class="text-muted-foreground mt-2 text-sm">@if (config('auth-manager.sign_in.password_reset'))If you forgot your password, you can reset it from the sign-in page using your account email.@else Use an emailed sign-in code from the sign-in page if you can access your account email. If you forgot your password, an administrator must reset it.@endif If you cannot access your email, contact an administrator. Name and email changes are administrator-managed.</p>
-            <a href="{{ route('auth-manager.login') }}" class="mt-3 inline-block text-sm underline">Go to sign in</a>
-        </section>
+        @if ($required === null)
+            <section aria-labelledby="recovery-heading">
+                <h2 id="recovery-heading" class="text-lg font-semibold">Trouble signing in?</h2>
+                <p class="text-muted-foreground mt-2 text-sm">
+                    @if (config('auth-manager.sign_in.password_reset'))
+                        If you forgot your password, you can reset it from the sign-in page using your account email.
+                    @else
+                        @if (config('auth-manager.sign_in.code_only'))
+                            Use an emailed sign-in code from the sign-in page if you can access your account email.
+                        @endif
+                        If you forgot your password, an administrator must reset it.
+                    @endif
+                    If you cannot access your email, contact an administrator. Name and email changes are administrator-managed.
+                </p>
+                <a href="{{ route('auth-manager.login') }}" class="mt-3 inline-block text-sm underline">Go to sign in</a>
+            </section>
+        @endif
     </main>
 @endsection
 

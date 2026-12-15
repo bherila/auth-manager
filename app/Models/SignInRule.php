@@ -59,7 +59,7 @@ class SignInRule extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['enabled' => 'boolean', 'fallback_methods' => 'array', 'refresh_window_days' => 'integer', 'identity_provider_id' => 'integer'];
+        return ['revision' => 'integer', 'enabled' => 'boolean', 'fallback_methods' => 'array', 'refresh_window_days' => 'integer', 'identity_provider_id' => 'integer'];
     }
 
     /** @return BelongsTo<IdentityProvider, $this> */

@@ -33,6 +33,7 @@ use BWH\AuthManager\Http\Middleware\ApplicationAccessResponse;
 use BWH\AuthManager\Http\Middleware\Authenticate;
 use BWH\AuthManager\Http\Middleware\RequireFederation;
 use BWH\AuthManager\Http\Middleware\RequireProviderAdmin;
+use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
 use BWH\AuthManager\Support\Mount;
 use Illuminate\Http\Request;
@@ -71,6 +72,7 @@ Route::post('/logout', function (Request $request) {
     Auth::logout();
     $request->session()->invalidate();
     $request->session()->regenerateToken();
+    FederatedSignIn::afterLogout($request);
 
     return redirect()->route('auth-manager.home');
 })->name('logout');
@@ -97,6 +99,8 @@ Route::view('/settings/passkeys', 'settings.passkeys')
 Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(function (): void {
     Route::view('/admin/users', 'admin.users')->name('admin.users');
     Route::get('/admin/applications', [ApplicationRegistryController::class, 'page'])->name('admin.applications');
+    Route::get('/admin/federation', [FederationAdminController::class, 'page'])
+        ->middleware('throttle:60,1,auth-manager.admin.federation')->name('admin.federation');
     Route::get('/admin/identity-lifecycle', [IdentityLifecycleController::class, 'page'])->name('admin.identity-lifecycle');
     Route::get('/admin/mail-delivery', [MailDeliveryController::class, 'page'])->name('admin.mail-delivery');
     Route::get('/admin/audit-log', [AuditLogController::class, 'page'])->name('admin.audit-log');

@@ -2,11 +2,16 @@
 
 namespace BWH\AuthManager\Services\Federation;
 
+use BWH\Auth\OAuth\AuthenticationRequirement;
 use BWH\Auth\OAuth\OAuthClient;
+use BWH\AuthManager\Http\Middleware\EnforceAuthenticationRequest;
 use BWH\AuthManager\Models\IdentityProvider;
 use BWH\AuthManager\Models\SignInRule;
+use BWH\AuthManager\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 
 /**
  * The email-first sign-in page and the upstream sign-in flow (docs/federation.md, "Signing in").
@@ -23,6 +28,8 @@ use Illuminate\Http\Request;
  *
  * The flow itself, its `state`, PKCE and browser binding belong to `auth-laravel`'s named-server
  * client ({@see OAuthClient::redirectForSignIn()}); nothing from the request reaches the upstream.
+ *
+ * @phpstan-type Flow array{provider_id: int, provider_revision: int, rule_id: int, rule_revision: int, intended: string|null, at: int, reauthenticate: bool, pending: array<string,mixed>|null, route: array{email:string, rule_id:int|null, at:int}|null}
  */
 final class FederatedSignIn
 {
@@ -31,6 +38,8 @@ final class FederatedSignIn
     public const string FLOWS_KEY = 'auth_manager.federation.flows';
 
     public const string PENDING_LINK_KEY = 'auth_manager.federation.pending_link';
+
+    private const string FORCE_LOGIN = 'auth_manager.federation.force_login';
 
     /** How long a submitted address stays routed without a sign-in. */
     public const int ROUTE_TTL = 900;
@@ -140,7 +149,27 @@ final class FederatedSignIn
             'scope' => self::UPSTREAM_SCOPE,
             'identity_path' => self::UPSTREAM_IDENTITY_PATH,
             'authorization_response_iss' => $provider->callback_issuer_policy,
-        ]);
+        ], app(FederationTransport::class));
+    }
+
+    public static function afterLogout(Request $request): void
+    {
+        if (config('auth-manager.federation.enabled')) {
+            $request->session()->put(self::FORCE_LOGIN, true);
+        }
+    }
+
+    /** A federation callback belongs to the previous hop, including an embedded mount prefix. */
+    private function upstreamHop(?string $intended): bool
+    {
+        if ($intended === null) {
+            return false;
+        }
+        parse_str((string) parse_url($intended, PHP_URL_QUERY), $parameters);
+        $redirect = $parameters['redirect_uri'] ?? null;
+
+        return isset($parameters['auth_manager_federation']) || (is_string($redirect)
+            && preg_match('~/login/federation/[^/]+/callback$~D', (string) parse_url($redirect, PHP_URL_PATH)) === 1);
     }
 
     /**
@@ -151,18 +180,45 @@ final class FederatedSignIn
     {
         $provider = $rule->provider;
         abort_unless($provider instanceof IdentityProvider, 404);
-        $response = $this->client($provider)->redirectForSignIn($request);
+        $intended = $request->session()->get('url.intended');
+        $intended = is_string($intended) && $intended !== '' ? $intended : null;
+        abort_if($this->upstreamHop($intended), 403, 'Only one upstream sign-in is supported.');
+
+        $pending = $request->session()->get(EnforceAuthenticationRequest::SESSION_KEY);
+        $user = $request->user();
+        $reauthenticate = $user instanceof User;
+        if ($reauthenticate) {
+            $this->routeAddress($request, $user->email);
+        }
+        $force = $reauthenticate || is_array($pending) || $request->session()->has(self::FORCE_LOGIN);
+        $requirement = $force ? new AuthenticationRequirement(forceLogin: true) : null;
+        try {
+            $client = $this->client($provider);
+            $response = $reauthenticate
+                ? $client->redirectForReauthentication($request, $requirement)
+                : $client->redirectForSignIn($request, $requirement);
+        } catch (HttpExceptionInterface $failure) {
+            if ($failure->getStatusCode() === 503) {
+                throw new ServiceUnavailableHttpException(60, 'The identity provider is temporarily unavailable.');
+            }
+            throw $failure;
+        }
+        $response->setTargetUrl($response->getTargetUrl().'&auth_manager_federation=1');
 
         parse_str((string) parse_url($response->getTargetUrl(), PHP_URL_QUERY), $query);
         $state = $query['state'] ?? null;
         abort_unless(is_string($state) && $state !== '', 500);
 
-        $intended = $request->session()->get('url.intended');
         $flows = $this->liveFlows($request);
         $flows[self::flowKey($state)] = [
             'provider_id' => (int) $provider->getKey(),
             'rule_id' => (int) $rule->getKey(),
-            'intended' => is_string($intended) && $intended !== '' ? $intended : null,
+            'provider_revision' => (int) ($provider->revision ?? 1),
+            'rule_revision' => (int) ($rule->revision ?? 1),
+            'reauthenticate' => $reauthenticate,
+            'pending' => is_array($pending) ? $pending : null,
+            'route' => $this->route($request),
+            'intended' => $intended,
             'at' => now()->getTimestamp(),
         ];
         // The oldest go first: auth-laravel refuses more starts than this anyway.
@@ -175,7 +231,7 @@ final class FederatedSignIn
      * Take this browser's record of the flow a callback answers, by its `state`: once only, and
      * only for the provider whose callback it reached. Checked before the code is exchanged.
      *
-     * @return array{provider_id: int, rule_id: int, intended: string|null, at: int}|null
+     * @return Flow|null
      */
     public function pullFlow(Request $request, IdentityProvider $provider): ?array
     {
@@ -189,7 +245,14 @@ final class FederatedSignIn
         unset($flows[$key]);
         $request->session()->put(self::FLOWS_KEY, $flows);
 
-        return is_array($flow) && $flow['provider_id'] === (int) $provider->getKey() ? $flow : null;
+        if ($flow === null || $flow['provider_id'] !== (int) $provider->getKey()
+            || $flow['provider_revision'] !== (int) $provider->revision
+            || ! SignInRule::query()->whereKey($flow['rule_id'])->where('enabled', true)
+                ->where('identity_provider_id', $provider->getKey())->where('revision', $flow['rule_revision'])->exists()) {
+            return null;
+        }
+
+        return $flow;
     }
 
     /**
@@ -234,7 +297,7 @@ final class FederatedSignIn
     /** Forget the routed address once someone has signed in. */
     public function finish(Request $request): void
     {
-        $request->session()->forget(self::ROUTE_KEY);
+        $request->session()->forget([self::ROUTE_KEY, self::FORCE_LOGIN]);
     }
 
     /**
@@ -248,7 +311,7 @@ final class FederatedSignIn
         $request->session()->regenerate();
     }
 
-    /** @return array<string, array{provider_id: int, rule_id: int, intended: string|null, at: int}> */
+    /** @return array<string, Flow> */
     private function liveFlows(Request $request): array
     {
         $flows = $request->session()->get(self::FLOWS_KEY);
@@ -256,14 +319,11 @@ final class FederatedSignIn
         $live = [];
         foreach (is_array($flows) ? $flows : [] as $key => $flow) {
             if (is_string($key) && is_array($flow) && is_int($flow['provider_id'] ?? null) && is_int($flow['rule_id'] ?? null)
+                && is_int($flow['provider_revision'] ?? null) && is_int($flow['rule_revision'] ?? null)
+                && is_bool($flow['reauthenticate'] ?? null)
                 && is_int($flow['at'] ?? null) && $flow['at'] >= $oldest
                 && (($flow['intended'] ?? null) === null || is_string($flow['intended']))) {
-                $live[$key] = [
-                    'provider_id' => $flow['provider_id'],
-                    'rule_id' => $flow['rule_id'],
-                    'intended' => $flow['intended'] ?? null,
-                    'at' => $flow['at'],
-                ];
+                $live[$key] = $flow;
             }
         }
 

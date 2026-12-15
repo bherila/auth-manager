@@ -12,6 +12,7 @@ use BWH\AuthManager\Models\IdentityTombstoneClient;
 use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Mail\OutboundMail;
 use BWH\AuthManager\Support\Mount;
 use Illuminate\Http\Request;
@@ -210,6 +211,9 @@ class DirectoryAdminService
     {
         return DB::transaction(function () use ($request, $actor, $target, $password): User {
             $locked = $this->lock($request, $actor, $target);
+            if (app(FederationPolicy::class)->required($locked)) {
+                throw ValidationException::withMessages(['password' => 'This account requires upstream sign-in.']);
+            }
             $locked->password = $password;
             $this->administrators->invalidateAuthority($locked);
             $this->audit->record($request, $actor, $locked, self::EVENT_PASSWORD_RESET);

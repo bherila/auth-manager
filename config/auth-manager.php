@@ -214,6 +214,8 @@ return [
     // every federation write answers 404, and sign-in is unchanged.
     'federation' => [
         'enabled' => $signInSetting('AUTH_MANAGER_FEDERATION_ENABLED', false),
+        // Enable only after relying applications check the authentication context.
+        'website_recovery' => $signInSetting('AUTH_MANAGER_FEDERATION_WEBSITE_RECOVERY', false),
         'allowed_issuers' => $federationIssuers,
         'client_secrets' => $federationSecrets,
     ],
@@ -226,6 +228,8 @@ return [
     'resource' => $resource,
     'scopes' => $profile->scopes(),
     'resource_required_scopes' => $profile->resourceRequiredScopes(),
+    // Opt in after identity clients accept the RFC 9207 iss parameter on success and denial.
+    'identity_response_issuer' => $profile === AuthManagerProfile::Identity && $signInSetting('AUTH_MANAGER_IDENTITY_RESPONSE_ISSUER', false),
     'oauth_server' => $profile === AuthManagerProfile::ResourceServer,
     'dynamic_client_registration' => $profile === AuthManagerProfile::ResourceServer,
     'introspection' => $profile === AuthManagerProfile::ResourceServer,

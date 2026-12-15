@@ -1,0 +1,168 @@
+<?php
+
+namespace Tests\Feature;
+
+use BWH\Auth\Contracts\LocalCredentialPolicy;
+use BWH\Auth\Models\TwoFactorAttempt;
+use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
+use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
+use BWH\AuthManager\Models\EmergencyAccessDesignation;
+use BWH\AuthManager\Models\IdentityProvider;
+use BWH\AuthManager\Models\LinkedIdentity;
+use BWH\AuthManager\Models\SignInRule;
+use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AuthenticationContext;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
+use BWH\AuthManager\Services\Federation\LinkedIdentities;
+use BWH\AuthManager\Services\UserAccountStatusService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Tests\TestCase;
+
+class FederationPolicyTest extends TestCase
+{
+    use RefreshDatabase;
+    use RequiresFederatedSignIn;
+
+    private User $person;
+    private IdentityProvider $provider;
+    private SignInRule $rule;
+    private LinkedIdentity $link;
+    private FederationPolicy $policy;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        Mail::fake();
+        $this->person = User::factory()->create(['email'=>'member@staff.example.test','password'=>'synthetic-password','user_role'=>'user']);
+        [$this->provider,$this->rule,$this->link]=$this->requireFederation($this->person);
+        $this->policy=app(FederationPolicy::class);
+    }
+
+    private function admin(): User
+    {
+        $admin=User::factory()->create(['user_role'=>'admin','email'=>'recovery@staff.example.test','password'=>'synthetic-password']);
+        EmergencyAccessDesignation::create(['user_id'=>$admin->id,'designated_by'=>$admin->id,'designated_at'=>now()]);
+
+        return $admin;
+    }
+
+    private function recent(User $admin): static
+    {
+        return $this->actingAs($admin)->withSession([
+            EnsureCredentialVersion::SESSION_KEY => (int) $admin->credential_version,
+            RequireRecentPasskeyAuthentication::SESSION_KEY => ['user_id'=>(string) $admin->id,'authenticated_at'=>now()->timestamp],
+        ]);
+    }
+
+    public function test_required_blocks_password_reset_and_code_but_the_emergency_account_remains_local(): void
+    {
+        $this->post('/login/continue',['email'=>$this->person->email])->assertRedirect('/login');
+        $this->get('/login')->assertOk()->assertSee('Continue with Family')->assertDontSee('name="password"',false)
+            ->assertDontSee('id="passkey-login-mount"',false)->assertDontSee('id="email-code-login-mount"',false);
+        $this->post('/login',['email'=>$this->person->email,'password'=>'synthetic-password'])->assertSessionHasErrors('email');
+        $this->assertGuest();
+        $this->postJson('/login/email-code',['email'=>$this->person->email])->assertOk()->assertJsonPath('success',true);
+        $this->assertSame(0,TwoFactorAttempt::count());
+        $this->assertFalse(app(LocalCredentialPolicy::class)->mayUseLocalCredentials($this->person,request()));
+        $this->post('/forgot-password',['email'=>$this->person->email])->assertRedirect();
+        Mail::assertNothingSent();
+
+        $admin=$this->admin();
+        $this->get('/login?emergency=1')->assertSee('name="password"',false);
+        $this->post('/login',['email'=>$admin->email,'password'=>'synthetic-password'])->assertRedirect();
+        $this->assertAuthenticatedAs($admin);
+    }
+
+    public function test_only_a_real_completed_linked_sign_in_unblocks_required_and_configuration_changes_reset_it(): void
+    {
+        $admin=$this->admin();
+        $this->rule->update(['mode'=>'preferred']);
+        $path='/api/admin/federation/rules/'.$this->rule->id;
+        $this->recent($admin)->patchJson($path,['mode'=>'required'])->assertUnprocessable()->assertJsonValidationErrors('mode');
+        $this->assertTrue(app(LinkedIdentities::class)->lockForSignIn($this->link,$this->provider)->is($this->person));
+        $this->recent($admin)->patchJson($path,['mode'=>'required'])->assertOk();
+        $this->recent($admin)->deleteJson('/api/admin/users/'.$this->person->id.'/linked-identities/'.$this->link->id)->assertUnprocessable();
+        $this->recent($admin)->patchJson($path,['mode'=>'preferred'])->assertOk();
+        $this->recent($admin)->patchJson('/api/admin/federation/providers/family',['client_id'=>'new-client'])->assertOk();
+        $this->assertNull($this->provider->refresh()->tested_at);
+        $this->recent($admin)->patchJson($path,['mode'=>'required'])->assertUnprocessable()->assertJsonValidationErrors('mode');
+    }
+
+    public function test_an_administrator_must_declare_the_outage_and_the_code_session_ends_on_reenable(): void
+    {
+        $admin=$this->admin();
+        $this->assertFalse($this->policy->fallback($this->rule,'email_code'));
+        $this->recent($admin)->patchJson('/api/admin/federation/providers/family',['enabled'=>false])->assertOk();
+        auth()->logout();
+        session()->flush();
+        $this->assertNotNull($this->provider->refresh()->disabled_at);
+        $this->post('/login/continue',['email'=>$this->person->email])->assertRedirect();
+        $this->get('/login')->assertSeeInOrder(['passkey-login-mount','email-code-login-mount'])->assertDontSee('name="password"',false);
+        $this->postJson('/login/email-code',['email'=>$this->person->email])->assertOk();
+        $attempt=TwoFactorAttempt::sole();
+        $this->postJson('/api/auth/two-factor/verify',['attempt_token'=>$attempt->token,'code'=>$attempt->code])->assertOk()
+            ->assertSessionHas(AuthenticationContext::SESSION_KEY.'.amr',['otp']);
+        $this->assertAuthenticatedAs($this->person);
+        $this->assertDatabaseHas('auth_audit_log',['event'=>'federation_fallback_sign_in','user_id'=>$this->person->id]);
+        $this->assertNull($this->link->fresh()->window_renewed_at);
+        $this->get('/settings')->assertOk();
+        $this->postJson('/api/passkeys/register/options')->assertForbidden();
+        $this->provider->forceFill(['enabled'=>true,'revision'=>3,'reenabled_at'=>now()])->save();
+        $this->get('/settings')->assertRedirect('/login');
+        $this->assertGuest();
+    }
+
+    public function test_old_codes_do_not_cross_outages_and_deployment_limits_apply(): void
+    {
+        $this->provider->forceFill(['enabled'=>false,'disabled_at'=>now()])->save();
+        config(['auth-manager.federation.website_recovery'=>false]);
+        $this->postJson('/login/email-code',['email'=>$this->person->email])->assertOk();
+        $this->assertSame(0,TwoFactorAttempt::count());
+        config(['auth-manager.federation.website_recovery'=>true]);
+        $this->postJson('/login/email-code',['email'=>$this->person->email])->assertOk();
+        $attempt=TwoFactorAttempt::sole();
+        $this->provider->forceFill(['revision'=>3])->save();
+        $this->postJson('/api/auth/two-factor/verify',['attempt_token'=>$attempt->token,'code'=>$attempt->code])->assertStatus(422);
+        $this->assertGuest();
+    }
+
+    public function test_a_verified_outage_passkey_renews_for_at_most_a_day_after_reenable(): void
+    {
+        $this->provider->forceFill(['enabled'=>false,'disabled_at'=>now()])->save();
+        $this->get('/login');
+        $request=request();
+        $request->attributes->set(FederationPolicy::SESSION,$this->policy->stamp($this->person,$this->rule));
+        $this->policy->signedInLocally($request,$this->person,'passkey',false);
+        $this->assertFalse($this->policy->current($this->person));
+        $this->policy->signedInLocally($request,$this->person,'passkey',true);
+        $this->assertTrue($this->policy->current($this->person));
+        $this->assertNull($this->link->fresh()->last_authenticated_at);
+        $this->travel(1)->hour();
+        $this->provider->forceFill(['enabled'=>true, 'reenabled_at'=>now()])->save();
+        $this->travel(1439)->minutes();
+        $this->assertTrue($this->policy->current($this->person));
+        $this->travel(2)->minutes();
+        $this->assertFalse($this->policy->current($this->person));
+    }
+
+    public function test_the_window_uses_renewal_and_never_an_always_passkey_or_a_stale_session(): void
+    {
+        $this->link->forceFill(['last_authenticated_at'=>now()])->save();
+        $this->assertFalse($this->policy->current($this->person));
+        $this->rule->update(['fallback_mode'=>'always','fallback_methods'=>['passkey']]);
+        $this->get('/login');
+        request()->attributes->set(FederationPolicy::SESSION,$this->policy->stamp($this->person,$this->rule));
+        $this->policy->signedInLocally(request(),$this->person,'passkey',true);
+        $this->assertNull($this->link->fresh()->outage_verified_at);
+        $this->assertFalse($this->policy->current($this->person));
+        $this->link->forceFill(['window_renewed_at'=>now()])->save();
+        $this->travel(7*24*60-1)->minutes();
+        $this->assertNotNull(app(UserAccountStatusService::class)->credentialVersionIfActive((string)$this->person->id));
+        $this->travel(2)->minutes();
+        $this->assertNull(app(UserAccountStatusService::class)->credentialVersionIfActive((string)$this->person->id));
+        $this->assertTrue($this->policy->current(User::factory()->create(['email'=>'other@example.test'])));
+    }
+}

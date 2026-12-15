@@ -13,6 +13,8 @@ use BWH\AuthManager\Http\Controllers\OAuthAuthorizationController;
 use BWH\AuthManager\Http\Middleware\AuditOAuthAuthorization;
 use BWH\AuthManager\Http\Middleware\EnforceAuthenticationRequest;
 use BWH\AuthManager\Http\Middleware\EnsureOAuthSessionIsFullyAuthenticated;
+use BWH\AuthManager\Http\Middleware\IdentityResponseIssuer;
+use BWH\AuthManager\Http\Middleware\PreserveOAuthConsent;
 use BWH\AuthManager\Http\Middleware\RequireOAuthClientGrant;
 use BWH\AuthManager\Support\Mount;
 use Illuminate\Support\Facades\Route;
@@ -43,12 +45,13 @@ Route::prefix(config('passport.path', 'oauth'))
 
         $authorizationMiddleware = [
             // Outer middleware covers success, validation errors and consent denial.
-            AppendOAuthAuthorizationResponseIssuer::class,
+            config('auth-manager.identity_response_issuer') ? IdentityResponseIssuer::class : AppendOAuthAuthorizationResponseIssuer::class,
             ...$oauthServerMiddleware,
             Mount::webMiddleware(),
             EnforceAuthenticationRequest::class,
             EnsureOAuthSessionIsFullyAuthenticated::class,
             RequireActiveUser::class,
+            PreserveOAuthConsent::class,
             RequireOAuthClientGrant::class,
             AuditOAuthAuthorization::class,
         ];
@@ -68,9 +71,9 @@ Route::prefix(config('passport.path', 'oauth'))
             });
     });
 
-if (config('auth-manager.oauth_server')) {
+if (config('auth-manager.oauth_server') || config('auth-manager.identity_response_issuer')) {
     Route::get('/.well-known/oauth-authorization-server', [OAuthMetadataController::class, 'authorizationServer'])
-        ->middleware(EnsureOAuthServerEnabled::class)
+        ->middleware(config('auth-manager.identity_response_issuer') ? IdentityResponseIssuer::class.':metadata' : EnsureOAuthServerEnabled::class)
         ->name('oauth.metadata.authorization-server');
 }
 

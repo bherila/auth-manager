@@ -48,6 +48,7 @@ final class ProviderNavigation
                 [...$this->item($request, 'people', 'People', 'auth-manager.admin.users', 'users', ['auth-manager.admin.users']), 'active' => $request->routeIs('auth-manager.admin.users') && ! $groups],
                 [...$this->item($request, 'groups', 'Groups', 'auth-manager.admin.users', 'group', []), 'href' => route('auth-manager.admin.users', ['tab' => 'groups']), 'active' => $groups],
                 $this->item($request, 'applications', 'Applications', 'auth-manager.admin.applications', 'app', ['auth-manager.admin.applications']),
+                $this->item($request, 'federation', 'Federation', 'auth-manager.admin.federation', 'key', ['auth-manager.admin.federation']),
                 $this->item($request, 'audit-log', 'Audit log', 'auth-manager.admin.audit-log', 'log', ['auth-manager.admin.audit-log']),
                 $this->item($request, 'identity-lifecycle', 'Identity lifecycle', 'auth-manager.admin.identity-lifecycle', 'clock', ['auth-manager.admin.identity-lifecycle']),
                 $this->item($request, 'mail-delivery', 'Mail delivery', 'auth-manager.admin.mail-delivery', 'mail', ['auth-manager.admin.mail-delivery']),

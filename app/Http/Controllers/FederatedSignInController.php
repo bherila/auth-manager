@@ -7,18 +7,23 @@ use BWH\Auth\OAuth\AuthenticationRequirement;
 use BWH\Auth\OAuth\FederatedIdentity;
 use BWH\Auth\OAuth\OAuthCallbackFailure;
 use BWH\Auth\OAuth\OAuthCallbackRejected;
+use BWH\Auth\OAuth\OAuthTokenRequestFailed;
+use BWH\AuthManager\Http\Middleware\EnforceAuthenticationRequest;
 use BWH\AuthManager\Models\IdentityProvider;
 use BWH\AuthManager\Models\LinkedIdentity;
 use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Federation\LinkedIdentities;
 use BWH\AuthManager\Support\SignInApplicationContext;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 
 /**
  * The email-first sign-in page's server side and the upstream sign-in flow (docs/federation.md,
@@ -71,7 +76,14 @@ class FederatedSignInController extends Controller
     /** Continue with the routed rule's provider. Which provider is never taken from the request. */
     public function start(Request $request): RedirectResponse
     {
-        if ($request->user() !== null) {
+        $user = $request->user();
+        if ($user instanceof User) {
+            $pending = $request->session()->get(EnforceAuthenticationRequest::SESSION_KEY);
+            $rule = app(FederationPolicy::class)->required($user);
+            if ($rule && ($pending['subject'] ?? null) === (string) $user->getKey()) {
+                return $this->startFor($request, $rule);
+            }
+
             return redirect()->route('auth-manager.home');
         }
         $rule = $this->signIn->routedRule($request);
@@ -88,33 +100,42 @@ class FederatedSignInController extends Controller
     public function callback(Request $request, IdentityProvider $provider): RedirectResponse
     {
         $flow = $this->signIn->pullFlow($request, $provider);
-        // A callback reaching a signed-in browser is never a sign-in: auth-laravel would refuse it
-        // too, and its code is never exchanged. When this browser started the flow (a second tab,
-        // finished after the first signed in), it still returns to the request it started from.
-        if ($request->user() !== null) {
+        // A guest flow completed after another tab already signed in resumes its own request
+        // without exchanging a second code. Only a deliberate reauthentication can do that.
+        if ($request->user() !== null && ! ($flow['reauthenticate'] ?? false)) {
             return $flow !== null && $flow['intended'] !== null
                 ? redirect()->to($flow['intended'])
                 : redirect()->route('auth-manager.home');
         }
-        if ($flow === null || ! $this->signIn->usable($provider)) {
+        if ($flow === null || ! $this->signIn->usable($provider) || ($flow['reauthenticate'] && $request->user() === null)) {
             $this->auditLoginFailed($request, null, null, 'Federated sign-in has no pending flow', 'federated');
 
             return $this->failed('That sign-in expired or was already used. Start again.');
         }
         $this->restoreIntended($request, $flow['intended']);
+        $request->session()->put(EnforceAuthenticationRequest::SESSION_KEY, $flow['pending']);
+        $request->session()->put(FederatedSignIn::ROUTE_KEY, $flow['route']);
 
         try {
-            $result = $this->signIn->client($provider)->signInFromCallback($request);
+            $client = $this->signIn->client($provider);
+            $result = $flow['reauthenticate']
+                ? $client->reauthenticateFromCallback($request)
+                : $client->signInFromCallback($request);
         } catch (OAuthCallbackRejected $rejected) {
             $this->auditLoginFailed($request, null, null, 'Federated sign-in refused: '.$rejected->reason->value, 'federated');
 
             return $this->failed($rejected->reason === OAuthCallbackFailure::AuthorizationDenied
                 ? "Sign-in with {$provider->display_name} was cancelled."
                 : "We couldn't complete sign-in with {$provider->display_name}. Start again.");
-        } catch (HttpExceptionInterface $unavailable) {
-            $this->auditLoginFailed($request, null, null, 'Federated sign-in failed: upstream unavailable', 'federated');
+        } catch (ConnectionException|HttpExceptionInterface $failure) {
+            if ($failure instanceof ConnectionException || $failure->getStatusCode() === 503
+                || ($failure instanceof OAuthTokenRequestFailed && ! $failure->definitive)) {
+                $this->auditLoginFailed($request, null, null, 'Federated sign-in failed: upstream unavailable', 'federated');
+                throw new ServiceUnavailableHttpException(60, 'The identity provider is temporarily unavailable.');
+            }
+            $this->auditLoginFailed($request, null, null, 'Federated sign-in failed: upstream refused', 'federated');
 
-            return $this->failed("{$provider->display_name} isn't responding. Try again, or use another way to sign in.");
+            return $this->failed("We couldn't complete sign-in with {$provider->display_name}. Start again.");
         }
 
         return $this->complete($request, $provider, $result, $flow['intended']);
@@ -149,8 +170,10 @@ class FederatedSignInController extends Controller
         try {
             return $this->signIn->start($request, $rule);
         } catch (HttpExceptionInterface $refused) {
-            // A 429 from the per-browser and per-address limits, or a 503 when the provider's
-            // metadata cannot be read: never a weaker flow.
+            if (in_array($refused->getStatusCode(), [403, 503], true)) {
+                throw $refused;
+            }
+
             return redirect()->route('auth-manager.login')->withErrors(['email' => $refused->getStatusCode() === 429
                 ? 'Too many sign-in attempts. Please try again in a minute.'
                 : "{$name} isn't available right now. Use another way to sign in."]);
@@ -161,17 +184,23 @@ class FederatedSignInController extends Controller
     {
         $issuer = $result->issuer;
         $subject = $result->identity->subject;
-        if (! hash_equals($provider->issuer, $issuer) || ! LinkedIdentities::validSubject($provider->type, $subject)) {
+        if (! hash_equals($provider->issuer, $issuer) || ! LinkedIdentities::validSubject($provider->type, $subject)
+            || in_array(AuthenticationContext::AMR_FEDERATED, $result->identity->amr, true)) {
             $this->auditLoginFailed($request, null, null, 'Federated sign-in returned an unusable identity', 'federated');
 
             return $this->failed("We couldn't complete sign-in with {$provider->display_name}. Start again.");
         }
 
         $link = $this->links->activeLink($provider, $issuer, $subject);
+        $current = $request->user();
+        if ($current instanceof User && (! $link instanceof LinkedIdentity || (string) $link->user_id !== (string) $current->getKey())) {
+            $this->auditLoginFailed($request, $current, null, 'Federated reauthentication returned a different account', 'federated');
+            abort(403, 'Sign in again with the same account.');
+        }
         if ($link instanceof LinkedIdentity) {
             // Checked again under the locks unlinking takes: a link retired in between signs nobody in.
             $user = $this->links->lockForSignIn($link, $provider);
-            if (! $user instanceof User) {
+            if (! $user instanceof User || ($current instanceof User && ! $current->is($user))) {
                 $this->auditLoginFailed($request, null, null, 'Federated sign-in through a retired link', 'federated');
 
                 return $this->failed("This {$provider->display_name} account can't sign in here. Ask an administrator.");
@@ -182,7 +211,7 @@ class FederatedSignInController extends Controller
                 return $this->failed('Your account is disabled. Please contact an administrator.');
             }
 
-            return $this->signInAs($request, $user);
+            return $this->signInAs($request, $user, $provider);
         }
 
         // Linked once and retired: the pair stays claimed, and only an administrator binds it again.
@@ -208,13 +237,16 @@ class FederatedSignInController extends Controller
     }
 
     /** `$user` is the account as read under the link's lock: its credential generation goes into the session. */
-    private function signInAs(Request $request, User $user): RedirectResponse
+    private function signInAs(Request $request, User $user, IdentityProvider $provider): RedirectResponse
     {
         $this->signIn->forgetPendingLink($request);
         // A password's emailed-code challenge left open in another tab would hold this session as
         // half signed in, as LoginController::finishOnTrustedDevice() also prevents.
         LoginController::retireOpenPasswordChallenge($request);
-        Auth::login($user);
+        if ($request->user() === null) {
+            Auth::login($user);
+        }
+        app(FederationPolicy::class)->upstreamSession($request, $user, $provider);
         $request->session()->regenerate();
         // The time of this callback, at the `single` rung, whatever the upstream reported. It is no
         // fresh proof for changing this account's own credentials (RequireRecentPasskeyAuthentication).
@@ -222,7 +254,10 @@ class FederatedSignInController extends Controller
         $this->signIn->finish($request);
         $this->auditLoginSucceeded($request, $user, 'federated');
 
-        return redirect()->intended(app(SignInApplicationContext::class)->landingUrl($request));
+        // The provider's request owns the session even in a host with its own redirector.
+        $intended = $request->session()->pull('url.intended');
+
+        return redirect()->to(is_string($intended) ? $intended : app(SignInApplicationContext::class)->landingUrl($request));
     }
 
     /**

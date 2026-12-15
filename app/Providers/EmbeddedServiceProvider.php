@@ -17,6 +17,7 @@ use BWH\AuthManager\Http\Middleware\ApplicationAccessResponse;
 use BWH\AuthManager\Http\Middleware\AuthenticateBrowserSession;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Http\Middleware\EnterEmbeddedContext;
+use BWH\AuthManager\Http\Middleware\IdentityResponseIssuer;
 use BWH\AuthManager\Http\Middleware\PreventEmbeddedRequestForgery;
 use BWH\AuthManager\Routing\ProviderRoutes;
 use BWH\AuthManager\Support\Mount;
@@ -165,9 +166,12 @@ final class EmbeddedServiceProvider extends ServiceProvider
         // RFC 8414 section 3: an issuer with a path publishes its metadata at the well-known
         // path followed by that path. Outside the prefix by definition, and unable to collide
         // with the host's own document at the bare well-known path.
-        if (config('auth-manager.oauth_server') && config('auth-manager-embedded.well_known', true)) {
+        if ((config('auth-manager.oauth_server') || config('auth-manager.identity_response_issuer')) && config('auth-manager-embedded.well_known', true)) {
             Route::get('/.well-known/oauth-authorization-server/'.$prefix, [OAuthMetadataController::class, 'authorizationServer'])
-                ->middleware([EnterEmbeddedContext::class, AddSecurityHeaders::class, EnsureOAuthServerEnabled::class])
+                ->middleware([
+                    EnterEmbeddedContext::class, AddSecurityHeaders::class,
+                    config('auth-manager.identity_response_issuer') ? IdentityResponseIssuer::class.':metadata' : EnsureOAuthServerEnabled::class,
+                ])
                 ->name(Mount::ROUTE_NAME_PREFIX.'oauth.metadata.authorization-server');
         }
     }

@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Http\Middleware;
 
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -32,7 +33,7 @@ class EnsureCredentialVersion
         // Preserve sessions created before this mechanism was deployed only while
         // the account is still at its original generation. Once credentials have
         // changed, an unversioned session is necessarily stale and must fail closed.
-        $eligible = ! $user->isTestLogin() || $user->canLogin();
+        $eligible = (! $user->isTestLogin() || $user->canLogin()) && app(FederationPolicy::class)->browserAllowed($request, $user);
         if ($eligible && $sessionVersion === null && $current === 0) {
             $request->session()->put(self::SESSION_KEY, 0);
 

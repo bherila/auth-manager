@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Services;
 
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 
 class UserAccountStatusService
 {
@@ -10,7 +11,7 @@ class UserAccountStatusService
     {
         $user = User::query()->find($subject);
 
-        return $user instanceof User && $user->canLogin()
+        return $user instanceof User && $user->canLogin() && app(FederationPolicy::class)->current($user)
             ? (int) $user->credential_version
             : null;
     }

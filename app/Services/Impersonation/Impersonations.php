@@ -13,6 +13,7 @@ use BWH\AuthManager\Models\ProviderImpersonation;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Mail\OutboundMail;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Services\ProviderAdministrators;
@@ -365,7 +366,7 @@ final class Impersonations
             $checkRecent && ! $this->recentlyAuthenticated($request, $actor) => 'recent_authentication_required',
             ! $this->granted($actor, $registration) => 'actor_not_granted',
             (string) $actor->getKey() === (string) $target->getKey() => 'self',
-            ! $target->canLogin() => 'target_inactive',
+            ! $target->canLogin() || app(FederationPolicy::class)->required($target) => 'target_inactive',
             $target->hasRole('admin') && ! $adminTargets => 'target_administrator',
             ! $this->granted($target, $registration) => 'target_not_granted',
             default => null,

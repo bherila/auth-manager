@@ -1,6 +1,7 @@
-import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { ConfirmAdministration } from '@/admin-directory/ConfirmAdministration';
 import { GroupsPanel } from '@/admin-directory/GroupsPanel';
 import { NewPersonForm } from '@/admin-directory/NewPersonForm';
 import { PeopleList } from '@/admin-directory/PeopleList';
@@ -12,9 +13,6 @@ import { errorText } from '@/admin-directory/types';
 import { ConfirmProvider } from '@/components/confirm-dialog';
 import { TabList, tabIds } from '@/components/tab-list';
 import { useConfirmDiscard } from '@/components/use-unsaved-changes';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 import { markNav, onNav } from '@/lib/shell-nav';
@@ -43,47 +41,6 @@ const EMPTY: DirectoryResponse = {
   password_reset_available: false,
   pagination: { page: 1, per_page: PER_PAGE, total: 0, last_page: 1 },
 };
-
-function ConfirmAdministration({ onMessage, onError }: { onMessage: (message: string) => void; onError: (message: string) => void }) {
-  const [password, setPassword] = useState('');
-  const [confirming, setConfirming] = useState(false);
-
-  async function confirm(event: FormEvent): Promise<void> {
-    event.preventDefault();
-    setConfirming(true);
-    try {
-      await fetchWrapper.post(appPath('/api/admin/confirm'), { password });
-      onMessage('Provider administration confirmed for five minutes.');
-    } catch (caught) {
-      onError(errorText(caught));
-    } finally {
-      setPassword('');
-      setConfirming(false);
-    }
-  }
-
-  return (
-    <details className="border-border rounded-md border text-sm">
-      <summary className="hover:bg-accent cursor-pointer px-4 py-2 font-medium">Confirm provider administration</summary>
-      <div className="border-border space-y-2 border-t p-4">
-        <p className="text-muted-foreground text-xs">
-          Changing provider administrators or removing someone&apos;s passkeys needs a credential confirmed in the last five minutes.
-          Sign in again with a passkey, or confirm your current password here.
-        </p>
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => void confirm(event)}>
-          <div className="space-y-1">
-            <Label htmlFor="administration-password">Your current password</Label>
-            <Input id="administration-password" type="password" autoComplete="current-password" value={password}
-              onChange={(event) => setPassword(event.target.value)} required />
-          </div>
-          <Button type="submit" variant="outline" disabled={confirming || password === ''}>
-            {confirming ? 'Confirming…' : 'Confirm'}
-          </Button>
-        </form>
-      </div>
-    </details>
-  );
-}
 
 function DirectoryAdminPage() {
   const confirmDiscard = useConfirmDiscard();

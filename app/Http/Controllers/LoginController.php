@@ -18,6 +18,7 @@ use BWH\AuthManager\Models\TrustedDevice;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\TrustedDevices;
 use BWH\AuthManager\Support\ApplicationRegistration;
 use BWH\AuthManager\Support\SignInApplicationContext;
@@ -52,15 +53,21 @@ class LoginController extends Controller
             $reauthentication = null;
         }
 
+        $step = $attempt !== null || ($request->boolean('emergency') && config('auth-manager.federation.enabled'))
+            || (is_array($reauthentication) && $request->user() instanceof User && ! app(FederationPolicy::class)->required($request->user())) ? null : $this->federationStep($request);
+        $methods = is_array($reauthentication) ? ($reauthentication['methods'] ?? null) : null;
+        if (($step['mode'] ?? null) === SignInRule::MODE_REQUIRED) {
+            $methods = $step['fallback'];
+        }
+
         return view('login', [
-            // Not while signing in again or finishing a password's emailed code: those are one person's sign-in.
-            'federation' => is_array($reauthentication) || $attempt !== null ? null : $this->federationStep($request),
+            'federation' => $step,
             'reauthenticating' => is_array($reauthentication),
             // Not while signing in again or finishing a password's emailed code: those are one person's sign-in.
             'signUpApplications' => is_array($reauthentication) || $attempt !== null
                 ? []
                 : $this->signUpApplications($request, $application, $registration),
-            'offeredMethods' => is_array($reauthentication) ? ($reauthentication['methods'] ?? null) : null,
+            'offeredMethods' => $methods,
             'relatedPasskeyRps' => $this->relatedPasskeyRps($request),
             'passwordChallenge' => $attempt === null ? null : [
                 'attempt_token' => (string) $attempt->getAttribute('token'),
@@ -113,6 +120,7 @@ class LoginController extends Controller
             'provider' => $rule->provider?->display_name,
             'mode' => $rule->mode,
             'available' => $signIn->usable($rule->provider),
+            'fallback' => array_values(array_filter(['passkey', 'code'], static fn (string $method) => app(FederationPolicy::class)->fallback($rule, $method === 'code' ? SignInRule::FALLBACK_EMAIL_CODE : SignInRule::FALLBACK_PASSKEY))),
         ];
     }
 
@@ -171,7 +179,7 @@ class LoginController extends Controller
 
         $result = $passwords->verify($request, $credentials);
         $user = $result->user;
-        if ($result->status === PasswordCredentialStatus::InvalidCredentials || ! $user instanceof User) {
+        if ($result->status === PasswordCredentialStatus::InvalidCredentials || ! $user instanceof User || app(FederationPolicy::class)->required($user)) {
             return $this->invalidCredentials($request);
         }
 
@@ -213,7 +221,7 @@ class LoginController extends Controller
         $attempt = $this->livePasswordChallenge($request);
         $user = $attempt?->getRelationValue('user');
 
-        if (! $attempt instanceof TwoFactorAttempt || ! $user instanceof User || ! $user->canLogin()) {
+        if (! $attempt instanceof TwoFactorAttempt || ! $user instanceof User || ! $user->canLogin() || app(FederationPolicy::class)->required($user)) {
             $this->clearPasswordChallenge($request);
 
             return response()->json(['success' => false, 'message' => 'That sign-in expired. Start again.'], 422);
@@ -379,8 +387,16 @@ class LoginController extends Controller
         $remember = $request->boolean('remember');
         $user = User::firstHoldingEmail(User::query(), $email);
 
-        if ($user && $user->canLogin()) {
-            $attempt = $twoFactor->startChallenge($user, $request, $remember);
+        $policy = app(FederationPolicy::class);
+        $rule = $user ? $policy->required($user) : null;
+        if ($user && $user->canLogin() && (! $rule || $policy->fallback($rule, SignInRule::FALLBACK_EMAIL_CODE))) {
+            $attempt = $twoFactor->startChallenge($user, $request, ! $rule && $remember);
+            if ($rule) {
+                $request->session()->put(FederationPolicy::CODE, [
+                    'stamp' => $policy->stamp($user, $rule),
+                    'digest' => hash('sha256', (string) $attempt->getAttribute('token')),
+                ]);
+            }
 
             return response()->json(['success' => true, 'attempt_token' => (string) $attempt->getAttribute('token')]);
         }
@@ -415,7 +431,7 @@ class LoginController extends Controller
         }
 
         // Check if user has valid role to login
-        if (! $user->canLogin()) {
+        if (! $user->canLogin() || app(FederationPolicy::class)->required($user)) {
             $this->auditLoginFailed($request, $user, $email, 'Account disabled', 'dev');
 
             return back()->withErrors(['email' => 'Your account is disabled. Please contact an administrator.']);
@@ -451,7 +467,7 @@ class LoginController extends Controller
             return back()->withErrors(['email' => 'User not found']);
         }
 
-        if (! $user->canLogin()) {
+        if (! $user->canLogin() || app(FederationPolicy::class)->required($user)) {
             return back()->withErrors(['email' => 'Your account is disabled. Please contact an administrator.']);
         }
 

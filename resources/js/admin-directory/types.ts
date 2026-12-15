@@ -26,6 +26,16 @@ export interface DirectoryUser {
   disabled_at: string | null;
   last_login_date: string | null;
   passkey_count: number;
+  requires_upstream: boolean;
+  emergency_access: boolean;
+  linked_identities: {
+    id: number;
+    provider: { key: string; display_name: string } | null;
+    issuer: string;
+    upstream_subject: string;
+    verification_source: string;
+    last_authenticated_at: string | null;
+  }[];
   client_ids: string[];
   direct_client_ids: string[];
   group_ids: number[];

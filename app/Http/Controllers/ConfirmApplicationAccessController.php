@@ -6,6 +6,7 @@ use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\DelegatedAccess\DelegatedAccessTransport;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,7 +24,7 @@ class ConfirmApplicationAccessController extends Controller
             $user = User::query()->lockForUpdate()->find($request->user()?->getAuthIdentifier());
             if (! $user instanceof User || ! $user->canLogin()
                 || $request->session()->get(EnsureCredentialVersion::SESSION_KEY) !== (int) $user->credential_version
-                || ! Hash::check($input['password'], $user->password)) {
+                || app(FederationPolicy::class)->required($user) || ! Hash::check($input['password'], $user->password)) {
                 throw ValidationException::withMessages(['password' => 'The password could not be confirmed.']);
             }
             RequireRecentPasskeyAuthentication::recordCredentialVerification($request);
