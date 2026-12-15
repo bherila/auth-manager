@@ -89,7 +89,7 @@ class EmailKeyTest extends TestCase
 
         $token = $this->postJson('/login/email-code', ['email' => 'PERSON@example.test'])->assertOk()->json('attempt_token');
 
-        $this->assertSame($user->id, (int) TwoFactorAttempt::query()->where('token', $token)->value('user_id'));
+        $this->assertSame($user->id, (int) TwoFactorAttempt::query()->where('token', TwoFactorAttempt::tokenIndex($token))->value('user_id'));
     }
 
     public function test_an_account_written_without_a_key_is_found_by_its_address_and_repaired_on_save(): void
@@ -114,7 +114,7 @@ class EmailKeyTest extends TestCase
         $this->assertNull(User::firstHoldingEmail(User::query(), 'former@example.test'));
         $this->assertSame($user->id, User::firstHoldingEmail(User::query(), 'Current@Example.test')?->id);
         $token = $this->postJson('/login/email-code', ['email' => 'CURRENT@example.test'])->json('attempt_token');
-        $this->assertSame($user->id, (int) TwoFactorAttempt::query()->where('token', $token)->value('user_id'));
+        $this->assertSame($user->id, (int) TwoFactorAttempt::query()->where('token', TwoFactorAttempt::tokenIndex($token))->value('user_id'));
         config(['auth-manager.sign_in.code_only' => false, 'auth-manager.sign_in.code_after_password' => false, 'auth-manager.sign_in.trusted_devices' => false]);
         $this->post('/login', ['email' => 'former@example.test', 'password' => 'synthetic-password-value']);
         $this->assertGuest();

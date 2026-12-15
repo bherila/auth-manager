@@ -103,7 +103,7 @@ final class LibraryMailDeliveryTest extends TestCase
         $this->assertSame(['<Synthetic-1@relay.example.test>'], $this->transport->messageIds);
         $this->assertSame('synthetic-1@relay.example.test', $message->message_id);
 
-        $attempt = TwoFactorAttempt::query()->where('token', $token)->sole();
+        $attempt = TwoFactorAttempt::query()->where('token', TwoFactorAttempt::tokenIndex($token))->sole();
         $stored = json_encode(DB::table('outbound_mail_messages')->get());
         foreach (['person@example.test', (string) $token, (string) $attempt->getAttribute('code')] as $secret) {
             $this->assertStringNotContainsString($secret, (string) $stored);
@@ -123,7 +123,7 @@ final class LibraryMailDeliveryTest extends TestCase
         $token = $this->postJson('/login/email-code', ['email' => 'person@example.test'])->assertOk()->json('attempt_token');
 
         $this->assertCount(1, $this->transport->messageIds);
-        $this->assertTrue(TwoFactorAttempt::query()->where('token', $token)->exists());
+        $this->assertTrue(TwoFactorAttempt::query()->where('token', TwoFactorAttempt::tokenIndex($token))->exists());
         Exceptions::assertReported(QueryException::class);
 
         // The listener itself swallows the failure, whatever the library would do with it.

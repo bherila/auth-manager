@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "d374113fcf4bac536f4207a19264d610",
+    "content-hash": "8e25986978a16af950f276e6033cd722",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -161,16 +161,16 @@
         },
         {
             "name": "bherila/auth-laravel",
-            "version": "v0.34.3",
+            "version": "dev-main",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/auth-laravel.git",
-                "reference": "a60ef6c375d27035604f9b06042d5aff03fecd26"
+                "reference": "2a6a2d9e9c8dd0ec9d215e3899ec171b4113e67f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/a60ef6c375d27035604f9b06042d5aff03fecd26",
-                "reference": "a60ef6c375d27035604f9b06042d5aff03fecd26",
+                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/2a6a2d9e9c8dd0ec9d215e3899ec171b4113e67f",
+                "reference": "2a6a2d9e9c8dd0ec9d215e3899ec171b4113e67f",
                 "shasum": ""
             },
             "require": {
@@ -198,6 +198,7 @@
                 "ext-curl": "Required only for OAuth Client ID Metadata Documents (libcurl 7.85 or later).",
                 "laravel/passport": "Required only when using the optional OAuth authorization-server helpers."
             },
+            "default-branch": true,
             "type": "library",
             "extra": {
                 "laravel": {
@@ -221,8 +222,7 @@
                 "issues": "https://github.com/bherila/auth-laravel/issues",
                 "source": "https://github.com/bherila/auth-laravel"
             },
-            "time": "2026-12-13T08:31:50+00:00",
-            "published-time": "2026-12-13T08:38:12+00:00"
+            "time": "2026-12-14T18:43:36+00:00"
         },
         {
             "name": "brick/math",
@@ -12294,7 +12294,9 @@
     ],
     "aliases": [],
     "minimum-stability": "stable",
-    "stability-flags": {},
+    "stability-flags": {
+        "bherila/auth-laravel": 20
+    },
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {

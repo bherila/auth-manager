@@ -47,3 +47,15 @@ The hub's current navigation stays local. Arbitrary `return_url` input is ignore
 ## Federation policy
 
 Required rules override trusted browsers, remembered sign-ins and password reset. A website-only outage code cannot enrol a passkey or link an identity, even after confirmation. See the [federation runbook](federation.md#outage-and-recovery).
+
+## Email challenge storage
+
+The two-factor table stores a SHA-256 lookup digest of the random token and an
+authenticated encrypted copy of the token and code. Keep the application key separate
+from the database. A database backup alone cannot decrypt the challenges. Custom
+queries should use `TwoFactorAttempt::tokenIndex()` and load the entire model.
+
+Quiesce challenge creation during migration. The migration converts existing rows
+in batches and can resume after interruption. Verify a pending sign-in before
+reopening traffic. Keep previous decryption keys available across a key rotation.
+Rolling back the migration clears protected attempts and requires fresh sign-ins.
