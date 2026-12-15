@@ -19,10 +19,12 @@ class DeploymentWorkflowTest extends TestCase
 
     public function test_both_deployments_pin_the_v2_action_and_use_atomic_releases(): void
     {
-        $this->assertSame(2, preg_match_all(
-            '/uses: bherila\/shared-cpanel-deployment@e81bac68533ea7def6e7a37a50ea13f9d4cf764a # v2\.7\.0/',
-            $this->workflow,
-        ));
+        foreach ([$this->job('  deploy:', '  deploy_resource:'), $this->job('  deploy_resource:')] as $job) {
+            $this->assertMatchesRegularExpression(
+                '/^ +uses: bherila\/shared-cpanel-deployment@2093f492aa232b61a305f7fd188192d1c5c6117b # v2\.8\.0$/m',
+                $job,
+            );
+        }
         $this->assertSame(2, preg_match_all('/uses: bherila\/shared-cpanel-deployment@[a-f0-9]{40}\b/', $this->workflow));
         $this->assertStringNotContainsString('migration-order', $this->workflow);
         $this->assertSame(3, substr_count($this->workflow, 'cancel-in-progress: false'));

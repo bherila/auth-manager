@@ -196,7 +196,7 @@ jobs:
           path: public/build/
 
       - name: Deploy with the shared cPanel action
-        uses: bherila/shared-cpanel-deployment@e81bac68533ea7def6e7a37a50ea13f9d4cf764a # v2.7.0
+        uses: bherila/shared-cpanel-deployment@2093f492aa232b61a305f7fd188192d1c5c6117b # v2.8.0
         with:
           ssh-host: ${{ secrets.SSH_HOST }}
           ssh-username: ${{ secrets.SSH_USERNAME }}
@@ -276,7 +276,7 @@ jobs:
           path: public/build/
 
       - name: Deploy with the shared cPanel action
-        uses: bherila/shared-cpanel-deployment@e81bac68533ea7def6e7a37a50ea13f9d4cf764a # v2.7.0
+        uses: bherila/shared-cpanel-deployment@2093f492aa232b61a305f7fd188192d1c5c6117b # v2.8.0
         with:
           ssh-host: ${{ secrets.SSH_HOST }}
           ssh-username: ${{ secrets.SSH_USERNAME }}
