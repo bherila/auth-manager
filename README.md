@@ -204,3 +204,5 @@ and lifecycle contract is recorded in the
 The host invokes `php artisan schedule:run` every minute. The application
 scheduler runs identity-tombstone retention hourly and prevents overlapping
 runs.
+
+See [workspace role rosters](docs/access-groups.md#workspace-role-rosters) for group-based workspace provisioning.

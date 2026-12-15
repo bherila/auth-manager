@@ -10,6 +10,7 @@ use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryArchive;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
 use BWH\AuthManager\Services\OAuthClientGrantService;
+use BWH\AuthManager\Services\WorkspaceRoleRoster;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -34,6 +35,27 @@ class NestedAccessGroupTest extends TestCase
         DB::setDefaultConnection('sqlite');
         DB::purge('nesting-copy-target');
         parent::tearDown();
+    }
+
+    public function test_role_roster_requires_both_nested_membership_and_current_application_access(): void
+    {
+        [$application, $client] = $this->application();
+        $member = User::factory()->create(['user_role' => 'user', 'subject' => 'OpaqueMember']);
+        $outside = User::factory()->create(['user_role' => 'user']);
+        $outer = $this->group('Workspace admins');
+        $inner = $this->group('Team', members: [$this->admin, $member, $outside]);
+        $this->group('Admitted', clients: [$client], members: [$this->admin, $member]);
+        $this->asAdmin()->putJson("/api/admin/groups/{$outer}/groups/{$inner}")->assertOk();
+        $read = fn () => app(WorkspaceRoleRoster::class)->members($outer, $application->key, $this->admin->providerSubject());
+        $this->assertSame([['subject' => 'OpaqueMember', 'name' => $member->name]], $read());
+        $member->forceFill(['disabled_at' => now()])->save();
+        $this->assertSame([], $read());
+        $member->forceFill(['disabled_at' => null])->save();
+        $this->asAdmin()->deleteJson("/api/admin/groups/{$outer}/groups/{$inner}")->assertOk();
+        $this->assertSame([], $read());
+        DB::table('access_groups')->where('id', $outer)->update(['auto_join' => true]);
+        $this->expectException(\RuntimeException::class);
+        $read();
     }
 
     public function test_only_an_active_provider_administrator_nests_groups(): void
