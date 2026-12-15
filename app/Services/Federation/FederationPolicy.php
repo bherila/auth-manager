@@ -119,8 +119,7 @@ final class FederationPolicy
         if (isset($proof['stamp'])) {
             return $rule && $proof['stamp'] === $this->stamp($user, $rule)
                 && $this->fallback($rule, $proof['method']) && $user->canLogin()
-                && app(RecoveryHighWater::class)->current()
-                && $proof['at'] > now()->subDays($rule->refresh_window_days)->getTimestamp();
+                && $this->current($user);
         }
 
         return ! $rule || (($proof['method'] ?? null) === 'upstream'
@@ -136,7 +135,7 @@ final class FederationPolicy
         }
         $stamp = $request->attributes->get(self::SESSION);
         abort_unless($stamp === $this->stamp($user, $rule) && $this->fallback($rule, $method), 403);
-        $request->session()->put(self::SESSION, ['stamp' => $stamp, 'method' => $method, 'at' => now()->getTimestamp()]);
+        $request->session()->put(self::SESSION, ['stamp' => $stamp, 'method' => $method]);
         $request->session()->forget(self::CODE);
         if ($method === SignInRule::FALLBACK_PASSKEY && $verified && $rule->fallback_mode === SignInRule::FALLBACK_PROVIDER_DISABLED) {
             $this->link($user, $rule)?->forceFill(['outage_verified_at' => now()])->save();

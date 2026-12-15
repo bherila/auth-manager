@@ -274,7 +274,8 @@ fallback permits only passkeys and never extends the refresh window. During a de
 outage, `provider_disabled` may also offer a website-only email code if both deployment
 settings permit it. A code session carries `single` and `otp`. It can request only
 `identity:read` without a resource, even if the client skips consent. It cannot enrol a
-passkey or link an identity. Re-enable the provider promptly and test a new upstream
+passkey, link an identity or administer the provider or applications. The existing account
+window must still be current for code recovery. Re-enable the provider promptly and test a new upstream
 sign-in. Pending fallback codes and sessions are rechecked against the provider and rule
 revisions and cannot survive a disable and re-enable cycle.
 

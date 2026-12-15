@@ -7,6 +7,7 @@ use BWH\Auth\Http\Controllers\PasskeyController;
 use BWH\Auth\Http\Controllers\TwoFactorController;
 use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\RecoveryHighWater;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 
@@ -28,12 +29,15 @@ final class FederatedCredentials implements LocalCredentialPolicy
         if (! $rule) {
             return true;
         }
+        if (! app(RecoveryHighWater::class)->current()) {
+            return false;
+        }
         $stamp = $policy->stamp($user, $rule);
         $action = $request->route()?->getActionName();
         if ($action === PasskeyController::class.'@authenticate' && $policy->fallback($rule, SignInRule::FALLBACK_PASSKEY)) {
             $request->merge(['remember' => false]);
         } elseif (in_array($action, [TwoFactorController::class.'@verify', TwoFactorController::class.'@confirmSubmit'], true)
-            && $policy->fallback($rule, SignInRule::FALLBACK_EMAIL_CODE)) {
+            && $policy->fallback($rule, SignInRule::FALLBACK_EMAIL_CODE) && $policy->current($user)) {
             $token = $request->route('token') ?? $request->input('attempt_token');
             $pending = $request->session()->get(FederationPolicy::CODE);
             if (! is_string($token) || ($pending['stamp'] ?? null) !== $stamp

@@ -97,20 +97,24 @@ class FederationPolicyTest extends TestCase
     public function test_an_administrator_must_declare_the_outage_and_the_code_session_ends_on_reenable(): void
     {
         $admin = $this->admin();
+        $this->link->forceFill(['window_renewed_at' => now()->subDay()])->save();
         $this->assertFalse($this->policy->fallback($this->rule, 'email_code'));
         $this->recent($admin)->patchJson('/api/admin/federation/providers/family', ['enabled' => false])->assertOk();
         auth()->logout();
         session()->flush();
         $this->assertNotNull($this->provider->refresh()->disabled_at);
         $this->post('/login/continue', ['email' => $this->person->email])->assertRedirect();
-        $this->get('/login')->assertSeeInOrder(['passkey-login-mount', 'email-code-login-mount'])->assertDontSee('name="password"', false);
+        $page = $this->get('/login')->assertSeeInOrder(['passkey-login-mount', 'email-code-login-mount'])
+            ->assertDontSee('name="password"', false)->assertDontSee('id="password-login-form"', false)
+            ->assertSee('form="email-code-request-form"', false);
+        $this->assertSame(1, substr_count((string) $page->getContent(), '>or</span>'));
         $this->postJson('/login/email-code', ['email' => $this->person->email])->assertOk();
         $attempt = TwoFactorAttempt::sole();
         $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $attempt->token, 'code' => $attempt->code])->assertOk()
             ->assertSessionHas(AuthenticationContext::SESSION_KEY.'.amr', ['otp']);
         $this->assertAuthenticatedAs($this->person);
         $this->assertDatabaseHas('auth_audit_log', ['event' => 'federation_fallback_sign_in', 'user_id' => $this->person->id]);
-        $this->assertNull($this->link->fresh()->window_renewed_at);
+        $this->assertTrue($this->link->fresh()->window_renewed_at->eq($this->link->window_renewed_at));
         $this->get('/settings')->assertOk();
         $this->postJson('/api/passkeys/register/options')->assertForbidden();
         $this->provider->forceFill(['enabled' => true, 'revision' => 3, 'reenabled_at' => now()])->save();
@@ -118,8 +122,25 @@ class FederationPolicyTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_email_recovery_confers_no_administrative_authority(): void
+    {
+        $this->person->update(['user_role' => 'admin']);
+        $this->link->forceFill(['window_renewed_at' => now()->subDays(7)->addMinute()])->save();
+        $this->provider->forceFill(['enabled' => false, 'disabled_at' => now()])->save();
+        $this->postJson('/login/email-code', ['email' => $this->person->email])->assertOk();
+        $attempt = TwoFactorAttempt::sole();
+        $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $attempt->token, 'code' => $attempt->code])->assertOk();
+        $this->assertAuthenticatedAs($this->person);
+        $this->getJson('/api/admin/federation')->assertForbidden();
+        $this->get('/applications/manage')->assertForbidden();
+        $this->travel(2)->minutes();
+        $this->get('/settings')->assertRedirect('/login');
+        $this->assertGuest();
+    }
+
     public function test_old_codes_do_not_cross_outages_and_deployment_limits_apply(): void
     {
+        $this->link->forceFill(['window_renewed_at' => now()])->save();
         $this->provider->forceFill(['enabled' => false, 'disabled_at' => now()])->save();
         config(['auth-manager.federation.website_recovery' => false]);
         $this->postJson('/login/email-code', ['email' => $this->person->email])->assertOk();
