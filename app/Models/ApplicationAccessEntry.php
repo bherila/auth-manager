@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * One entry of an application's access list (docs/application-access-lists.md): All users, a
+ * One entry of an application's access list (docs/application-access-lists.md): Authenticated Users, a
  * group or a person is allowed or denied a verb on a registered application. Written only
  * through {@see ApplicationAccessLists}, which keeps `oauth_client_grants` in line with it.
  *
@@ -31,7 +31,32 @@ class ApplicationAccessEntry extends Model
     /** Invite people to the application, through the provider or the application's own invitations. */
     public const VERB_INVITE = 'invite';
 
-    public const VERBS = [self::VERB_ACCESS, self::VERB_INVITE];
+    /**
+     * Delegated administration (docs/application-access-ui.md): read the application's access pages.
+     * Like every administration verb, it lets the provider ask the application; the application
+     * still decides what the actor may see and change.
+     */
+    public const VERB_VIEW = 'view';
+
+    /** Delegated administration: read and change people's access there. Includes view. */
+    public const VERB_MANAGE = 'manage';
+
+    /**
+     * Delegated administration: browse the people who can sign in when choosing whom to give
+     * access. Needs manage. Separate because it lists people across every workspace.
+     */
+    public const VERB_DIRECTORY = 'directory';
+
+    /**
+     * Delegated administration: invite people from the access pages, with application roles
+     * applied when they accept. Needs manage. Separate because an invitation can create an account.
+     */
+    public const VERB_INVITE_ROLES = 'invite_roles';
+
+    /** The verbs that delegate administration of the application rather than use of it. */
+    public const ADMINISTRATION_VERBS = [self::VERB_VIEW, self::VERB_MANAGE, self::VERB_DIRECTORY, self::VERB_INVITE_ROLES];
+
+    public const VERBS = [self::VERB_ACCESS, self::VERB_INVITE, ...self::ADMINISTRATION_VERBS];
 
     /**
      * Built in: every account, and people who have none yet. Allowing it opens sign-up through
@@ -103,6 +128,20 @@ class ApplicationAccessEntry extends Model
         'source_id',
         'created_by',
     ];
+
+    /**
+     * Whether an entry may name this principal for this verb. Everyone never invites: an inviter
+     * has an account. Everyone and Authenticated Users never administer: administration is given
+     * to named people and groups, or deliberately to provider administrators.
+     */
+    public static function principalMayHold(string $principal, string $verb): bool
+    {
+        if (in_array($verb, self::ADMINISTRATION_VERBS, true)) {
+            return ! in_array($principal, [self::PRINCIPAL_EVERYONE, self::PRINCIPAL_ALL_USERS], true);
+        }
+
+        return ! ($verb === self::VERB_INVITE && $principal === self::PRINCIPAL_EVERYONE);
+    }
 
     public static function keyFor(string $principal, ?int $groupId = null, ?int $subject = null): string
     {

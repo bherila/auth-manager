@@ -45,7 +45,13 @@ first-party. `historical_client_owners` reports these preserved references.
 
 ## Protect the material
 
-Archive version 5 carries [application access lists](application-access-lists.md): every
+Archive version 7 carries [nested groups](access-groups.md#groups-inside-groups): which group is
+inside which. Import refuses a group inside itself or a loop of groups. A version 6 archive still
+imports, with no group inside another.
+Version 6 carries each invitation's `registration` flag, which marks a
+[sign-up](application-registration.md) rather than an invitation someone sent. A version 5
+archive still imports, with no sign-ups.
+Version 5 carries [application access lists](application-access-lists.md): every
 entry (both verbs) and which applications a list governs, admissions, invite allowances and each
 application's default, and invite codes (hashes only) with the invitations they minted. Import
 refuses an entry whose principal, key and effect disagree. A version 4 archive still imports, with no application governed by a list.

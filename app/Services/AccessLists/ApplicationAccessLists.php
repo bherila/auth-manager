@@ -7,6 +7,7 @@ use BWH\AuthManager\Models\ApplicationAdmission;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessGroupHierarchy;
 use BWH\AuthManager\Services\OAuthTokenRevocationService;
 use BWH\AuthManager\Support\Mount;
 use BWH\AuthManager\Support\StaticApplicationClients;
@@ -29,25 +30,25 @@ class ApplicationAccessLists
     public function __construct(
         private readonly OAuthTokenRevocationService $tokens,
         private readonly StaticApplicationClients $clients,
+        private readonly AccessGroupHierarchy $hierarchy,
     ) {}
 
-    /** The application whose active access list governs this client, if there is one. */
+    /** The registered application this client belongs to, whose access list governs it. */
     public function governing(string $clientId): ?RegisteredApplication
     {
         $applicationId = DB::connection(config('passport.connection'))
             ->table('registered_application_clients')
             ->join('registered_applications', 'registered_applications.id', '=', 'registered_application_clients.registered_application_id')
             ->where('registered_application_clients.oauth_client_id', $clientId)
-            ->whereNotNull('registered_applications.access_list_enabled_at')
             ->value('registered_applications.id');
 
         return $applicationId === null ? null : RegisteredApplication::query()->find($applicationId);
     }
 
-    /** @return Collection<int, RegisteredApplication> every application with an active list */
+    /** @return Collection<int, RegisteredApplication> every registered application */
     public function governed(): Collection
     {
-        return RegisteredApplication::query()->whereNotNull('access_list_enabled_at')->orderBy('id')->get();
+        return RegisteredApplication::query()->orderBy('id')->get();
     }
 
     /**
@@ -145,6 +146,34 @@ class ApplicationAccessLists
     }
 
     /**
+     * Person allow entries for every account holding a grant to one of these clients, so that
+     * mapping a client to the application keeps everyone who could already sign in with it. An
+     * existing deny is left as it is.
+     *
+     * @param  list<string>  $clientIds
+     * @return int the entries created
+     */
+    public function adoptGrants(RegisteredApplication $application, array $clientIds): int
+    {
+        if ($clientIds === []) {
+            return 0;
+        }
+        $subjects = DB::table('oauth_client_grants')
+            ->whereIn('oauth_client_id', $clientIds)
+            ->whereIn('subject', User::query()->select('id'))
+            ->distinct()
+            ->orderBy('subject')
+            ->pluck('subject');
+        $created = 0;
+        foreach ($subjects as $subject) {
+            $created += (int) $this->put($application, ApplicationAccessEntry::PRINCIPAL_PERSON, ApplicationAccessEntry::EFFECT_ALLOW,
+                ApplicationAccessEntry::SOURCE_MIGRATION, subject: (int) $subject, overrideDeny: false)['changed'];
+        }
+
+        return $created;
+    }
+
+    /**
      * Set one entry, replacing the principal's entry if it has one. Unless $overrideDeny, an
      * existing deny is left as it is: an invitation or a registration never undoes an
      * administrator's decision to keep someone out. An existing allow keeps its provenance.
@@ -169,11 +198,13 @@ class ApplicationAccessLists
         if (! in_array($verb, ApplicationAccessEntry::VERBS, true)) {
             throw ValidationException::withMessages(['verb' => 'Unknown verb.']);
         }
-        if ($verb === ApplicationAccessEntry::VERB_INVITE && $principal === ApplicationAccessEntry::PRINCIPAL_EVERYONE) {
-            throw ValidationException::withMessages(['principal' => 'Only people with an account can invite: use All users instead of Everyone.']);
+        if (! ApplicationAccessEntry::principalMayHold($principal, $verb)) {
+            throw ValidationException::withMessages(['principal' => in_array($verb, ApplicationAccessEntry::ADMINISTRATION_VERBS, true)
+                ? 'Administration is given to people, groups or Administrators, never to Everyone or Authenticated Users.'
+                : 'Only people with an account can invite: use Authenticated Users instead of Everyone.']);
         }
         if (in_array($principal, ApplicationAccessEntry::ALLOW_ONLY_PRINCIPALS, true) && $effect === ApplicationAccessEntry::EFFECT_DENY) {
-            throw ValidationException::withMessages(['effect' => 'Everyone and All users can be allowed or left unset, never denied: a deny would override every other entry.']);
+            throw ValidationException::withMessages(['effect' => 'Everyone and Authenticated Users can be allowed or left unset, never denied: a deny would override every other entry.']);
         }
         if (($principal === ApplicationAccessEntry::PRINCIPAL_GROUP) !== ($groupId !== null)
             || ($principal === ApplicationAccessEntry::PRINCIPAL_PERSON) !== ($subject !== null)) {
@@ -447,33 +478,28 @@ class ApplicationAccessLists
     }
 
     /**
-     * Applications whose list has an entry for this group. A change to the group's members
-     * changes who those lists allow.
+     * Applications whose list has an entry for this group or a group containing it. A change to
+     * the group's members changes who those lists allow.
      *
      * @return Collection<int, RegisteredApplication>
      */
     public function governedByGroup(int $groupId): Collection
     {
         $ids = ApplicationAccessEntry::query()
-            ->where('access_group_id', $groupId)
+            ->whereIn('access_group_id', $this->hierarchy->withContaining([$groupId]))
             ->sharedLock()
             ->distinct()
             ->pluck('registered_application_id');
 
-        return RegisteredApplication::query()->whereKey($ids)->whereNotNull('access_list_enabled_at')->orderBy('id')->get();
+        return RegisteredApplication::query()->whereKey($ids)->orderBy('id')->get();
     }
 
     /**
      * Whether people without an account may create one through the application: its list
-     * allows Everyone. An application without an active list answers null: the operator's
-     * registration setting alone decides.
+     * allows Everyone.
      */
-    public function allowsSignUp(RegisteredApplication $application): ?bool
+    public function allowsSignUp(RegisteredApplication $application): bool
     {
-        if (! $application->hasActiveAccessList()) {
-            return null;
-        }
-
         return ApplicationAccessEntry::query()
             ->where('registered_application_id', $application->getKey())
             ->where('verb', ApplicationAccessEntry::VERB_ACCESS)
@@ -507,7 +533,7 @@ class ApplicationAccessLists
             ->where('verb', ApplicationAccessEntry::VERB_ACCESS)
             ->sharedLock()
             ->get();
-        // Everyone includes every account, so it allows them exactly as All users does.
+        // Everyone includes every account, so it allows them exactly as Authenticated Users does.
         $allUsers = $entries->contains(static fn (ApplicationAccessEntry $entry): bool => in_array($entry->principal, ApplicationAccessEntry::ALLOW_ONLY_PRINCIPALS, true)
             && $entry->effect === ApplicationAccessEntry::EFFECT_ALLOW);
         $administrators = $entries->firstWhere('principal', ApplicationAccessEntry::PRINCIPAL_ADMINISTRATORS)?->effect;
@@ -520,12 +546,9 @@ class ApplicationAccessLists
             ->map(static fn (ApplicationAccessEntry $entry): int => (int) $entry->access_group_id)
             ->values()
             ->all();
-        $members = fn (array $groupIds): array => $groupIds === [] ? [] : DB::table('access_group_members')
-            ->whereIn('access_group_id', $groupIds)
-            ->sharedLock()
-            ->pluck('subject')
-            ->mapWithKeys(static fn (mixed $subject): array => [(int) $subject => true])
-            ->all();
+        // A group entry reaches the members of the groups nested in it too.
+        $members = fn (array $groupIds): array => array_fill_keys(
+            array_map(static fn (string $subject): int => (int) $subject, $this->hierarchy->membersOf($groupIds)), true);
 
         $personAllow = $people(ApplicationAccessEntry::EFFECT_ALLOW);
         $personDeny = $people(ApplicationAccessEntry::EFFECT_DENY);
@@ -588,14 +611,13 @@ class ApplicationAccessLists
             ->exists();
     }
 
-    /** @return list<int> */
+    /**
+     * The person's groups and every group containing one of them.
+     *
+     * @return list<int>
+     */
     private function groupIds(int $subject): array
     {
-        return DB::table('access_group_members')
-            ->where('subject', $subject)
-            ->sharedLock()
-            ->pluck('access_group_id')
-            ->map(static fn (mixed $id): int => (int) $id)
-            ->all();
+        return $this->hierarchy->groupsOf($subject);
     }
 }

@@ -23,7 +23,7 @@ interface PeopleListProps {
 }
 
 const STATUS_LABELS: Record<DirectoryStatus, string> = {
-  '': 'Everyone',
+  '': 'All people',
   active: 'Active',
   disabled: 'Inactive',
   administrators: 'Provider administrators',

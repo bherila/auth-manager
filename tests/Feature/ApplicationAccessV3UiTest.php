@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Tests\Concerns\DelegatesAdministration;
 use Tests\Fixtures\FakesVersion3Application;
 use Tests\TestCase;
 
@@ -29,6 +30,7 @@ use Tests\TestCase;
 class ApplicationAccessV3UiTest extends TestCase
 {
     use DatabaseMigrations;
+    use DelegatesAdministration;
     use FakesVersion3Application;
 
     public function runDatabaseMigrations(): void
@@ -60,12 +62,13 @@ class ApplicationAccessV3UiTest extends TestCase
             'key_id' => null, 'private_key_path' => null, 'keys_environment' => 'example-app|example-v1|'.$this->keyPath,
             'applications' => ['example-app' => ['endpoint' => 'https://app.example.test/access', 'contract_version' => 3]],
         ]]);
-        $this->actor = User::factory()->create(['name' => 'Example Actor', 'user_role' => 'user,access-manage:example-app,access-directory:example-app', 'password' => Hash::make('current-password-example')]);
+        $this->actor = User::factory()->create(['name' => 'Example Actor', 'user_role' => 'user', 'password' => Hash::make('current-password-example')]);
         $this->client = PassportClient::create(['id' => (string) Str::uuid(), 'name' => 'Example Client',
             'secret' => 'example-secret', 'grant_types' => ['authorization_code'],
             'redirect_uris' => ['https://app.example.test/callback'], 'revoked' => false]);
         $application = RegisteredApplication::create(['key' => 'example-app', 'name' => 'Example Application',
             'launch_url' => 'https://app.example.test', 'enabled' => true]);
+        $this->delegate($this->actor, 'access-manage:example-app,access-directory:example-app');
         $application->clients()->attach($this->client->id);
         $this->grant($this->actor);
         Http::preventStrayRequests();
@@ -295,7 +298,7 @@ class ApplicationAccessV3UiTest extends TestCase
 
     public function test_searching_needs_the_same_permission_as_listing(): void
     {
-        $this->actor->update(['user_role' => 'user']);
+        $this->delegate($this->actor, '');
 
         $this->get('/applications/example-app/access?subject_query=example')->assertForbidden();
 
@@ -370,7 +373,7 @@ class ApplicationAccessV3UiTest extends TestCase
         config(['delegated-access.writes_applications' => []]);
         $this->post('/applications/example-app/access/remove', $this->removal())->assertSessionHas('access_failure');
         config(['delegated-access.writes_applications' => ['example-app']]);
-        $this->actor->update(['user_role' => 'user,access-view:example-app']);
+        $this->delegate($this->actor, 'access-view:example-app');
         $this->post('/applications/example-app/access/remove', $this->removal())->assertSessionHas('access_failure');
 
         $this->assertNothingRemoved();

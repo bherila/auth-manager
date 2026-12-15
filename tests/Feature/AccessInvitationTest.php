@@ -8,10 +8,12 @@ use BWH\Auth\OAuth\DelegatedAccess\DelegatedContract;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Mail\AccessInvitationMail;
 use BWH\AuthManager\Models\AccessInvitation;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\DelegatedAccess\DelegatedAccessTransport;
 use BWH\AuthManager\Services\DirectoryAdminService;
 use BWH\AuthManager\Services\IdentityTombstonePurger;
@@ -32,6 +34,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Tests\Concerns\DelegatesAdministration;
 use Tests\TestCase;
 
 /**
@@ -41,6 +44,7 @@ use Tests\TestCase;
 class AccessInvitationTest extends TestCase
 {
     use DatabaseMigrations;
+    use DelegatesAdministration;
 
     public function runDatabaseMigrations(): void
     {
@@ -111,7 +115,8 @@ class AccessInvitationTest extends TestCase
                 ->clients()->attach($this->clients[$keyName]->id);
         }
         $this->inviter = User::factory()->create(['name' => 'Example Inviter', 'email' => 'inviter@example.test',
-            'user_role' => 'user,access-manage:example-app,access-invite:example-app', 'password' => Hash::make('current-password-example')]);
+            'user_role' => 'user', 'password' => Hash::make('current-password-example')]);
+        $this->delegate($this->inviter, 'access-manage:example-app,access-invite:example-app');
         $this->grant($this->inviter, 'example-app');
         Http::preventStrayRequests();
         $this->fakeApplications();
@@ -131,7 +136,7 @@ class AccessInvitationTest extends TestCase
     public function test_inviting_needs_the_invite_permission_as_well_as_manage(): void
     {
         foreach (['user,access-manage:example-app', 'user,access-invite:example-app', 'user,access-view:example-app,access-invite:example-app'] as $roles) {
-            $this->inviter->forceFill(['user_role' => $roles])->save();
+            $this->delegate($this->inviter, $roles);
             $this->confirmIfPossible();
             $this->invite('person@example.test')->assertRedirect('/applications/example-app/access')->assertSessionHas('access_failure');
         }
@@ -142,7 +147,7 @@ class AccessInvitationTest extends TestCase
 
     public function test_an_invite_permission_for_one_application_does_not_reach_another(): void
     {
-        $this->inviter->forceFill(['user_role' => 'user,access-manage:*,access-invite:example-app'])->save();
+        $this->delegate($this->inviter, 'access-manage:*,access-invite:example-app');
         $this->grant($this->inviter, 'other-app');
         $this->confirm('example-app');
         $this->invite('person@example.test')->assertSessionHas('invitation_notice');
@@ -272,11 +277,11 @@ class AccessInvitationTest extends TestCase
         $link = $this->inviteAndGetLink('person@example.test');
         $invitation = AccessInvitation::query()->firstOrFail();
 
-        $this->inviter->forceFill(['user_role' => 'user,access-manage:example-app'])->save();
+        $this->delegate($this->inviter, 'access-manage:example-app');
         $this->post("/applications/example-app/access/invitations/{$invitation->id}/revoke")->assertSessionHas('access_failure');
         $this->assertTrue($invitation->fresh()->isPending());
 
-        $this->inviter->forceFill(['user_role' => 'user,access-manage:example-app,access-invite:example-app'])->save();
+        $this->delegate($this->inviter, 'access-manage:example-app,access-invite:example-app');
         $this->post("/applications/example-app/access/invitations/{$invitation->id}/revoke")->assertSessionHas('invitation_notice');
         $this->assertSame(AccessInvitation::STATUS_REVOKED, $invitation->fresh()->status());
         $this->assertDatabaseHas('auth_audit_log', ['event' => InvitationAudit::REVOKED, 'acting_user_id' => $this->inviter->id]);
@@ -307,7 +312,7 @@ class AccessInvitationTest extends TestCase
     public function test_a_newer_invitation_for_the_same_address_and_application_supersedes_the_older_one(): void
     {
         User::factory()->create(['email' => 'existing@example.test', 'user_role' => 'user']);
-        $this->inviter->forceFill(['user_role' => 'user,access-manage:*,access-invite:*'])->save();
+        $this->delegate($this->inviter, 'access-manage:*,access-invite:*');
         $this->grant($this->inviter, 'other-app');
         $this->confirm();
         $oldExisting = $this->inviteAndGetLink('existing@example.test');
@@ -455,7 +460,11 @@ class AccessInvitationTest extends TestCase
     public function test_a_new_person_joins_the_default_groups_but_an_existing_account_accepting_does_not(): void
     {
         $default = DB::table('access_groups')->insertGetId(['name' => 'Everyone', 'auto_join' => true, 'created_at' => now(), 'updated_at' => now()]);
-        DB::table('access_group_clients')->insert(['access_group_id' => $default, 'oauth_client_id' => $this->clients['other-app']->id, 'created_at' => now(), 'updated_at' => now()]);
+        // The default group reaches other-app through a group entry on its access list.
+        $otherApp = RegisteredApplication::query()->where('key', 'other-app')->sole();
+        app(ApplicationAccessLists::class)->put($otherApp, ApplicationAccessEntry::PRINCIPAL_GROUP, ApplicationAccessEntry::EFFECT_ALLOW,
+            ApplicationAccessEntry::SOURCE_ADMINISTRATOR, groupId: $default);
+        app(ApplicationAccessLists::class)->reconcileApplication($otherApp);
 
         $this->confirm();
         $person = $this->acceptAsNewPerson($this->inviteAndGetLink('Default.Person@example.test'));
@@ -636,7 +645,7 @@ class AccessInvitationTest extends TestCase
     {
         $this->confirm();
         $link = $this->inviteAndGetLink('person@example.test');
-        $this->inviter->forceFill(['user_role' => 'user,access-manage:example-app'])->save();
+        $this->delegate($this->inviter, 'access-manage:example-app');
         $before = count(Http::recorded());
 
         $person = $this->acceptAsNewPerson($link);
@@ -808,7 +817,7 @@ class AccessInvitationTest extends TestCase
     public function test_the_invitation_path_refuses_without_the_invite_permission_whatever_the_session(): void
     {
         $this->confirm();
-        $this->inviter->forceFill(['user_role' => 'user,access-manage:example-app'])->save();
+        $this->delegate($this->inviter, 'access-manage:example-app');
         $before = count(Http::recorded());
 
         try {
@@ -842,19 +851,19 @@ class AccessInvitationTest extends TestCase
             ->assertSee('pending@example.test')->assertSee('Pending until')
             ->assertSee('Send again with a new link')->assertSee('Revoke');
 
-        $manager = User::factory()->create(['user_role' => 'user,access-manage:example-app']);
+        $manager = $this->delegate(User::factory()->create(['user_role' => 'user']), 'access-manage:example-app');
         $this->grant($manager, 'example-app');
         $this->signIn($manager);
         $this->get('/applications/example-app/access')->assertOk()
             ->assertSee('pending@example.test')->assertDontSee('Send again with a new link')->assertDontSee('Send invitation');
 
-        $viewer = User::factory()->create(['user_role' => 'user,access-view:example-app']);
+        $viewer = $this->delegate(User::factory()->create(['user_role' => 'user']), 'access-view:example-app');
         $this->grant($viewer, 'example-app');
         $this->signIn($viewer);
         $this->get('/applications/example-app/access')->assertOk()
             ->assertSee('pending@example.test')->assertDontSee('Send again with a new link')->assertDontSee('Send invitation');
 
-        $stranger = User::factory()->create(['user_role' => 'user,access-view:other-app']);
+        $stranger = $this->delegate(User::factory()->create(['user_role' => 'user']), 'access-view:other-app');
         $this->grant($stranger, 'example-app');
         $this->signIn($stranger);
         $this->get('/applications/example-app/access')->assertForbidden();
@@ -887,7 +896,7 @@ class AccessInvitationTest extends TestCase
     public function test_invitation_visibility_follows_the_access_page_not_the_invite_role(): void
     {
         $permissions = app(DelegatedAccessPermissions::class);
-        $user = fn (string $roles): User => new User(['user_role' => $roles]);
+        $user = fn (string $roles): User => $this->delegate(User::factory()->create(['user_role' => 'user']), $roles);
 
         $this->assertFalse($permissions->canSeeInvitations($user('user,access-invite:example-app'), 'example-app'));
         $this->assertTrue($permissions->canSeeInvitations($user('user,access-view:example-app'), 'example-app'));
@@ -963,8 +972,8 @@ class AccessInvitationTest extends TestCase
 
     public function test_a_scoped_administrator_sees_and_controls_only_the_invitations_they_sent(): void
     {
-        $other = User::factory()->create(['name' => 'Second Inviter', 'user_role' => 'user,access-manage:example-app,access-invite:example-app',
-            'password' => Hash::make('current-password-example')]);
+        $other = $this->delegate(User::factory()->create(['name' => 'Second Inviter', 'user_role' => 'user',
+            'password' => Hash::make('current-password-example')]), 'access-manage:example-app,access-invite:example-app');
         $this->grant($other, 'example-app');
         $this->confirm();
         $this->invite('first-recipient@example.test')->assertSessionHas('invitation_notice');

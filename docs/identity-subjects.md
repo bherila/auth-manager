@@ -71,8 +71,8 @@ for byte.
 
 ## Copies and archives
 
-- **Directory archive** (`directory:export` / `directory:import`, [portable directory](portable-directory.md)):
-  version 3 carries `users.subject` and `identity_tombstones.provider_subject`. Import refuses an
+- **Directory archive** (`identity:directory-export` / `identity:directory-import`, [portable directory](portable-directory.md)):
+  version 3 and later carry `users.subject` and `identity_tombstones.provider_subject`. Import refuses an
   archive in which a subject is held twice, is held by an account and a deleted identity (other
   than a deleted account awaiting purge and its own tombstone), or is all digits but not its
   holder's id. Version 2 archives still import: each account's subject is its id.

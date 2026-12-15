@@ -11,6 +11,7 @@ use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\DelegatedAccess\DelegatedAccessTransport;
 use BWH\AuthManager\Services\DelegatedAccess\TransportClock;
 use BWH\AuthManager\Support\DelegatedAccessPermissions;
@@ -34,6 +35,7 @@ use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Tests\Concerns\DelegatesAdministration;
 use Tests\Fixtures\ReferenceAccessAdapter;
 use Tests\Fixtures\UsesDurableNonces;
 use Tests\TestCase;
@@ -41,6 +43,7 @@ use Tests\TestCase;
 class DelegatedAccessTransportTest extends TestCase
 {
     use DatabaseMigrations;
+    use DelegatesAdministration;
     use UsesDurableNonces;
 
     public function runDatabaseMigrations(): void
@@ -79,9 +82,10 @@ class DelegatedAccessTransportTest extends TestCase
             'keys_environment' => 'example-app|integration-v1|'.$this->keyPath,
             'applications' => ['example-app' => ['endpoint' => 'https://app.example.test/access', 'contract_version' => 3]],
         ]]);
-        $this->actor = User::factory()->create(['user_role' => 'user,access-manage:example-app']);
+        $this->actor = User::factory()->create(['user_role' => 'user']);
         $this->client = PassportClient::create(['id' => (string) Str::uuid(), 'name' => 'Example Client', 'secret' => 'synthetic-secret', 'grant_types' => ['authorization_code'], 'redirect_uris' => ['https://app.example.test/callback'], 'revoked' => false]);
         $application = RegisteredApplication::create(['key' => 'example-app', 'name' => 'Example Application', 'launch_url' => 'https://app.example.test', 'enabled' => true]);
+        $this->delegate($this->actor, 'access-manage:example-app');
         $application->clients()->attach($this->client->id);
         DB::table('oauth_client_grants')->insert(['oauth_client_id' => $this->client->id, 'subject' => $this->actor->id, 'created_at' => now(), 'updated_at' => now()]);
         $this->request = Request::create('/synthetic-delegated-ui', 'POST');
@@ -150,7 +154,7 @@ class DelegatedAccessTransportTest extends TestCase
     public function test_the_actor_assertion_names_the_actor_by_subject_not_row_id(): void
     {
         $subject = '01JSYNTHETICACTORAAAAAAAAA';
-        $actor = User::factory()->create(['user_role' => 'user,access-manage:example-app', 'subject' => $subject]);
+        $actor = $this->delegate(User::factory()->create(['user_role' => 'user', 'subject' => $subject]), 'access-manage:example-app');
         DB::table('oauth_client_grants')->insert(['oauth_client_id' => $this->client->id, 'subject' => $actor->id, 'created_at' => now(), 'updated_at' => now()]);
         $this->account($subject, false, ['workspace-a']);
         $request = Request::create('/synthetic-delegated-ui', 'POST');
@@ -217,7 +221,7 @@ class DelegatedAccessTransportTest extends TestCase
         Http::swap(new Factory);
         Http::fake();
         config(['delegated-access.key_id' => 'shared-v1', 'delegated-access.private_key_path' => $this->keyPath, 'delegated-access.keys_environment' => null]);
-        $this->app->instance(DelegatedAccessPermissions::class, new class extends DelegatedAccessPermissions
+        $this->app->instance(DelegatedAccessPermissions::class, new class(app(ApplicationAccessLists::class)) extends DelegatedAccessPermissions
         {
             public function writesEnabled(string $application): bool
             {

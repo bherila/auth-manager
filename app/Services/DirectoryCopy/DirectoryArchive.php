@@ -16,16 +16,16 @@ final class DirectoryArchive
      * `application_admissions`, `application_invite_allowances`, `application_invite_codes`,
      * `application_invite_code_redemptions`, `registered_applications.access_list_enabled_at` and
      * `default_invite_allowance`, and `access_invitations.invite_code_id`. 6:
-     * `access_invitations.registration`.
+     * `access_invitations.registration`. 7: nested groups, `access_group_nestings`.
      */
-    public const VERSION = 6;
+    public const VERSION = 7;
 
     /**
      * Versions still read. A version 2 archive's subjects were its account ids; an archive
      * older than 4 had no default groups and no opt-outs; one older than 5 had no access lists;
-     * one older than 6 had no sign-up links.
+     * one older than 6 had no sign-up links; one older than 7 had no nested groups.
      */
-    public const READABLE = [2, 3, 4, 5, 6];
+    public const READABLE = [2, 3, 4, 5, 6, 7];
 
     public const MAX_BYTES = 67108864;
 
@@ -78,6 +78,9 @@ final class DirectoryArchive
         }
         if ($envelope['version'] < 6) {
             $payload = self::fromVersion5($payload);
+        }
+        if ($envelope['version'] < 7) {
+            $payload = self::fromVersion6($payload);
         }
 
         return ['checksum' => $envelope['sha256'], 'payload' => $payload];
@@ -223,6 +226,25 @@ final class DirectoryArchive
             $payload['tables']['access_invitations'] = array_map(static fn (mixed $row): mixed => is_array($row)
                 ? self::insertAfter($row, 'invite_code_id', 'registration', base64_encode('0'))
                 : $row, $payload['tables']['access_invitations']);
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Version 6 predates nested groups: no group was inside another. Add an empty
+     * `access_group_nestings` table and its identifier floor after the opt-outs.
+     *
+     * @param  array<mixed>  $payload
+     * @return array<mixed>
+     */
+    private static function fromVersion6(array $payload): array
+    {
+        if (isset($payload['tables']) && is_array($payload['tables'])) {
+            $payload['tables'] = self::insertAfter($payload['tables'], 'access_group_opt_outs', 'access_group_nestings', []);
+        }
+        if (isset($payload['sequence_floors']) && is_array($payload['sequence_floors'])) {
+            $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'access_group_opt_outs', 'access_group_nestings', 1);
         }
 
         return $payload;

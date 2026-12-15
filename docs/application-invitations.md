@@ -8,7 +8,7 @@ still the application's to decide, usually when they first sign in.
 This is a machine endpoint, called by the application's server. It is separate from the invitations
 a manager sends from the provider's own access pages
 ([application access](application-access-ui.md#invitations)), which carry roles and need
-`access-invite:<app>`.
+Invite with roles on the application's access list.
 
 It is **off for every application** until an operator enables it (see [Enabling](#enabling)).
 
@@ -314,8 +314,10 @@ link alone is not enough to create an account.
 
 The settings are in `config/application-invitations.php` under `verification`.
 
-Accepting marks the invitation used and grants the requesting client to that account, and nothing
-else: no other client, no roles, no provider permissions. The provider makes no call to the
+Accepting marks the invitation used and gives that account a person allow entry (source
+`invitation`) on the application's [access list](application-access-lists.md), which covers every
+client of the application. Nothing else: no roles, no provider permissions, and a deny on the list
+still wins. The provider makes no call to the
 application.
 
 A link stops working when the invitation is revoked, superseded, accepted or expired, and also when

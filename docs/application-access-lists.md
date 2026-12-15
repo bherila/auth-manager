@@ -1,12 +1,16 @@
 # Application access lists
 
-**Status: implemented.** Access lists, activation per application, admissions, the `invite` verb
-with allowances, invite codes (provider-owned and application-managed), the redemption ledger and
-the provider's sign-up page.
+**Status: implemented.** Access lists, admissions, the `invite` verb with allowances, invite codes
+(provider-owned and application-managed), the redemption ledger, the provider's sign-up page and
+[delegated administration](#delegated-administration) verbs.
+Since 2026-12 access lists are the only access model: the earlier per-application choice between a
+list and "grants and groups" is gone, and a migration moved every application onto its list
+([Moving off grants and group links](#moving-off-grants-and-group-links)).
 
 Each registered application has an access list, like a file's ACL: entries that allow or deny
-a built-in principal (**Everyone**, **All users**, **Administrators**), a group or one person. The list decides one thing, whether a person may sign in to
-the application. What they can do there (workspaces, roles, followers, practice access) stays in
+a built-in principal (**Everyone**, **Authenticated Users**, **Administrators**), a group or one person. The list decides whether a person may sign in to
+the application, and, with further verbs, who may invite people to it and who may administer its
+access from the provider's Application access pages. What they can do there (workspaces, roles, followers, practice access) stays in
 the application.
 
 ## Why
@@ -19,7 +23,7 @@ An access list puts the answer on the application:
 | Question | Where the answer is |
 | --- | --- |
 | Can people without an account sign up through it? | Its **Everyone** entry |
-| Is this application open to every account, or invitation only? | Its **All users** entry |
+| Is this application open to every account, or invitation only? | Its **Authenticated Users** entry |
 | Do provider administrators reach it? | Its **Administrators** entry |
 | Who else may sign in? | Its group and person entries |
 | How do I keep one person out, whatever groups they are in? | A **Deny** entry for them |
@@ -31,7 +35,7 @@ An access list puts the answer on the application:
 | --- | --- |
 | Application | A registered application (`registered_applications`), not an OAuth client. Every static sign-in client mapped to it follows the list. |
 | Principal | `everyone`, `all_users`, `administrators`, a group, or a person |
-| Verb | `access` (sign in and receive tokens) or `invite` (invite people; see [Inviting](#inviting)). |
+| Verb | `access` (sign in and receive tokens), `invite` (invite people; see [Inviting](#inviting)), or a [delegated administration](#delegated-administration) verb: `manage`, `view`, `directory` or `invite_roles`. |
 | Effect | `allow` or `deny` |
 | Source | How the entry was made: `administrator`, `invitation`, `code`, `registration`, `import`, `migration` or `test_login` |
 | Created by | The acting provider account, when there is one |
@@ -43,23 +47,27 @@ One entry per application, principal and verb.
 | Principal | Who it matches | Effects |
 | --- | --- | --- |
 | **Everyone** | Every account that is not a test login, and people who have no account yet. Allowing it opens sign-up through the application. | Allow or unset |
-| **All users** | Every account that is not a test login, including accounts created later | Allow or unset |
+| **Authenticated Users** | Every account that is not a test login, including accounts created later | Allow or unset |
 | **Administrators** | Every account that holds the provider `admin` role, as it holds it now. Granting or removing the role recomputes access at once. | Allow, deny or unset |
 
-Everyone and All users can't be denied: a deny would override every other entry and lock every
-account out. Everyone includes All users, so allowing Everyone also allows every existing account.
+Everyone and Authenticated Users can't be denied: a deny would override every other entry and lock every
+account out. Everyone includes Authenticated Users, so allowing Everyone also allows every existing account.
 Deny entries for groups and people still keep them out.
 
 ## Evaluation
 
-For a person and an application with an access list:
+For a person and an application:
 
 1. A deleted account has no access.
 2. Any matching **deny** (the person, a group they belong to, or Administrators if they hold the
    role) refuses access.
-3. Otherwise any matching **allow** (Everyone, All users, Administrators, the person, or one of
+3. Otherwise any matching **allow** (Everyone, Authenticated Users, Administrators, the person, or one of
    their groups) grants it.
 4. Otherwise there is no access.
+
+"A group they belong to" includes every group that contains one of their groups, at any depth
+([groups inside groups](access-groups.md#groups-inside-groups)): a deny on an outer group keeps out
+the members of every group inside it.
 
 There is no ordering and no inheritance. A test login is matched only by an entry for that person.
 
@@ -71,68 +79,59 @@ allows. Every change that can alter the answer (an entry, a membership, a group'
 account) recomputes the affected rows in the same transaction, under the directory lock. A row
 that disappears revokes the person's tokens for that client, exactly as a direct revocation does.
 
-Applications without an access list behave exactly as before: direct grants plus groups.
+An OAuth client that belongs to no registered application has no list: it is reached only by a
+per-person grant an administrator makes on the person's page, and groups can't reach it. Register
+the application to manage it with groups and built-in principals.
 
 ## Sign-up
 
 Sign-up ([application sign-up](application-registration.md)) needs the operator to list the
-application in `AUTH_MANAGER_APPLICATION_REGISTRATION`. Once the application's list is active, it
-also needs the list to allow **Everyone**: without that entry the provider's
+application in `AUTH_MANAGER_APPLICATION_REGISTRATION`, and its list to allow **Everyone**: without that entry the provider's
 [sign-up page](application-registration.md#sign-up-page) answers 404. A person who signs up gets a
 person entry with source `registration`.
 
-## Activation, one application at a time
+## Checking a list
 
 ```bash
-php artisan auth-manager:access-lists                      # status of every application
-php artisan auth-manager:access-lists import <key>         # preview: entries to create, grants that would change
-php artisan auth-manager:access-lists import <key> --apply # create them and switch the application to its list
+php artisan auth-manager:access-lists                      # the entries of every application
 php artisan auth-manager:access-lists diff <key>           # rows the list and the cache disagree on (should be none)
 php artisan auth-manager:access-lists diff <key> --apply   # bring the rows in line with the list
-php artisan auth-manager:access-lists deactivate <key>     # back to direct grants and group links
+php artisan auth-manager:access-lists upgrade              # move grants and group links an older directory left onto lists
 ```
 
 Add `--json` for machine-readable output. `diff` exits non-zero when the list and the cache
-disagree, so it can run as a check after an import or a bulk identity import (those write grants
-directly and do not consult lists).
+disagree, so it can run as a check after a bulk identity import (which writes grants directly and
+does not consult lists).
 
-`deactivate` is the way back: person entries stay as direct grants and group entries become group
-links on every client of the application, so nobody's access changes. It refuses while the list
-has an entry for a built-in principal or any deny, which grants and group links cannot express.
-
-`import` builds the list from what already grants access to the application's clients:
-
-| Today | Entry |
-| --- | --- |
-| A direct grant to any of the application's clients | Allow, that person (source `migration`) |
-| A group that has any of the application's clients | Allow, that group (source `migration`); the group's client links for this application are removed |
-
-Because an entry covers every client of the application, a person granted only one of several
-clients gains the others. The preview lists those grants, and the grants the import would remove
-(none, unless the cache is out of line), before anything is written.
-
-If the operator enabled sign-up for the application, `import --apply` refuses until the operator
-chooses `--everyone` (keep sign-up open, which also allows every existing account) or
-`--close-sign-up`. The preview shows which it would be.
+A new registered application starts with a list. Mapping a client to an application, when it is
+registered or later, first gives every account that already holds a grant to that client a person
+allow entry (source `migration`), so nobody loses access by the mapping alone. Because an entry
+covers every client of the application, they gain its other clients too.
 
 Default groups keep working: they are ordinary groups, and joining one recomputes access. To open an
-application to everyone, allow **All users** instead of backfilling a default group.
+application to everyone, allow **Authenticated Users** instead of backfilling a default group.
 
-### From the Applications page
+### Moving off grants and group links
 
-An administrator can do the same from **Administration → Applications**, on an application's
-**Security** tab. **Preview the switch** runs the import without writing anything and shows the
-entries it would create and who would gain or lose sign-in. An application with sign-up enabled asks
-the same question as the command: allow Everyone, or close sign-up. **Switch to the access list**
-applies it. **Turn off the access list**, under *Advanced*, is `deactivate`, with the same refusals.
+Before 2026-12 an application could also be decided by direct grants and group links
+(`access_group_clients`), and was switched to its list one at a time. The migration
+`2026_12_17_000000_move_every_application_onto_its_access_list` finished that for every
+application still on the old model, and `auth-manager:access-lists upgrade` (also run after
+importing an older [directory archive](portable-directory.md)) does the same for anything left:
 
-The API behind it:
+| Before | After |
+| --- | --- |
+| A direct grant to one of a registered application's clients | Allow, that person (source `migration`) |
+| A group linked to one of its clients | Allow, that group (source `migration`); the link is removed |
+| Sign-up enabled for it by the operator | Allow, **Everyone**, so sign-up stays open. Everyone also allows every existing account: the one access change the move makes. Remove the entry to close sign-up. |
+| A group linked to a client outside every registered application | The link is removed; the grants it gave stay, as per-person grants |
 
-- `POST /api/admin/applications/{key}/access/activation` with `{"apply": false}` previews;
-  `{"apply": true, "everyone": true|false|null}` applies. The response holds `activation`
-  (`proposed` entries, `granted` and `revoked` with names, at most 500 each, and their totals) and,
-  once applied, the list itself.
-- `DELETE /api/admin/applications/{key}/access/activation` deactivates.
+People who hold the application are recorded as admitted (see [Admissions](#admissions)) before
+anything else changes. Each application moved is audited as `access_list_activated` with
+`upgraded: true`, and retired links as `access_group_links_retired`. The migration needs nothing
+from the operator, and the previous release keeps working while it runs: it already reads lists and
+direct grants. It is not reversible. `access_group_clients` stays, empty, until a later release
+drops it.
 
 ## Administration
 
@@ -141,20 +140,34 @@ Provider administrators manage lists on the **Applications** page and through
 
 The Security tab works like a file-permissions dialog: a list of principals (built-ins, groups and
 people, each marked with its own icon), and for the one selected a grid of **Allow** and **Deny** for
-*Sign in* (`access`) and *Invite others* (`invite`). Principals are added from one picker that finds
-people and groups together and can be narrowed to either. Changes are staged: **Apply** shows a
+*Sign in* (`access`), *Invite others* (`invite`) and *Administer* (`manage`), with *View access*,
+*Browse people* and *Invite with roles* behind **Show advanced permissions** (shown anyway for a
+principal that already has one). Principals are added from one picker that finds
+people and groups together and can be narrowed to either. The list selects like a file manager:
+Shift-click selects a range, Cmd- or Ctrl-click adds or drops one, the arrow keys move (with Shift
+to extend), Space toggles, Cmd/Ctrl+A selects all and Escape clears. With several selected,
+**Remove** (or the Delete key) stages all of them for removal. Changes are staged: **Apply** shows a
 summary of what each does, then saves them one entry at a time, allows and denies before removals,
 so nobody passes through a moment with less access than either side intends. If one fails, the
-ones before it stay applied and the page says how many. Everyone and All users cannot be denied,
-and Everyone cannot invite.
+ones before it stay applied and the page says how many. Everyone and Authenticated Users cannot be denied,
+Everyone cannot invite, and neither can hold an administration verb. Rows show an **Admin** pill
+for any administration entry, and the effective-access check ends with what the person administers.
 
-A person's page under **People** lists every application with whether they can sign in and what
-decides it: the deciding entries of an application with a list, or their direct grant and groups
-(`GET /api/admin/users/{id}/applications`).
+A person's page under **People** has four tabs: **Access**, **Profile**, **Sign-in** and
+**Administration**. **Access** lists their groups and every application with whether they can sign
+in, the entries that decide it, and the person's own entry, which can be set to **Allow** or
+**Deny** or cleared (`GET /api/admin/users/{id}/applications`; each application carries `allowed`,
+`deciding`, `own`, `invite` and `administration`, the administration verbs allowed to them). Group memberships, own entries and grants on unregistered clients
+are staged like the Security tab: **Apply** saves them, additions first, and asks first when any of
+them can take access away. Buttons that name an action, such as **Set password** or **Delete
+account**, act at once after their own confirmation. Opening another person or application, or another
+application tab, while changes are staged asks first; so does the browser when the page is
+closed or reloaded. A group's page lists, read only, the applications whose lists name
+it or a group containing it.
 
 The API:
 
-- `GET` returns the list and whether it is active.
+- `GET` returns the list, its invite rules and its codes.
 - `PUT /entries` sets one entry: `{principal, group_id?, subject?, effect}`. The response lists
   the grants it added and removed.
 - `DELETE /entries/{entry}` removes one.
@@ -162,20 +175,19 @@ The API:
 
 Every change is audited with the acting administrator and the people whose access changed.
 
-While an application's list is active, direct grants and group links for its clients are made
-through the list: a direct grant becomes a person entry, a group link becomes a group entry, and
-removing either removes the entry. A grant made by an invitation, an application registration, an
+A grant to one of an application's clients, from the person's page, the API or a command, is made
+through the list: it becomes a person entry, and removing it removes the entry. A grant made by an invitation, an application registration, an
 identity import or a test login records that as the entry's source, and never replaces a deny:
 only an administrator's grant does.
 
 ## Admissions
 
-The first time a person gains access to an application whose list is active, the provider records
+The first time a person gains access to an application, the provider records
 an admission: when, and what admitted them. A person entry's source says how (`invitation`, `code`,
 `registration`, `administrator`, `import`, `test_login`, `migration`), and for an invitation or an
 invite code who invited them (a code's owner). Otherwise the admission names the principal: `group`, `administrators`, `all_users`
 or `everyone`. An admission is written once and never changed, so later entries can't rewrite how
-someone came in. Turning a list on records everyone who already holds the application: from an
+someone came in. Moving an application onto its list recorded everyone who already held it: from an
 accepted invitation to it if there is one (with its inviter and acceptance time), otherwise as
 `migration` from their earliest grant.
 
@@ -203,11 +215,11 @@ Authorization: Basic <client id>:<client secret>
 and null for any other source. Page by passing `next_after` back as `after` until it is null. `subject` narrows the answer to one
 person. Subjects are provider subjects, so an application builds features such as an invite tree
 without matching email addresses. Deleted accounts are left out, but an `invited_by` can still name
-a deleted inviter. An application without an active list gets `404 application_has_no_access_list`.
+a deleted inviter. A client that belongs to no enabled registered application gets `404 application_has_no_access_list`.
 Each client has its own budget (`AUTH_MANAGER_RECONCILIATION_ADMISSIONS_PER_CLIENT_PER_MINUTE`,
 default 60) after the shared per-IP budget. Responses carry `Cache-Control: private, no-store`.
 
-Directory administration shows a person's admission in the effective-access check.
+The Security tab's **Effective access** check shows a person's admission.
 
 ## Inviting
 
@@ -215,10 +227,10 @@ The same list carries a second verb, `invite`: who may invite people to the appl
 the provider's pages or the application's own invitations
 ([application-invitations.md](application-invitations.md)).
 
-- **In force only with an entry.** Until an application's active list has at least one `invite`
-  entry, invitations follow the rules they always had. The first entry turns the rules on.
+- **In force only with an entry.** Until an application's list has at least one `invite`
+  entry, invitations follow the operator's invitation settings. The first entry turns the rules on.
 - **Evaluated like access.** The inviter must be able to sign in to the application. Then any
-  matching `invite` deny refuses; otherwise any matching allow permits. All users, Administrators, groups and people can be named; Everyone cannot, since an
+  matching `invite` deny refuses; otherwise any matching allow permits. Authenticated Users, Administrators, groups and people can be named; Everyone cannot, since an
   inviter always has an account. An `invite` entry changes no grant.
 - **Allowances.** An administrator may give a person a number of invitations, optionally until a
   date (`application_invite_allowances`). With `default_invite_allowance` set on the application,
@@ -245,13 +257,12 @@ the provider's pages or the application's own invitations
 - **Administration.** `PUT .../entries` takes `verb: "invite"`. `PUT .../invite-settings`
   (`default_allowance`, null for none), `PUT .../allowances/{user}` (`remaining`, optional
   `expires_at`) and `DELETE .../allowances/{user}` manage allowances; each is audited
-  (`invite_default_allowance_set`, `invite_allowance_set`, `invite_allowance_removed`). A list with
-  `invite` entries cannot be deactivated until they are removed.
+  (`invite_default_allowance_set`, `invite_allowance_set`, `invite_allowance_removed`).
 
 ## Invite codes
 
-An administrator creates a code for an application whose list is active, in **Access lists** or
-with `POST .../codes` (`max_uses`, and optionally `label`, `expires_at`, `code`, `owner`,
+An administrator creates a code for an application on its **Invite codes**
+tab or with `POST .../codes` (`max_uses`, and optionally `label`, `expires_at`, `code`, `owner`,
 `payload`). The response carries the code once, in `created_code`; the provider keeps only a hash
 and its first four characters. A generated code is twelve characters from an alphabet without
 easily confused ones (about 59 bits). A chosen code is 6 to 32 letters and digits, ignoring case,
@@ -297,6 +308,39 @@ signed in to it, through its client: see
 
 The directory archive (version 5) carries codes, redemptions and each invitation's
 `invite_code_id`.
+
+## Delegated administration
+
+The provider's [Application access pages](application-access-ui.md) (`/applications/manage`) let
+someone who is not a provider administrator manage who uses one application, through the
+application's own delegated-access endpoint. Who may use them is set on the same list:
+
+| Verb | Label | Allows | Needs |
+|---|---|---|---|
+| `manage` | Administer | Read and change access on the application's pages (includes `view`). | |
+| `view` | View access | Read the pages only. | |
+| `directory` | Browse people | List everyone who can sign in to the application when provisioning, across every workspace. | `manage` |
+| `invite_roles` | Invite with roles | Send invitations from those pages, with roles applied on acceptance. | `manage` |
+
+- **Evaluated like access**, nested groups included: a matching deny refuses, otherwise a matching
+  allow permits, otherwise nothing. Unlike `invite`, they do not need the person to be able to sign
+  in (whether calls reach the application still needs a current grant to its client).
+- **Never Everyone or Authenticated Users**, allow or deny: administration is given deliberately.
+  Administrators, groups and people can be named. A test login is matched only by its own entry.
+- **Only for registered applications.** A delegated-access mapping with no registered application
+  gives nobody administration.
+- **The application still decides.** These verbs only let a person reach the pages; each read and
+  change is still authorized by the application, and its own administrator flag
+  (`controls.application_admin`) stays the application's to set.
+- **Moved from roles.** These verbs replaced the `access-view`, `access-manage`, `access-directory`
+  and `access-invite` provider roles. The migration
+  `2026_12_18_000000_move_delegated_roles_onto_access_lists`, `php artisan auth-manager:access-lists upgrade`
+  and a directory import each turn every such role into an allow entry for that person (source
+  `migration`; `*` becomes an entry on every registered application), drop it from `user_role`
+  and audit one `delegated_roles_moved` row per person. A role naming an unregistered application
+  is dropped and listed in that row. A deny already on the list is kept. Deleted accounts get no
+  entries but lose the roles. `auth-manager:user-roles --add` refuses these roles now.
+  Impersonation (`impersonate:<app>`) stays a role.
 
 ## What stays in applications
 

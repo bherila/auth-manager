@@ -2,9 +2,10 @@
 
 namespace Tests\Feature;
 
+use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
-use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
+use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Laravel\Passport\Client;
@@ -45,15 +46,18 @@ final class SignInSignUpLinkTest extends TestCase
     public function test_no_link_while_sign_up_is_off_or_closed(): void
     {
         // Registered and Everyone-allowed, but the operator has not opened sign-up.
-        $this->application('synthetic-app', 'Synthetic Application');
+        [$application] = $this->application('synthetic-app', 'Synthetic Application', everyone: true);
         $this->get('/login')->assertOk()->assertDontSee('id="sign-up-links"', false);
 
         // Opened, but the access list no longer allows Everyone: the sign-up page answers 404, so no link.
         $this->signUpsFor(['synthetic-app']);
-        $application = RegisteredApplication::query()->where('key', 'synthetic-app')->sole();
-        app(AccessListAdministration::class)->activate($application, apply: true, everyone: false);
+        app(ApplicationAccessLists::class)->remove($application, ApplicationAccessEntry::keyFor(ApplicationAccessEntry::PRINCIPAL_EVERYONE));
         $this->get('/sign-up/synthetic-app')->assertNotFound();
         $this->get('/login')->assertOk()->assertDontSee('id="sign-up-links"', false);
+
+        // Opened and Everyone-allowed again: the link is back.
+        $this->allowEveryone($application);
+        $this->get('/login')->assertOk()->assertSee('id="sign-up-links"', false);
 
         // Opened, but the application is disabled.
         $application->update(['enabled' => false]);
@@ -141,10 +145,17 @@ final class SignInSignUpLinkTest extends TestCase
         $application = RegisteredApplication::query()->create(['key' => $key, 'name' => $name, 'launch_url' => "https://{$key}.example.test", 'enabled' => true]);
         $application->clients()->attach($client->getKey());
         if ($everyone) {
-            app(AccessListAdministration::class)->activate($application, apply: true, everyone: true);
+            $this->allowEveryone($application);
         }
 
         return [$application->fresh(), $client];
+    }
+
+    private function allowEveryone(RegisteredApplication $application): void
+    {
+        $lists = app(ApplicationAccessLists::class);
+        $lists->put($application, ApplicationAccessEntry::PRINCIPAL_EVERYONE, ApplicationAccessEntry::EFFECT_ALLOW, ApplicationAccessEntry::SOURCE_ADMINISTRATOR);
+        $lists->reconcileApplication($application);
     }
 
     private function authorization(Client $client, ?string $callback = null): string

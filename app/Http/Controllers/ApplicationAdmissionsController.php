@@ -31,7 +31,7 @@ final class ApplicationAdmissionsController extends Controller
             ->where('enabled', true)
             ->whereHas('clients', fn ($query) => $query->whereKey($client->getKey()))
             ->first();
-        if (! $application instanceof RegisteredApplication || ! $application->hasActiveAccessList()) {
+        if (! $application instanceof RegisteredApplication) {
             return response()->json(['error' => 'application_has_no_access_list'], 404);
         }
 

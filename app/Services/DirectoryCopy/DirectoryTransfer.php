@@ -4,6 +4,9 @@ namespace BWH\AuthManager\Services\DirectoryCopy;
 
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessGroupHierarchy;
+use BWH\AuthManager\Services\AccessLists\DelegatedRolesUpgrade;
+use BWH\AuthManager\Services\AccessLists\LegacyAccessUpgrade;
 use BWH\AuthManager\Services\IdentityCopy\TableSequence;
 use BWH\AuthManager\Support\Mount;
 use BWH\AuthManager\Support\ProviderSubjects;
@@ -26,6 +29,7 @@ final class DirectoryTransfer
         'access_group_members' => ['id', 'access_group_id', 'subject', 'created_at', 'updated_at'],
         'access_group_clients' => ['id', 'access_group_id', 'oauth_client_id', 'created_at', 'updated_at'],
         'access_group_opt_outs' => ['id', 'access_group_id', 'subject', 'created_at', 'updated_at'],
+        'access_group_nestings' => ['id', 'access_group_id', 'member_group_id', 'created_at', 'updated_at'],
         'registered_applications' => ['id', 'key', 'name', 'launch_url', 'icon_url', 'enabled', 'access_list_enabled_at', 'default_invite_allowance', 'created_at', 'updated_at'],
         'registered_application_clients' => ['id', 'registered_application_id', 'oauth_client_id'],
         'application_access_entries' => ['id', 'registered_application_id', 'verb', 'principal', 'principal_key', 'access_group_id', 'subject', 'effect', 'source', 'source_id', 'created_by', 'created_at', 'updated_at'],
@@ -212,6 +216,17 @@ final class DirectoryTransfer
                 }
             }
         });
+        // An archive from before access lists were the only model still carries grants and
+        // group links: move them onto lists, as the migration did for this directory.
+        $upgrade = app(LegacyAccessUpgrade::class);
+        if ($upgrade->pending()) {
+            $report['access_lists_created'] = count($upgrade->run()['applications']);
+        }
+        // Its delegated-administration roles move onto those lists too.
+        $roles = app(DelegatedRolesUpgrade::class);
+        if ($roles->pending()) {
+            $report['delegated_roles_moved'] = $roles->run()['people'];
+        }
 
         return $report;
     }
@@ -305,6 +320,7 @@ final class DirectoryTransfer
         }
         $this->assertSubjects($tables);
         $this->assertReferences($tables, $payload['sequence_floors']['users']);
+        $this->assertGroupNesting($tables['access_group_nestings']);
 
         return $tables;
     }
@@ -429,6 +445,7 @@ final class DirectoryTransfer
             'access_group_members' => ['access_group_id' => 'access_groups', 'subject' => 'users'],
             'access_group_clients' => ['access_group_id' => 'access_groups', 'oauth_client_id' => 'oauth_clients'],
             'access_group_opt_outs' => ['access_group_id' => 'access_groups', 'subject' => 'users'],
+            'access_group_nestings' => ['access_group_id' => 'access_groups', 'member_group_id' => 'access_groups'],
             'registered_application_clients' => ['registered_application_id' => 'registered_applications', 'oauth_client_id' => 'oauth_clients'],
             'application_access_entries' => ['registered_application_id' => 'registered_applications', 'access_group_id' => 'access_groups', 'subject' => 'users', 'created_by' => 'users'],
             'application_admissions' => ['registered_application_id' => 'registered_applications', 'subject' => 'users', 'invited_by' => 'users'],
@@ -449,7 +466,29 @@ final class DirectoryTransfer
         }
     }
 
-    /** @param list<string> $columns */
+    /**
+     * Groups nest the way the provider lets them: never inside themselves and never in a loop, so
+     * every membership and grant still resolves to a finite set.
+     *
+     * @param  list<array<string, string|null>>  $rows
+     */
+    private function assertGroupNesting(array $rows): void
+    {
+        $pairs = [];
+        $seen = [];
+        foreach ($rows as $row) {
+            $key = $row['access_group_id'].'/'.$row['member_group_id'];
+            if ($row['access_group_id'] === null || $row['member_group_id'] === null || isset($seen[$key])) {
+                throw new InvalidArgumentException('Directory archive has an invalid group nesting.');
+            }
+            $seen[$key] = true;
+            $pairs[] = [(int) $row['access_group_id'], (int) $row['member_group_id']];
+        }
+        if (AccessGroupHierarchy::hasCycle($pairs)) {
+            throw new InvalidArgumentException('Directory archive nests groups in a loop.');
+        }
+    }
+
     /**
      * An entry's principal, key and effect must agree, exactly as the provider writes them: a
      * copied list must decide access the way the source's did.
@@ -460,8 +499,8 @@ final class DirectoryTransfer
     {
         $principal = $row['principal'];
         $valid = in_array($row['verb'], ApplicationAccessEntry::VERBS, true)
-            && ! ($row['verb'] === ApplicationAccessEntry::VERB_INVITE && $principal === ApplicationAccessEntry::PRINCIPAL_EVERYONE)
             && in_array($principal, ApplicationAccessEntry::PRINCIPALS, true)
+            && ApplicationAccessEntry::principalMayHold($principal, $row['verb'])
             && in_array($row['effect'], ApplicationAccessEntry::EFFECTS, true)
             && in_array($row['source'], ApplicationAccessEntry::SOURCES, true)
             && ($principal === ApplicationAccessEntry::PRINCIPAL_GROUP) === ($row['access_group_id'] !== null)

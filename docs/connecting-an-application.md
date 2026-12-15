@@ -224,24 +224,21 @@ while `launch_enabled` is off. An entry without an icon, or whose icon fails to
 load, shows a generic glyph on a tint chosen from its key. The identity response's `apps` claim
 keeps its shape (`key`, `name`, `url`): icons are for the provider's own page.
 
-### Grant the delegated-administration roles
+### Allow delegated administration
 
-Nobody can use the access pages until granted, per application:
-- `access-view:<app>` for read only;
-- `access-manage:<app>` to change access;
-- `access-directory:<app>` to browse the application's grant holders when provisioning. Keep this to operators: it shows people across every workspace.
-- `access-invite:<app>` to invite people by email (with `access-manage:<app>`). Invitations are
+Nobody can use the access pages until allowed, per application, on its access list (the
+application's **Security** tab in the provider admin), for a person, a group or Administrators:
+- **Administer** to read and change access;
+- under advanced permissions, **View access** for read only;
+- **Browse people** to browse the application's grant holders when provisioning (with Administer). Keep this to operators: it shows people across every workspace.
+- **Invite with roles** to invite people by email (with Administer). Invitations are
   off unless `AUTH_MANAGER_INVITATIONS_ENABLED=true`; see `docs/application-access-ui.md`.
 
-Workspace administrators get `access-manage:<app>` only, and provision by exact email. See `docs/application-access-ui.md`.
+Workspace administrators get Administer only, and provision by exact email. Everyone and
+Authenticated Users can never be allowed these. See `docs/application-access-ui.md`.
 
-Grant and revoke them on the provider host with the audited, idempotent command (by id or exact
-email; without `--add` or `--remove` it shows the current roles):
-
-```sh
-php artisan auth-manager:user-roles person@example.test --add=access-view:example-app
-php artisan auth-manager:user-roles person@example.test --remove=access-view:example-app
-```
+Earlier releases granted these as `access-*:<app>` provider roles; a migration moved them onto
+the lists, and `auth-manager:user-roles` no longer adds them.
 
 **A malformed `AUTH_MANAGER_DELEGATED_ACCESS_APPLICATIONS` value disables delegated access
 for every application on the instance.** No entry is partly honoured: one bad entry refuses
@@ -263,7 +260,7 @@ php artisan auth-manager:delegated-access:check --show
 ```
 
 It exits non-zero and prints the same position-and-rule message if the list is malformed.
-`--show` prints each resolved application key, endpoint and contract version.
+`--show` prints each resolved application key, endpoint, contract version and signing key ID.
 Only if it succeeds, rebuild the cache and reload the PHP workers the way the deployment
 normally does:
 
@@ -378,13 +375,13 @@ and the application turns the feature on in its client. The launch URL, the iden
    entries live in `applications_environment` until they are resolved.)
 2. Turn on `AUTH_MANAGER_DELEGATED_ACCESS_ENABLED`, check and rebuild the configuration
    cache (section 5).
-3. Sign in to the provider as a test account that holds the client grant, holds
-   `access-manage:<app>`, and is an administrator inside the application. Open `/applications/manage`; the application should
+3. Sign in to the provider as a test account that holds the client grant, is allowed
+   Administer on its access list, and is an administrator inside the application. Open `/applications/manage`; the application should
    be listed and its accounts readable.
 4. Sign in as a granted account that is not an application administrator, and as an
    ungranted account. The first should see only what the application's adapter allows; the
-   second should not see the application at all. An account without an `access-*` role should
-   not see it either. A workspace-scoped manager without `access-directory` must not see
+   second should not see the application at all. An account not allowed View access or Administer
+   should not see it either. A workspace-scoped manager without Browse people must not see
    anyone outside their workspaces.
 5. If a call fails, the page shows a typed outcome. A configuration outcome points at the
    provider values; `unavailable` usually means the endpoint is unreachable or blocked at the

@@ -306,7 +306,7 @@ function AuditLogPage({ maxDays, exportRows }: { maxDays: number; exportRows: nu
         {error !== null ? <p className="border-destructive bg-destructive/10 text-destructive rounded-md border p-3 text-sm" role="alert">{error}</p> : null}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_28rem]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_28rem]">
         <div className={selected !== null ? 'hidden lg:block' : ''}>
           <div className="border-border bg-card overflow-hidden rounded-xl border">
             <table className="w-full text-sm">

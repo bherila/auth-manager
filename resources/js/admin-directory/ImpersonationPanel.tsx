@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 
+import { useConfirm } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
@@ -25,6 +26,7 @@ interface ImpersonationPanelProps {
 export function ImpersonationPanel({ user, busy, run }: ImpersonationPanelProps) {
   const [data, setData] = useState<ImpersonationsResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const confirm = useConfirm();
   const [application, setApplication] = useState('');
   const [reason, setReason] = useState('');
   const key = `person-${user.id}-impersonation`;
@@ -55,16 +57,20 @@ export function ImpersonationPanel({ user, busy, run }: ImpersonationPanelProps)
 
   const trimmed = reason.trim();
 
-  function start(event: FormEvent): void {
+  async function start(event: FormEvent): Promise<void> {
     event.preventDefault();
     if (application === '' || trimmed.length < REASON_MIN) {
       return;
     }
     const name = data?.options.find((option) => option.key === application)?.name ?? application;
-    if (!window.confirm(`View ${name} as ${user.name}? They are emailed that an administrator viewed the application as them, with your reason. The session is read-only and ends on its own.`)) {
+    if (!(await confirm({
+      title: `View ${name} as ${user.name}?`,
+      description: 'They are emailed that an administrator viewed the application as them, with your reason. The session is read-only and ends on its own.',
+      confirmLabel: `View as ${user.name}`,
+    }))) {
       return;
     }
-    void run(
+    await run(
       () => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/impersonations`), { application, reason: trimmed }),
       `Viewing ${name} as ${user.name}.`,
     );
@@ -84,7 +90,7 @@ export function ImpersonationPanel({ user, busy, run }: ImpersonationPanelProps)
       {data.options.length === 0 ? (
         <p className="text-muted-foreground text-xs">There is no application you may view as this person.</p>
       ) : (
-        <form className="space-y-2" onSubmit={start}>
+        <form className="space-y-2" onSubmit={(event) => void start(event)}>
           <div className="space-y-1">
             <Label htmlFor={`${key}-application`}>Application</Label>
             <select id={`${key}-application`} className="border-input bg-background h-9 rounded-md border px-3 text-sm"
@@ -116,14 +122,15 @@ export function ImpersonationPanel({ user, busy, run }: ImpersonationPanelProps)
                 {running.launched ? '' : ' (not opened yet)'}: {running.reason}
               </span>
               <Button type="button" variant="outline" size="sm" disabled={busy}
-                onClick={() => {
-                  if (window.confirm(`Revoke this view-as session? The application stops accepting it at once.`)) {
-                    void run(
+                onClick={() => void (async () => {
+                  if (await confirm({ title: 'Revoke this view-as session?', description: 'The application stops accepting it at once.', confirmLabel: 'Revoke session', destructive: true })) {
+                    await run(
                       () => fetchWrapper.delete(appPath(`/api/admin/users/${user.id}/impersonations/${running.id}`), {}),
                       'The view-as session was revoked.',
-                    ).then(load);
+                    );
+                    await load();
                   }
-                }}>
+                })()}>
                 Revoke
               </Button>
             </li>

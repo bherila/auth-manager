@@ -476,8 +476,9 @@ final class AccessInvitationService
             if (! $locked instanceof AccessInvitation || ! $locked->isPending() || ! hash_equals($locked->token_hash, $tokenHash)) {
                 throw new InvitationUnavailable('not_pending');
             }
-            // An application's own invitation admits to its requesting client alone, and only while that
-            // client may still request invitations for the application.
+            // An application's own invitation admits through its requesting client, and only while that
+            // client may still request invitations; the grant is a person entry on the application's
+            // list, so it covers every client of the application.
             $clientIds = match (true) {
                 $locked->requesting_client_id !== null => array_values(array_filter([$this->applicationInvitations->admittingClient($locked)])),
                 // A sign-up link admits only while the application still takes sign-ups.

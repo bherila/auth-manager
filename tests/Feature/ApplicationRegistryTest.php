@@ -6,6 +6,7 @@ use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Support\RelyingApplications;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -44,6 +45,30 @@ class ApplicationRegistryTest extends TestCase
         $this->get('/admin/applications')->assertOk()
             ->assertHeader('Cache-Control', 'no-store, private')
             ->assertSee('example-app')->assertSee('Example Application');
+    }
+
+    public function test_mapping_a_client_puts_everyone_holding_it_on_the_application_s_list(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $holder = User::factory()->create(['user_role' => 'user']);
+        $first = $this->client();
+        $second = $this->client();
+        $this->grant($holder, $second);
+        $this->actingAs($admin)->postJson('/api/admin/applications', $this->payload([$first->id]))->assertCreated();
+        $application = RegisteredApplication::firstOrFail();
+
+        $this->assertNotNull($application->access_list_enabled_at, 'A new application is governed by its list from the start.');
+        $this->assertDatabaseCount('application_access_entries', 0);
+
+        $this->putJson('/api/admin/applications/'.$application->id, [...$this->payload([$first->id, $second->id]), 'key' => null])->assertOk();
+
+        $this->assertDatabaseHas('application_access_entries', [
+            'registered_application_id' => $application->id, 'principal_key' => 'person:'.$holder->id, 'effect' => 'allow', 'source' => 'migration',
+        ]);
+        $this->assertDatabaseCount('application_access_entries', 1);
+        $this->assertDatabaseHas('oauth_client_grants', ['subject' => $holder->id, 'oauth_client_id' => $second->id]);
+        $this->assertDatabaseHas('oauth_client_grants', ['subject' => $holder->id, 'oauth_client_id' => $first->id]);
+        $this->assertDatabaseMissing('oauth_client_grants', ['subject' => $admin->id]);
     }
 
     public function test_invalid_client_mappings_fail_atomically_including_dynamic_clients_with_grants(): void
@@ -204,7 +229,6 @@ class ApplicationRegistryTest extends TestCase
     {
         $admin = User::factory()->create(['user_role' => 'admin']);
         $client = $this->client();
-        $this->grant($admin, $client);
         Schema::drop('registered_application_clients');
         Schema::drop('registered_applications');
         $schema = DB::selectOne("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'oauth_clients'")->sql;
@@ -218,7 +242,14 @@ class ApplicationRegistryTest extends TestCase
             $this->assertSame('registry_passport', $migration->getConnection());
             $migration->up();
             $migration->up();
+            // A later migration adds the column that marks a list as upgraded, also on this connection.
+            Schema::connection('registry_passport')->table('registered_applications', static function (Blueprint $table): void {
+                $table->timestamp('access_list_enabled_at')->nullable();
+            });
             $this->actingAs($admin)->postJson('/api/admin/applications', $this->payload([$client->id]))->assertCreated();
+            // Granted after registration: adopting existing grants writes list entries, whose
+            // table sits on the default connection, where this test removed the registry.
+            $this->grant($admin, $client);
             $this->postJson('/api/admin/applications', $this->payload([]))->assertUnprocessable()->assertJsonValidationErrors('key');
             $application = RegisteredApplication::with('clients')->firstOrFail();
             $this->assertSame([$client->id], $application->clients->modelKeys());

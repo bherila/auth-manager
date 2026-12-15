@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 
+import { useConfirm } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -14,7 +15,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   invitation: 'Invitation',
   registration: 'Application registration',
   import: 'Identity import',
-  migration: 'Imported from grants',
+  migration: 'Carried over from a grant',
   test_login: 'Test login',
   code: 'Invite code',
 };
@@ -27,7 +28,7 @@ export const CODE_STATES: Record<NonNullable<InviteCode['unavailable']>, string>
 
 export type BuiltInPrincipal = 'everyone' | 'all_users' | 'administrators';
 
-/** The principals the provider defines. Everyone and All users can only be allowed: a deny would keep every account out. */
+/** The principals the provider defines. Everyone and Authenticated Users can only be allowed: a deny would keep every account out. */
 export const BUILT_IN: { principal: BuiltInPrincipal; label: string; description: string; deniable: boolean; confirm: (next: string, application: string) => string }[] = [
   {
     principal: 'everyone',
@@ -40,12 +41,12 @@ export const BUILT_IN: { principal: BuiltInPrincipal; label: string; description
   },
   {
     principal: 'all_users',
-    label: 'All users',
+    label: 'Authenticated Users',
     description: 'Every account except test logins, including accounts created later.',
     deniable: false,
     confirm: (next, application) => next === 'allow'
-      ? `Allow All users? Every account, including accounts created from now on, can sign in to ${application} unless an entry denies them.`
-      : `Stop allowing All users? Everyone who reaches ${application} only through All users loses sign-in and their tokens.`,
+      ? `Allow Authenticated Users? Every account, including accounts created from now on, can sign in to ${application} unless an entry denies them.`
+      : `Stop allowing Authenticated Users? Everyone who reaches ${application} only through Authenticated Users loses sign-in and their tokens.`,
   },
   {
     principal: 'administrators',
@@ -70,7 +71,7 @@ export const INVITE_REFUSALS: Record<string, string> = {
 export const PRINCIPAL_SOURCES: Record<string, string> = {
   group: 'a group',
   administrators: 'Administrators',
-  all_users: 'All users',
+  all_users: 'Authenticated Users',
   everyone: 'Everyone',
 };
 
@@ -143,13 +144,18 @@ export function InviteRules({ summary, list, groups, base, busy, run }: InviteRu
   const [holder, setHolder] = useState<DirectoryUser | null>(null);
   const [remaining, setRemaining] = useState('3');
   const [expires, setExpires] = useState('');
+  const confirm = useConfirm();
   const invite = list.invite;
   const needsTarget = (principal === 'group' && groupId === '') || (principal === 'person' && person === null);
 
   async function addEntry(event: FormEvent): Promise<void> {
     event.preventDefault();
     if (needsTarget) return;
-    if (!invite.in_force && !window.confirm(`Turn on invite rules for ${summary.name}? From now on only people an entry allows may invite, through the provider or the application.`)) return;
+    if (!invite.in_force && !(await confirm({
+      title: `Turn on invite rules for ${summary.name}?`,
+      description: 'From now on only people an entry allows may invite, through the provider or the application.',
+      confirmLabel: 'Turn on invite rules',
+    }))) return;
     await run(() => fetchWrapper.put(`${base}/entries`, {
       verb: 'invite',
       principal,
@@ -184,7 +190,7 @@ export function InviteRules({ summary, list, groups, base, busy, run }: InviteRu
         <p className="text-muted-foreground text-xs">
           {invite.in_force
             ? `Only people who can sign in to ${summary.name} and whom an entry allows may invite; a deny always wins. Provider administrators are never limited on these pages.`
-            : `No entry yet: invitations to ${summary.name} follow the rules they always had. The first entry turns these rules on.`}
+            : `No entry yet: invitations to ${summary.name} follow the operator's invitation settings. The first entry turns these rules on.`}
         </p>
       </div>
 
@@ -197,12 +203,13 @@ export function InviteRules({ summary, list, groups, base, busy, run }: InviteRu
                 <span className="truncate">{entry.label ?? (entry.principal === 'group' ? 'Deleted group' : 'Deleted account')}</span>
               </span>
               <Button type="button" variant="outline" size="sm" disabled={busy}
-                onClick={() => {
+                onClick={() => void (async () => {
                   const last = invite.entries.length === 1;
-                  if (window.confirm(last ? `Remove the last invite entry? Invitations to ${summary.name} go back to the rules they had before.` : 'Remove this invite entry?')) {
-                    void run(() => fetchWrapper.delete(`${base}/entries/${entry.id}`, {}), 'The invite entry was removed.');
-                  }
-                }}>
+                  const answer = await confirm(last
+                    ? { title: 'Remove the last invite entry?', description: `Invite rules turn off: invitations to ${summary.name} follow the operator's invitation settings again.`, confirmLabel: 'Remove entry', destructive: true }
+                    : { title: 'Remove this invite entry?', confirmLabel: 'Remove entry', destructive: true });
+                  if (answer) await run(() => fetchWrapper.delete(`${base}/entries/${entry.id}`, {}), 'The invite entry was removed.');
+                })()}>
                 Remove
               </Button>
             </li>
@@ -219,7 +226,7 @@ export function InviteRules({ summary, list, groups, base, busy, run }: InviteRu
               setPrincipal(next);
               if (next === 'all_users') setEffect('allow');
             }}>
-            <option value="all_users">All users</option>
+            <option value="all_users">Authenticated Users</option>
             <option value="administrators">Administrators</option>
             <option value="group">A group</option>
             <option value="person">A person</option>
@@ -244,23 +251,25 @@ export function InviteRules({ summary, list, groups, base, busy, run }: InviteRu
             </p>
           )
         ) : null}
-        <div className="flex gap-4 pb-2 text-sm">
-          <label className="flex items-center gap-2"><input type="radio" checked={effect === 'allow'} onChange={() => setEffect('allow')} /> Allow</label>
+        <fieldset className="flex h-9 items-center gap-4 text-sm">
+          <legend className="sr-only">Effect</legend>
+          <label className="flex items-center gap-2"><input type="radio" name={`${summary.key}-invite-effect`} checked={effect === 'allow'} onChange={() => setEffect('allow')} /> Allow</label>
           <label className="flex items-center gap-2">
-            <input type="radio" checked={effect === 'deny'} disabled={principal === 'all_users'} onChange={() => setEffect('deny')} /> Deny
+            <input type="radio" name={`${summary.key}-invite-effect`} checked={effect === 'deny'} disabled={principal === 'all_users'} onChange={() => setEffect('deny')} /> Deny
           </label>
-        </div>
-        <Button type="submit" size="sm" disabled={busy || needsTarget}>Add invite entry</Button>
+        </fieldset>
+        <Button type="submit" disabled={busy || needsTarget}>Add invite entry</Button>
       </form>
 
-      <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void saveDefault(event)}>
-        <div className="space-y-1">
-          <Label htmlFor={`${summary.key}-invite-default`}>Invitations each inviter receives</Label>
+      <form className="space-y-1" onSubmit={(event) => void saveDefault(event)}>
+        <Label htmlFor={`${summary.key}-invite-default`}>Invitations each inviter receives</Label>
+        <div className="flex items-center gap-2">
           <Input id={`${summary.key}-invite-default`} type="number" min={0} max={10000} placeholder="No limit" className="w-40"
+            aria-describedby={`${summary.key}-invite-default-help`}
             value={defaultAllowance} onChange={(event) => setDefaultAllowance(event.target.value)} />
+          <Button type="submit" variant="outline" disabled={busy}>Save</Button>
         </div>
-        <Button type="submit" size="sm" variant="outline" disabled={busy}>Save</Button>
-        <p className="text-muted-foreground w-full text-xs">Given at a person's first invitation. Leave empty for no limit; allowances below override it.</p>
+        <p id={`${summary.key}-invite-default-help`} className="text-muted-foreground text-xs">Given at a person's first invitation. Leave empty for no limit; allowances below override it.</p>
       </form>
 
       <div className="space-y-2">
@@ -280,11 +289,14 @@ export function InviteRules({ summary, list, groups, base, busy, run }: InviteRu
                   </span>
                 </span>
                 <Button type="button" variant="outline" size="sm" disabled={busy}
-                  onClick={() => {
-                    if (window.confirm(`Remove ${allowance.label ?? 'this'} allowance? They are limited again only by the entries and the default.`)) {
-                      void run(() => fetchWrapper.delete(`${base}/allowances/${allowance.subject}`, {}), 'The allowance was removed.');
-                    }
-                  }}>
+                  onClick={() => void (async () => {
+                    if (await confirm({
+                      title: `Remove ${allowance.label ?? 'this'} allowance?`,
+                      description: 'They are limited again only by the entries and the default.',
+                      confirmLabel: 'Remove allowance',
+                      destructive: true,
+                    })) await run(() => fetchWrapper.delete(`${base}/allowances/${allowance.subject}`, {}), 'The allowance was removed.');
+                  })()}>
                   Remove
                 </Button>
               </li>
@@ -324,6 +336,7 @@ export function InviteCodes({ summary, list, base, busy, run }: Omit<InviteRules
   const [chosen, setChosen] = useState('');
   const [expires, setExpires] = useState('');
   const [created, setCreated] = useState<string | null>(null);
+  const confirm = useConfirm();
 
   async function create(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -380,11 +393,14 @@ export function InviteCodes({ summary, list, base, busy, run }: Omit<InviteRules
               </span>
               {code.revoked_at === null ? (
                 <Button type="button" variant="outline" size="sm" disabled={busy}
-                  onClick={() => {
-                    if (window.confirm('Revoke this code? Nobody else can use it, including people whose invitation from it is still unaccepted.')) {
-                      void run(() => fetchWrapper.delete(`${base}/codes/${code.id}`, {}), 'The code was revoked.');
-                    }
-                  }}>
+                  onClick={() => void (async () => {
+                    if (await confirm({
+                      title: 'Revoke this code?',
+                      description: 'Nobody else can use it, including people whose invitation from it is still unaccepted.',
+                      confirmLabel: 'Revoke code',
+                      destructive: true,
+                    })) await run(() => fetchWrapper.delete(`${base}/codes/${code.id}`, {}), 'The code was revoked.');
+                  })()}>
                   Revoke
                 </Button>
               ) : null}

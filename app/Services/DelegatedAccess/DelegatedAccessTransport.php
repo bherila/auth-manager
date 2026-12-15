@@ -49,7 +49,7 @@ final class DelegatedAccessTransport
      * Send as the inviter of an invitation being accepted, without the inviter's session.
      *
      * The one non-interactive path, and deliberately narrow: every operation, reads included, needs
-     * the inviter to be active now, to hold `access-invite` and `access-manage` for the application,
+     * the inviter to be active now, to be allowed `invite_roles` and `manage` on the application's access list,
      * a current grant to it, invitations switched on and writes enabled for it. The recent
      * confirmation an interactive write needs was required when the invitation was created; nothing
      * here reads a session, so it cannot be reached by presenting one. The application then decides
@@ -409,8 +409,8 @@ final class DelegatedAccessTransport
             throw new DelegatedAccessException('not_authenticated', 401);
         }
         // The provider's own restriction, before anything is signed: viewing needs
-        // access-view (or manage) for this application, writing needs
-        // access-manage and writes switched on for this application.
+        // view (or manage) on this application's access list, writing needs
+        // manage and writes switched on for this application.
         $permissions = app(DelegatedAccessPermissions::class);
         if (! ($write ? $permissions->canManage($actor, $application) : $permissions->canView($actor, $application))) {
             throw new DelegatedAccessException('not_authorized', 403);

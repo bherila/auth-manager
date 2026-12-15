@@ -7,7 +7,8 @@ each instance's registered applications and configured API endpoints. Keep
 delegated writes disabled until the reference-adapter checks also pass for the
 real application.
 
-Active users reach `/applications/manage` from the provider home page. The list
+Active users reach `/applications/manage` from **Application access** in the provider's
+navigation. The list
 is limited to their granted, enabled registered applications with configured
 integrations. A launcher grant permits the provider to ask the application;
 the application still decides whether the actor can browse or edit accounts.
@@ -37,18 +38,20 @@ forms remain tracked separately from this provider surface.
 
 ## Who may use these pages
 
-Delegated administration is **denied unless granted** by provider roles in `user_role`, scoped per application (`*` means every application):
+Delegated administration is **denied unless allowed** on the application's access list (its **Security** tab in the provider admin), like sign-in: a person, a group (nested groups included) or Administrators may be allowed, and a deny wins. Everyone and Authenticated Users can never hold these permissions.
 
-| Role | Allows |
+| Permission (verb) | Allows |
 |---|---|
-| `access-view:<app>` | Read the application's access pages. |
-| `access-manage:<app>` | Read and change access there (includes view). |
-| `access-directory:<app>` | Browse the people who can sign in to the application when choosing whom to provision. It needs `access-manage` as well. |
-| `access-invite:<app>` | Invite people by email (see [Invitations](#invitations)). It needs `access-manage` as well. |
+| **Administer** (`manage`) | Read and change access there (includes View access). |
+| **View access** (`view`), advanced | Read the application's access pages. |
+| **Browse people** (`directory`), advanced | Browse the people who can sign in to the application when choosing whom to provision. It needs Administer as well. |
+| **Invite with roles** (`invite_roles`), advanced | Invite people by email (see [Invitations](#invitations)). It needs Administer as well. |
 
-These are narrow delegated-administration permissions, not provider administration. A workspace administrator needs only these, and **the application still decides** what each actor may see and change: the provider's role is an extra restriction, never a substitute.
+These are narrow delegated-administration permissions, not provider administration: they never open the provider's own admin pages. A workspace administrator needs only Administer, and **the application still decides** what each actor may see and change: the provider's permission is an extra restriction, never a substitute. In particular, an application's own administrator flag (`controls.application_admin`) stays the application's; this list does not set it.
 
-**The directory is separate on purpose.** It lists grant holders across every workspace of the application, which a workspace-scoped administrator must not see. Without `access-directory`, **Give access to someone new** asks for the person's **exact email**. The answer is the same whether or not that person exists, can sign in, or was provisioned, so it can't be used to discover people. The new account then shows up in the account list.
+These permissions replaced the `access-view:<app>`, `access-manage:<app>`, `access-directory:<app>` and `access-invite:<app>` provider roles. The migration `2026_12_18_000000_move_delegated_roles_onto_access_lists` (and `php artisan auth-manager:access-lists upgrade`) turns each into an allow entry for that person, on every registered application for `*`, removes the roles and audits `delegated_roles_moved`. A role for an unregistered application is dropped, since nothing could be administered through it. `auth-manager:user-roles --add` refuses them now; `--remove` still works.
+
+**The directory is separate on purpose.** It lists grant holders across every workspace of the application, which a workspace-scoped administrator must not see. Without Browse people, **Give access to someone new** asks for the person's **exact email**. The answer is the same whether or not that person exists, can sign in, or was provisioned, so it can't be used to discover people. The new account then shows up in the account list.
 
 **Writes are switched on per application.** `AUTH_MANAGER_DELEGATED_ACCESS_WRITES_ENABLED` must be on **and** the application must be listed in `AUTH_MANAGER_DELEGATED_ACCESS_WRITES_APPLICATIONS`. Otherwise its pages are read-only, and a change is refused as not authorized.
 
@@ -57,7 +60,7 @@ These are narrow delegated-administration permissions, not provider administrati
 - **Roles.** Workspace access is edited with the application's own role labels. A membership the
   application reports as not editable is shown read-only, and posted back unchanged. An empty role
   removes a membership. A role the application did not advertise is refused before anything is sent.
-- **Directory picker** (with `access-directory`). When the application advertises provisioning, **Give access to someone new**
+- **Directory picker** (with Browse people). When the application advertises provisioning, **Give access to someone new**
   lists people who can sign in to that application through this provider. That means they hold a
   current grant to a static client mapped to it, and their account is active. It searches their
   name and email. Nobody else is listed, so the picker is not a general directory search.
@@ -127,10 +130,10 @@ Invitations let a manager give someone access to an application by email, whethe
 person has an account here yet. They are off unless `AUTH_MANAGER_INVITATIONS_ENABLED=true`, and
 are offered only for an application that advertises provisioning and has writes enabled.
 
-**Who may invite.** `access-invite:<app>` together with `access-manage:<app>`, plus everything a
+**Who may invite.** Invite with roles together with Administer on the application's access list, plus everything a
 write needs: a current grant to the application and a credential check within the last five
-minutes. Revoking needs the two roles only. The pending list on the access page is shown to holders
-of `access-view` or `access-manage` for that application (the same as the page itself), and lists
+minutes. Revoking needs the two permissions only. The pending list on the access page is shown to holders
+of View access or Administer for that application (the same as the page itself), and lists
 only its invitations; resending and revoking stay with inviters. Within that, the application's
 scope decides: someone it reports as an application administrator (its actor-scoped
 `controls.application_admin`) sees and can revoke or resend every invitation; anyone else, such as
@@ -166,7 +169,7 @@ Acceptance, in order: the invitation is marked used under a lock, the person is 
 application's sign-in clients, and then the access is applied.
 
 **Applying the access.** As if the inviter made the change at that moment. The provider re-checks
-that the inviter is still active, has had no credential reset or revocation since creating (or last resending) the invitation, still holds `access-invite` and `access-manage` for the
+that the inviter is still active, has had no credential reset or revocation since creating (or last resending) the invitation, still holds Invite with roles and Administer for the
 application, and that writes are enabled (the credential check was required when the invitation
 was created). It then calls the application as the inviter, without the inviter's session,
 through a narrow path that only invitations use. An account the application has not seen is
@@ -204,6 +207,6 @@ provider administrators are alerted; see [mail delivery and bounces](mail-delive
 3. Set `AUTH_MANAGER_INVITATIONS_ENABLED=true` and rebuild the configuration cache. The
    application must already advertise provisioning and be listed in
    `AUTH_MANAGER_DELEGATED_ACCESS_WRITES_APPLICATIONS`.
-4. Grant `access-invite:<app>` to each inviter, who also needs `access-manage:<app>`:
-   `php artisan auth-manager:user-roles person@example.test --add=access-invite:example-app`.
+4. On the application's Security tab, allow Invite with roles (under advanced permissions) to each
+   inviter, or a group of them, who also needs Administer.
 

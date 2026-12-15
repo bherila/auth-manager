@@ -18,6 +18,8 @@ interface IdentityPickerProps {
   builtIns?: ('everyone' | 'all_users' | 'administrators')[];
   /** Already listed: shown but not chosen again. */
   exclude?: string[];
+  /** Shown but not chosen, each with the reason, by principal key. */
+  unavailable?: Record<string, string>;
   label: string;
   onPick: (principal: Principal) => void;
   autoFocus?: boolean;
@@ -33,7 +35,7 @@ const BUILT_IN_HINTS: Record<string, string> = {
  * One box that finds people and groups together, each result marked with what it is: the
  * identity picker of a file-permissions dialog. Built-in principals match by name too.
  */
-export function IdentityPicker({ groups, builtIns = [], exclude = [], label, onPick, autoFocus = false }: IdentityPickerProps) {
+export function IdentityPicker({ groups, builtIns = [], exclude = [], unavailable = {}, label, onPick, autoFocus = false }: IdentityPickerProps) {
   const id = useId();
   const [text, setText] = useState('');
   const [scope, setScope] = useState<Scope>('all');
@@ -81,7 +83,8 @@ export function IdentityPicker({ groups, builtIns = [], exclude = [], label, onP
   useEffect(() => setActive(0), [text, scope]);
 
   function pick(principal: Principal): void {
-    if (exclude.includes(principalKey(principal))) return;
+    const key = principalKey(principal);
+    if (exclude.includes(key) || unavailable[key] !== undefined) return;
     onPick(principal);
     setText('');
     setOpen(false);
@@ -131,7 +134,8 @@ export function IdentityPicker({ groups, builtIns = [], exclude = [], label, onP
           <ul id={listId} role="listbox" aria-label={label}
             className="bg-popover border-border absolute top-full right-0 left-0 z-30 mt-1 max-h-80 overflow-y-auto rounded-md border p-1 shadow-lg">
             {results.map((principal, index) => {
-              const taken = exclude.includes(principalKey(principal));
+              const reason = exclude.includes(principalKey(principal)) ? 'already listed' : unavailable[principalKey(principal)];
+              const taken = reason !== undefined;
 
               return (
                 <li key={principalKey(principal)} id={`${id}-option-${index}`} role="option" aria-selected={index === active} aria-disabled={taken}
@@ -142,7 +146,7 @@ export function IdentityPicker({ groups, builtIns = [], exclude = [], label, onP
                     <span className="block truncate font-medium">{principalName(principal)}</span>
                     <span className="text-muted-foreground block truncate text-xs">
                       {principal.kind === 'person' ? principal.email : principal.kind === 'group' ? 'Group' : BUILT_IN_HINTS[principal.kind]}
-                      {taken ? ' · already listed' : ''}
+                      {taken ? ` · ${reason}` : ''}
                     </span>
                   </span>
                 </li>

@@ -11,7 +11,6 @@ export interface RegisteredApplication {
   icon_source: IconSource | null;
   enabled: boolean;
   client_ids: string[];
-  access_list_active: boolean;
   sign_up_enabled: boolean;
   /** The application may publish its own icon while no administrator has chosen one. */
   icon_publisher: boolean;
@@ -75,7 +74,7 @@ export function entryPrincipal(entry: AccessEntry): Principal {
 
 export const BUILT_IN_LABELS: Record<'everyone' | 'all_users' | 'administrators', string> = {
   everyone: 'Everyone',
-  all_users: 'All users',
+  all_users: 'Authenticated Users',
   administrators: 'Administrators',
 };
 

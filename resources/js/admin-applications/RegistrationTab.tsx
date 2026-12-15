@@ -2,6 +2,7 @@ import { Globe, ImageUp, Link2, Search, Trash2 } from 'lucide-react';
 import { FormEvent, useRef, useState } from 'react';
 
 import { errorText } from '@/admin-directory/types';
+import { useConfirm } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -38,6 +39,7 @@ interface IconPanelProps {
 function IconPanel({ application, lookupEnabled, onSaved, onError }: IconPanelProps) {
   const base = appPath(`/api/admin/applications/${encodeURIComponent(application.key)}/icon`);
   const [busy, setBusy] = useState(false);
+  const confirm = useConfirm();
   const [candidates, setCandidates] = useState<IconCandidate[] | null>(null);
   const [custom, setCustom] = useState(application.icon_source === 'url' ? application.icon_url ?? '' : '');
   const file = useRef<HTMLInputElement>(null);
@@ -110,7 +112,11 @@ function IconPanel({ application, lookupEnabled, onSaved, onError }: IconPanelPr
         ) : null}
         {application.icon_url !== null ? (
           <Button type="button" variant="ghost" size="sm" disabled={busy}
-            onClick={() => { if (window.confirm(`Remove ${application.name}'s icon?`)) void run(() => fetchWrapper.delete(base, {}), 'The icon was removed.'); }}>
+            onClick={() => void (async () => {
+              if (await confirm({ title: `Remove ${application.name}'s icon?`, description: 'Launchers show the colored window glyph instead.', confirmLabel: 'Remove icon', destructive: true })) {
+                await run(() => fetchWrapper.delete(base, {}), 'The icon was removed.');
+              }
+            })()}>
             <Trash2 /> Remove
           </Button>
         ) : null}
@@ -175,16 +181,22 @@ export function RegistrationTab({ application, registry, onSaved, onError }: Reg
   const unavailable = application.client_ids.filter((id) => !eligible.has(id));
   const [clientIds, setClientIds] = useState<string[]>(() => application.client_ids.filter((id) => eligible.has(id)));
   const [busy, setBusy] = useState(false);
+  const confirm = useConfirm();
 
   async function save(event: FormEvent): Promise<void> {
     event.preventDefault();
-    if (application.enabled && !enabled && !window.confirm(`Disable ${application.name}? It leaves every launcher, and the provider stops launching it.`)) return;
+    if (application.enabled && !enabled && !(await confirm({
+      title: `Disable ${application.name}?`,
+      description: 'It leaves every launcher, and the provider stops launching it.',
+      confirmLabel: 'Disable application',
+      destructive: true,
+    }))) return;
     setBusy(true);
     try {
       const response = await fetchWrapper.put(appPath(`/api/admin/applications/${application.id}`), {
         name, launch_url: launchUrl, enabled, client_ids: clientIds,
       }) as { application: Partial<RegisteredApplication> };
-      await onSaved({ ...application, ...response.application }, 'The registration was saved. OAuth grants and application permissions were not changed.');
+      await onSaved({ ...application, ...response.application }, 'The registration was saved. Anyone who already held a newly mapped client keeps it through a person entry on the access list.');
     } catch (caught) {
       onError(errorText(caught));
     } finally {
@@ -240,7 +252,7 @@ export function RegistrationTab({ application, registry, onSaved, onError }: Reg
           {unavailable.map((id) => (
             <p key={id} className="text-destructive text-sm">Client <span className="font-mono">{id.slice(0, 8)}</span> is no longer eligible. Saving removes this mapping.</p>
           ))}
-          <p className="text-muted-foreground text-xs">Registration never creates a client or grants sign-in.</p>
+          <p className="text-muted-foreground text-xs">Registration never creates a client. The access list decides who may sign in to every mapped client; people already holding a newly mapped client get a person entry, so nobody loses access.</p>
         </fieldset>
         <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save registration'}</Button>
       </form>
@@ -255,7 +267,7 @@ interface NewApplicationFormProps {
   onError: (message: string) => void;
 }
 
-/** Register another application. It starts without an access list, decided by grants and groups. */
+/** Register another application. Its access list starts with everyone who already holds a grant to its clients. */
 export function NewApplicationForm({ registry, onCreated, onCancel, onError }: NewApplicationFormProps) {
   const [key, setKey] = useState('');
   const [name, setName] = useState('');
@@ -270,7 +282,7 @@ export function NewApplicationForm({ registry, onCreated, onCancel, onError }: N
       const response = await fetchWrapper.post(appPath('/api/admin/applications'), { key, name, launch_url: launchUrl, enabled: true, client_ids: clientIds }) as { application: Partial<RegisteredApplication> };
       await onCreated({
         id: 0, key, name, launch_url: launchUrl, icon_url: null, icon_source: null, enabled: true, client_ids: clientIds,
-        access_list_active: false, sign_up_enabled: false, icon_publisher: false, people: 0, ...response.application,
+        sign_up_enabled: false, icon_publisher: false, people: 0, ...response.application,
       } as RegisteredApplication);
     } catch (caught) {
       onError(errorText(caught));
@@ -283,7 +295,7 @@ export function NewApplicationForm({ registry, onCreated, onCancel, onError }: N
     <form className="border-border space-y-4 rounded-xl border p-5" onSubmit={(event) => void create(event)}>
       <div>
         <h2 className="text-lg font-semibold">Register an application</h2>
-        <p className="text-muted-foreground text-sm">Registration does not create OAuth clients, grant sign-in, or change application permissions.</p>
+        <p className="text-muted-foreground text-sm">Registration does not create OAuth clients or change application permissions. Its access list starts with everyone who already holds one of its clients; add Everyone, Authenticated Users or groups on the Security tab.</p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1">
