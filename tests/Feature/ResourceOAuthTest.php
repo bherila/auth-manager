@@ -2,11 +2,10 @@
 
 namespace Tests\Feature;
 
-use Illuminate\Support\Facades\Mail;
-use BWH\Auth\Models\TwoFactorAttempt;
 use BWH\Auth\Http\Middleware\AppendOAuthAuthorizationResponseIssuer;
 use BWH\Auth\Http\Middleware\EnforceOAuthPkce;
 use BWH\Auth\Http\Middleware\EnforceOAuthResourceIndicator;
+use BWH\Auth\Models\TwoFactorAttempt;
 use BWH\Auth\OAuth\Server\OAuthResourceIndicator;
 use BWH\Auth\OAuth\Server\ResourceAccessTokenRepository;
 use BWH\AuthManager\Models\User;
@@ -14,6 +13,7 @@ use BWH\AuthManager\Services\OAuthClientGrantService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -129,22 +129,22 @@ class ResourceOAuthTest extends TestCase
     {
         $this->withoutVite();
         Mail::fake();
-        [$user,$client]=$this->grantedClient();
-        $user->update(['email'=>'person@staff.example.test']);
-        [$provider,,$link]=$this->requireFederation($user);
-        $link->forceFill(['window_renewed_at'=>now()->subDay()])->save();
-        $provider->forceFill(['enabled'=>false,'disabled_at'=>now()])->save();
-        $this->postJson('/login/email-code',['email'=>$user->email])->assertOk();
-        $attempt=TwoFactorAttempt::sole();
-        $this->postJson('/api/auth/two-factor/verify',['attempt_token'=>$attempt->token,'code'=>$attempt->code])->assertOk();
-        $response=$this->get('/oauth/authorize?'.http_build_query([
-            'client_id'=>(string)$client->getKey(),'redirect_uri'=>'https://app.example.test/oauth/callback',
-            'response_type'=>'code','scope'=>'mcp:use offers:read','resource'=>self::RESOURCE,'state'=>'recovery',
-            'code_challenge'=>rtrim(strtr(base64_encode(hash('sha256',str_repeat('v',64),true)),'+/','-_'),'='),
-            'code_challenge_method'=>'S256',
+        [$user,$client] = $this->grantedClient();
+        $user->update(['email' => 'person@staff.example.test']);
+        [$provider,,$link] = $this->requireFederation($user);
+        $link->forceFill(['window_renewed_at' => now()->subDay()])->save();
+        $provider->forceFill(['enabled' => false, 'disabled_at' => now()])->save();
+        $this->postJson('/login/email-code', ['email' => $user->email])->assertOk();
+        $attempt = TwoFactorAttempt::sole();
+        $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $attempt->token, 'code' => $attempt->code])->assertOk();
+        $response = $this->get('/oauth/authorize?'.http_build_query([
+            'client_id' => (string) $client->getKey(), 'redirect_uri' => 'https://app.example.test/oauth/callback',
+            'response_type' => 'code', 'scope' => 'mcp:use offers:read', 'resource' => self::RESOURCE, 'state' => 'recovery',
+            'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', str_repeat('v', 64), true)), '+/', '-_'), '='),
+            'code_challenge_method' => 'S256',
         ]));
-        $response->assertUnauthorized()->assertJson(['error'=>'access_denied']);
-        $this->assertDatabaseCount('oauth_auth_codes',0);
+        $response->assertUnauthorized()->assertJson(['error' => 'access_denied']);
+        $this->assertDatabaseCount('oauth_auth_codes', 0);
     }
 
     public function test_resource_binding_survives_code_and_refresh_grants_and_rejects_wrong_targets(): void
