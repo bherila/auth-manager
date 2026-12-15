@@ -1,5 +1,5 @@
 # Keep per-worktree node_modules as links into pnpm's shared virtual store.
-enableGlobalVirtualStore: true
+virtualStoreType: global
 
 allowBuilds:
   # Match the verified official release artifact source; other builds stay unapproved.
