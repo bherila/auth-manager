@@ -113,3 +113,19 @@ The [portable directory archive](portable-directory.md) carries groups, membersh
 `direct` flag (archive version 2), access lists and which group is inside which (version 7,
 refusing a loop). Importing an archive that still holds group links moves them onto lists, as the
 migration did. Both ends must run a provider version that supports the archive.
+
+## Workspace role rosters
+
+An operator can bind a dedicated access group to one workspace role in an application.
+Use the Groups screen to nest the team that should receive the role, or add individual
+people. Treat changes to this group and its descendants as privileged changes. Keep
+auto-join off throughout. Before deleting a role group, empty it and verify revocation.
+
+An authorized server-side integration calls
+`WorkspaceRoleRoster::members($groupId, $applicationKey, $sponsorSubject)` for a
+complete snapshot. Pin all three arguments in trusted configuration. The sponsor must
+hold permission in the application. The roster contains active, non-test group members
+with current application grants, excluding the sponsor. Bind by issuer and subject.
+Treat an exception as an unavailable snapshot, alert and retry. Never substitute an
+empty list. The consumer owns the workspace, role, grant history and removal checks.
+There is no automatic role change without a configured consumer.
