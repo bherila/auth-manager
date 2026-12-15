@@ -4,10 +4,12 @@ namespace BWH\AuthManager\Console\Commands;
 
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\RegisteredApplication;
+use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\AccessLists\DelegatedRolesUpgrade;
 use BWH\AuthManager\Services\AccessLists\LegacyAccessUpgrade;
 use Illuminate\Console\Command;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Check application access lists (docs/application-access-lists.md).
@@ -24,16 +26,27 @@ use Illuminate\Console\Command;
 class ManageAccessLists extends Command
 {
     protected $signature = 'auth-manager:access-lists
-        {action=status : status, diff or upgrade}
-        {application? : The registered application\'s key, for diff}
+        {action=status : status, diff, put, remove or upgrade}
+        {application? : The registered application\'s key for diff, put or remove}
+        {--person= : Person ID or exact email}
+        {--group= : Group name or ID}
+        {--builtin= : everyone, all_users or administrators}
+        {--verb= : Entry verb (defaults to access)}
+        {--effect= : allow or deny, required for put}
         {--apply : Write the changes the preview lists}
         {--json : Print the result as JSON}';
 
-    protected $description = 'Check application access lists against the grants they decide';
+    protected $description = 'Edit application access lists and check the grants they decide';
 
     public function handle(ApplicationAccessLists $lists, LegacyAccessUpgrade $upgrade): int
     {
         $action = (string) $this->argument('action');
+        if (in_array($action, ['put', 'remove'], true)) {
+            return $this->edit($action);
+        }
+        if ($this->input->hasParameterOption(['--person', '--group', '--builtin', '--effect', '--verb'])) {
+            return $this->invalidEntry('Entry options require put or remove.');
+        }
         if ($action === 'status') {
             return $this->status($lists);
         }
@@ -41,7 +54,7 @@ class ManageAccessLists extends Command
             return $this->upgrade($upgrade);
         }
         if ($action !== 'diff') {
-            $this->components->error('Unknown action. Use status, diff or upgrade.');
+            $this->components->error('Unknown action. Use status, diff, put, remove or upgrade.');
 
             return self::INVALID;
         }
@@ -60,6 +73,51 @@ class ManageAccessLists extends Command
         }
 
         return $this->reportDiff($application, $result, $apply);
+    }
+
+    private function edit(string $action): int
+    {
+        $selectors = array_values(array_filter(['person', 'group', 'builtin'],
+            fn (string $name): bool => $this->input->hasParameterOption('--'.$name)));
+        if (count($selectors) !== 1 || trim((string) $this->option($selectors[0])) === '') {
+            return $this->invalidEntry('Specify exactly one of --person, --group or --builtin.');
+        }
+        $effect = $this->option('effect');
+        if ($action === 'put' && ! in_array($effect, ApplicationAccessEntry::EFFECTS, true)) {
+            return $this->invalidEntry('For put, specify --effect=allow or --effect=deny.');
+        }
+        if ($action === 'remove' && $this->input->hasParameterOption('--effect')) {
+            return $this->invalidEntry('Remove takes no --effect.');
+        }
+        $verb = $this->input->hasParameterOption('--verb') ? (string) $this->option('verb') : ApplicationAccessEntry::VERB_ACCESS;
+        try {
+            $result = app(AccessListAdministration::class)->consoleEntry(
+                (string) $this->argument('application'), $selectors[0], trim((string) $this->option($selectors[0])),
+                $verb, $effect, (bool) $this->option('apply'),
+            );
+        } catch (ValidationException $exception) {
+            return $this->invalidEntry($exception->getMessage());
+        }
+
+        if ($this->option('json')) {
+            $this->line(json_encode($result, JSON_THROW_ON_ERROR));
+        } else {
+            $this->line(sprintf('%s %s %s %s (%s -> %s)', $result['status'], $result['application'],
+                $result['verb'], $result['principal'], $result['previous'] ?? 'unset', $result['effect'] ?? 'unset'));
+        }
+
+        return self::SUCCESS;
+    }
+
+    private function invalidEntry(string $message): int
+    {
+        if ($this->option('json')) {
+            $this->line(json_encode(['error' => $message], JSON_THROW_ON_ERROR));
+        } else {
+            $this->components->error($message);
+        }
+
+        return self::INVALID;
     }
 
     private function upgrade(LegacyAccessUpgrade $upgrade): int

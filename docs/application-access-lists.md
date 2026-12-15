@@ -90,6 +90,31 @@ application in `AUTH_MANAGER_APPLICATION_REGISTRATION`, and its list to allow **
 [sign-up page](application-registration.md#sign-up-page) answers 404. A person who signs up gets a
 person entry with source `registration`.
 
+## Editing one entry from the console
+
+On the provider host, `auth-manager:access-lists put` and `remove` edit the same list as
+the application's **Security** tab. Run without `--apply` first. The preview shows the
+application, verb, resolved principal, previous effect and proposed effect. It writes
+nothing. Add `--apply` to commit the change under the directory lock.
+
+```bash
+php artisan auth-manager:access-lists put example-app --person=person@example.test --verb=manage --effect=allow
+php artisan auth-manager:access-lists put example-app --group=Staff --effect=deny
+php artisan auth-manager:access-lists put example-app --builtin=administrators --verb=view --effect=allow --json
+php artisan auth-manager:access-lists remove example-app --person=person@example.test --verb=manage
+```
+
+Choose exactly one of `--person` (ID or exact email), `--group` (ID or name) or
+`--builtin` (`everyone`, `all_users` or `administrators`). An ambiguous group is refused.
+The default verb is `access`. Other verbs are `invite`, `view`, `manage`, `directory`
+and `invite_roles`. Use `--effect=allow` or `--effect=deny` for `put`. Omit the effect for
+`remove`, which clears that verb's entry. The same restrictions on built-ins apply as in
+the UI. Removing a deny can restore access from another entry.
+
+For scripts, `--json` returns a status of `preview`, `applied` or `unchanged`. Invalid edits
+exit with code 2 and an `error` message. Applied changes use the console audit method and
+synchronize sign-in grants when needed. Repeating an edit that already holds adds no audit row.
+
 ## Checking a list
 
 ```bash

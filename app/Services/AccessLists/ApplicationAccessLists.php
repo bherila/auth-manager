@@ -173,6 +173,29 @@ class ApplicationAccessLists
         return $created;
     }
 
+    /** Shared with console previews. A null effect means removal. */
+    public function validateEntry(string $principal, string $verb, ?string $effect, ?int $groupId, ?int $subject): void
+    {
+        if (! in_array($principal, ApplicationAccessEntry::PRINCIPALS, true) || ($effect !== null && ! in_array($effect, ApplicationAccessEntry::EFFECTS, true))) {
+            throw ValidationException::withMessages(['entry' => 'Unknown principal or effect.']);
+        }
+        if (! in_array($verb, ApplicationAccessEntry::VERBS, true)) {
+            throw ValidationException::withMessages(['verb' => 'Unknown verb.']);
+        }
+        if (! ApplicationAccessEntry::principalMayHold($principal, $verb)) {
+            throw ValidationException::withMessages(['principal' => in_array($verb, ApplicationAccessEntry::ADMINISTRATION_VERBS, true)
+                ? 'Administration is given to people, groups or Administrators, never to Everyone or Authenticated Users.'
+                : 'Only people with an account can invite: use Authenticated Users instead of Everyone.']);
+        }
+        if (in_array($principal, ApplicationAccessEntry::ALLOW_ONLY_PRINCIPALS, true) && $effect === ApplicationAccessEntry::EFFECT_DENY) {
+            throw ValidationException::withMessages(['effect' => 'Everyone and Authenticated Users can be allowed or left unset, never denied: a deny would override every other entry.']);
+        }
+        if (($principal === ApplicationAccessEntry::PRINCIPAL_GROUP) !== ($groupId !== null)
+            || ($principal === ApplicationAccessEntry::PRINCIPAL_PERSON) !== ($subject !== null)) {
+            throw ValidationException::withMessages(['entry' => 'A group entry names a group and a person entry names a person.']);
+        }
+    }
+
     /**
      * Set one entry, replacing the principal's entry if it has one. Unless $overrideDeny, an
      * existing deny is left as it is: an invitation or a registration never undoes an
@@ -192,24 +215,7 @@ class ApplicationAccessLists
         bool $overrideDeny = true,
         string $verb = ApplicationAccessEntry::VERB_ACCESS,
     ): array {
-        if (! in_array($principal, ApplicationAccessEntry::PRINCIPALS, true) || ! in_array($effect, ApplicationAccessEntry::EFFECTS, true)) {
-            throw ValidationException::withMessages(['entry' => 'Unknown principal or effect.']);
-        }
-        if (! in_array($verb, ApplicationAccessEntry::VERBS, true)) {
-            throw ValidationException::withMessages(['verb' => 'Unknown verb.']);
-        }
-        if (! ApplicationAccessEntry::principalMayHold($principal, $verb)) {
-            throw ValidationException::withMessages(['principal' => in_array($verb, ApplicationAccessEntry::ADMINISTRATION_VERBS, true)
-                ? 'Administration is given to people, groups or Administrators, never to Everyone or Authenticated Users.'
-                : 'Only people with an account can invite: use Authenticated Users instead of Everyone.']);
-        }
-        if (in_array($principal, ApplicationAccessEntry::ALLOW_ONLY_PRINCIPALS, true) && $effect === ApplicationAccessEntry::EFFECT_DENY) {
-            throw ValidationException::withMessages(['effect' => 'Everyone and Authenticated Users can be allowed or left unset, never denied: a deny would override every other entry.']);
-        }
-        if (($principal === ApplicationAccessEntry::PRINCIPAL_GROUP) !== ($groupId !== null)
-            || ($principal === ApplicationAccessEntry::PRINCIPAL_PERSON) !== ($subject !== null)) {
-            throw ValidationException::withMessages(['entry' => 'A group entry names a group and a person entry names a person.']);
-        }
+        $this->validateEntry($principal, $verb, $effect, $groupId, $subject);
         $key = ApplicationAccessEntry::keyFor($principal, $groupId, $subject);
         $existing = ApplicationAccessEntry::query()
             ->where('registered_application_id', $application->getKey())
