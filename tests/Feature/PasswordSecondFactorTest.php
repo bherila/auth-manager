@@ -31,6 +31,39 @@ final class PasswordSecondFactorTest extends TestCase
         Mail::fake();
     }
 
+    public function test_an_existing_challenge_survives_protection_and_a_migration_retry(): void
+    {
+        $user = $this->person();
+        $migration = require database_path('migrations/2026_12_20_000000_protect_email_challenges.php');
+        $migration->down();
+        $token = bin2hex(random_bytes(32));
+        DB::table('auth_two_factor_attempts')->insert([
+            'token' => $token, 'code' => '012345', 'user_id' => $user->id, 'expires_at' => now()->addMinutes(5),
+        ]);
+        $migration->up();
+        $migration->up();
+        $row = DB::table('auth_two_factor_attempts')->sole();
+        $this->assertSame(hash('sha256', $token), $row->token);
+        $this->assertSame('', $row->code);
+        $this->assertNotEmpty($row->challenge_ciphertext);
+        $this->verify($token, '012345')->assertOk();
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_fresh_mail_challenges_store_no_reusable_token_or_plaintext_code(): void
+    {
+        $user = $this->person();
+        $token = $this->postJson('/login/email-code', ['email' => $user->email])->assertOk()->json('attempt_token');
+        $row = DB::table('auth_two_factor_attempts')->sole();
+        $this->assertSame(hash('sha256', $token), $row->token);
+        $this->assertSame('', $row->code);
+        $this->assertNotEmpty($row->challenge_ciphertext);
+        $attempt = TwoFactorAttempt::sole();
+        $this->assertSame($token, $attempt->token);
+        $this->verify($token, $attempt->code)->assertOk();
+        $this->verify($token, $attempt->code)->assertUnprocessable();
+    }
+
     public function test_the_defaults_leave_password_sign_in_and_code_only_sign_in_unchanged(): void
     {
         $this->assertFalse(config('auth-manager.sign_in.code_after_password'));
@@ -205,7 +238,7 @@ final class PasswordSecondFactorTest extends TestCase
         $this->verify($first->token, $first->code)->assertStatus(422);
         $this->assertGuest();
 
-        $next = TwoFactorAttempt::where('token', $token)->firstOrFail();
+        $next = TwoFactorAttempt::where('token', TwoFactorAttempt::tokenIndex($token))->firstOrFail();
         $this->verify($token, $next->code)->assertOk();
         $this->assertAuthenticatedAs($user);
     }

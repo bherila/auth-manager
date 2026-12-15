@@ -259,7 +259,7 @@ class ProviderAdministratorsTest extends TestCase
         $admin = User::factory()->create(['user_role' => 'admin']);
         $target = User::factory()->create(['user_role' => 'admin', 'password' => 'old-synthetic-password']);
         $this->post('/login', ['email' => $target->email, 'password' => 'old-synthetic-password'])->assertRedirect();
-        $attempt = DB::table('auth_two_factor_attempts')->where('user_id', $target->id)->sole();
+        $attempt = TwoFactorAttempt::query()->where('user_id', $target->id)->sole();
         $this->actingAs($admin)->withSession([EnsureCredentialVersion::SESSION_KEY => 0])
             ->putJson("/api/admin/users/{$target->id}/password", ['password' => 'new-synthetic-password', 'password_confirmation' => 'new-synthetic-password'])->assertOk();
         $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $attempt->token, 'code' => $attempt->code])->assertUnprocessable();

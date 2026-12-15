@@ -544,7 +544,7 @@ class FederatedSignInTest extends TestCase
         $this->assertAuthenticatedAs($person);
         $this->assertNull(session(LoginController::PASSWORD_CHALLENGE_SESSION_KEY));
         $this->assertNull(session((string) config('bherila-auth.two_factor.session_user_key')));
-        $this->assertTrue((bool) TwoFactorAttempt::query()->where('token', $token)->value('is_used'));
+        $this->assertTrue((bool) TwoFactorAttempt::query()->where('token', TwoFactorAttempt::tokenIndex($token))->value('is_used'));
     }
 
     public function test_g14_a_return_address_in_the_request_is_ignored(): void

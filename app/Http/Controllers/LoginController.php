@@ -301,7 +301,7 @@ class LoginController extends Controller
     {
         $token = $request->session()->get(self::PASSWORD_CHALLENGE_SESSION_KEY.'.token');
         if (is_string($token) && $token !== '') {
-            TwoFactorAttempt::query()->where('token', $token)->update(['is_used' => true]);
+            TwoFactorAttempt::query()->where('token', TwoFactorAttempt::tokenIndex($token))->update(['is_used' => true]);
         }
         $request->session()->forget([
             self::PASSWORD_CHALLENGE_SESSION_KEY,
@@ -319,7 +319,7 @@ class LoginController extends Controller
 
         // A verified code clears the package's pending key, which ends the challenge here too.
         $attempt = $request->session()->has((string) config('bherila-auth.two_factor.session_user_key'))
-            ? TwoFactorAttempt::where('token', $token)->first()
+            ? TwoFactorAttempt::where('token', TwoFactorAttempt::tokenIndex($token))->first()
             : null;
 
         if ($attempt === null || ! $attempt->isValid()) {

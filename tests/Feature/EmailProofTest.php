@@ -78,7 +78,7 @@ final class EmailProofTest extends TestCase
         $user = $this->person(verified: false);
         $token = $this->postJson('/login/email-code', ['email' => $user->email])->json('attempt_token');
 
-        $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $token, 'code' => TwoFactorAttempt::where('token', $token)->value('code')])->assertOk();
+        $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $token, 'code' => TwoFactorAttempt::where('token', TwoFactorAttempt::tokenIndex($token))->sole()->code])->assertOk();
 
         $this->assertAuthenticatedAs($user);
         $this->assertNotNull($user->fresh()->email_verified_at);
@@ -89,7 +89,7 @@ final class EmailProofTest extends TestCase
     {
         $user = $this->person(verified: false);
         $token = $this->postJson('/login/email-code', ['email' => $user->email])->json('attempt_token');
-        $attempt = TwoFactorAttempt::query()->where('token', $token)->sole();
+        $attempt = TwoFactorAttempt::query()->where('token', TwoFactorAttempt::tokenIndex($token))->sole();
         $attempt->forceFill(['recipient_hash' => null])->save();
         $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $token, 'code' => $attempt->code])->assertOk();
         $this->assertNull($user->fresh()->email_verified_at);
@@ -103,7 +103,7 @@ final class EmailProofTest extends TestCase
             User::query()->whereKey($user->id)->update(['email' => 'replacement@example.test']);
         });
         $token = $this->postJson('/login/email-code', ['email' => $user->email])->json('attempt_token');
-        $attempt = TwoFactorAttempt::query()->where('token', $token)->sole();
+        $attempt = TwoFactorAttempt::query()->where('token', TwoFactorAttempt::tokenIndex($token))->sole();
         $this->assertTrue($attempt->wasMailedTo('person@example.test'));
         $this->assertFalse($attempt->wasMailedTo('replacement@example.test'));
         $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $token, 'code' => $attempt->code])->assertOk();
@@ -126,7 +126,7 @@ final class EmailProofTest extends TestCase
     {
         $user = $this->person(verified: false);
         $token = $this->postJson('/login/email-code', ['email' => $user->email])->json('attempt_token');
-        $code = (string) TwoFactorAttempt::where('token', $token)->value('code');
+        $code = (string) TwoFactorAttempt::where('token', TwoFactorAttempt::tokenIndex($token))->sole()->code;
 
         Auth::forgetGuards();
         $this->actingAs($this->administrator())

@@ -87,7 +87,7 @@ final class AuthenticationContextTest extends TestCase
         $user = $this->person();
         $token = $this->postJson('/login/email-code', ['email' => $user->email])->json('attempt_token');
 
-        $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $token, 'code' => TwoFactorAttempt::where('token', $token)->value('code')])->assertOk();
+        $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $token, 'code' => TwoFactorAttempt::where('token', TwoFactorAttempt::tokenIndex($token))->sole()->code])->assertOk();
 
         $this->assertContext(['otp'], AuthenticationRequirement::ACR_SINGLE);
     }
