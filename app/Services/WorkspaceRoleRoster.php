@@ -13,6 +13,7 @@ use RuntimeException;
 final class WorkspaceRoleRoster
 {
     public function __construct(
+        private readonly ProviderAdministrators $directory,
         private readonly AccessGroupHierarchy $groups,
         private readonly RelyingApplications $applications,
     ) {}
@@ -20,7 +21,14 @@ final class WorkspaceRoleRoster
     /** @return list<array{subject:string,name:string}> */
     public function members(int $groupId, string $application, string $owner): array
     {
+        // A surrounding repeatable-read transaction may already have a stale snapshot.
+        if (DB::getDriverName() === 'mysql' && DB::transactionLevel() !== 0) {
+            throw new RuntimeException('Read the roster outside any existing transaction.');
+        }
+
         return DB::transaction(function () use ($groupId, $application, $owner): array {
+            // Take the same lock as membership edits before the first snapshot read.
+            $this->directory->lockDirectory();
             RegisteredApplication::query()->where('key', $application)->where('enabled', true)->sole();
             $actor = User::query()->whereProviderSubject($owner)->sole();
             if ($actor->providerSubject() !== $owner || ! $this->eligible($actor, $application)) {

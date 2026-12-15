@@ -47,7 +47,12 @@ class NestedAccessGroupTest extends TestCase
         $this->group('Admitted', clients: [$client], members: [$this->admin, $member]);
         $this->asAdmin()->putJson("/api/admin/groups/{$outer}/groups/{$inner}")->assertOk();
         $read = fn () => app(WorkspaceRoleRoster::class)->members($outer, $application->key, $this->admin->providerSubject());
+        DB::flushQueryLog();
+        DB::enableQueryLog();
         $this->assertSame([['subject' => 'OpaqueMember', 'name' => $member->name]], $read());
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+        $this->assertStringContainsString('from "users" order by "id"', $queries[0]['query']);
         $member->forceFill(['disabled_at' => now()])->save();
         $this->assertSame([], $read());
         $member->forceFill(['disabled_at' => null])->save();
