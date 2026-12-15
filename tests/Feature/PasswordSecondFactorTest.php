@@ -61,7 +61,36 @@ final class PasswordSecondFactorTest extends TestCase
         $this->assertSame(1, TwoFactorAttempt::count());
         Mail::assertSent(TwoFactorLoginMail::class, 1);
 
-        $this->get('/oauth/authorize?client_id=synthetic&response_type=code')->assertForbidden();
+        $this->get('/oauth/authorize?client_id=synthetic&response_type=code')->assertRedirect(route('auth-manager.login'));
+        $this->assertGuest();
+    }
+
+    public function test_an_application_reached_mid_challenge_returns_to_the_code_step_and_then_to_the_application(): void
+    {
+        $this->requireCode();
+        $user = $this->person();
+        $this->post('/login', $this->credentials($user));
+        $attempt = TwoFactorAttempt::firstOrFail();
+        $authorize = url('/oauth/authorize?client_id=synthetic&response_type=code');
+
+        $this->get($authorize)->assertRedirect(route('auth-manager.login'));
+        $this->get('/login')->assertOk()->assertSee('data-attempt-token="'.$attempt->token.'"', false);
+
+        $this->verify($attempt->token, $attempt->code)->assertOk()->assertJsonPath('redirect', $authorize);
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_an_application_reached_after_the_challenge_expired_gets_a_fresh_sign_in_page(): void
+    {
+        $this->requireCode();
+        $user = $this->person();
+        $this->post('/login', $this->credentials($user));
+        TwoFactorAttempt::firstOrFail()->update(['is_used' => true]);
+
+        $this->get('/oauth/authorize?client_id=synthetic&response_type=code')->assertRedirect(route('auth-manager.login'));
+        $this->get('/login')->assertOk()->assertSee('id="password"', false);
+
+        $this->assertFalse(session()->has((string) config('bherila-auth.two_factor.session_user_key')));
         $this->assertGuest();
     }
 
