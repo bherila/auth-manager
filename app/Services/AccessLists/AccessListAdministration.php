@@ -15,6 +15,7 @@ use BWH\AuthManager\Services\ProviderAdministrators;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Changes to application access lists: an administrator's entries and invitation allowances.
@@ -59,18 +60,7 @@ class AccessListAdministration
                 abort_unless($person instanceof User && ! $person->trashed(), 404);
             }
 
-            $put = $this->lists->put($application, $principal, $effect, ApplicationAccessEntry::SOURCE_ADMINISTRATOR,
-                groupId: $groupId, subject: $subject, createdBy: (int) $actor->getKey(), verb: $verb);
-            $changes = $put['changed'] ? $this->recompute($application, $put['entry']) : ['granted' => [], 'revoked' => []];
-            if ($put['changed']) {
-                $this->record($request, $actor, self::EVENT_ENTRY_SET, $application, [
-                    'entry' => $this->describe($put['entry']),
-                    'previous_effect' => $put['previous'],
-                    ...$changes,
-                ]);
-            }
-
-            return ['entry' => $put['entry'], ...$changes];
+            return $this->putEntry($request, $actor, $application, $principal, $effect, $groupId, $subject, $verb);
         }, 3);
     }
 
@@ -85,16 +75,103 @@ class AccessListAdministration
             $users = $this->administrators->lockDirectory();
             $this->administrators->actor($users, $actor, $request);
             abort_unless((int) $entry->registered_application_id === (int) $application->getKey(), 404);
-            $removed = $this->lists->remove($application, $entry->principal_key, $entry->verb);
-            abort_unless($removed instanceof ApplicationAccessEntry, 404);
-            $changes = $this->recompute($application, $removed);
-            $this->record($request, $actor, self::EVENT_ENTRY_REMOVED, $application, [
-                'entry' => $this->describe($removed),
+
+            return $this->deleteEntry($request, $actor, $application, $entry);
+        }, 3);
+    }
+
+    /**
+     * Resolve the target under the same directory lock as the browser. Never attribute a
+     * console operation to a provider user. Previews do not even temporarily write entries.
+     *
+     * @return array{application: string, principal: string, verb: string, previous: ?string, effect: ?string, status: string}
+     */
+    public function consoleEntry(string $key, string $selector, string $value, string $verb, ?string $effect, bool $apply): array
+    {
+        return DB::transaction(function () use ($key, $selector, $value, $verb, $effect, $apply): array {
+            $users = $this->administrators->lockDirectory();
+            $application = RegisteredApplication::query()->where('key', $key)->lockForUpdate()->first();
+            if (! $application || $application->key !== $key) {
+                throw ValidationException::withMessages(['application' => 'No registered application has that key.']);
+            }
+
+            $groupId = $subject = null;
+            if ($selector === 'person') {
+                $principal = ApplicationAccessEntry::PRINCIPAL_PERSON;
+                $people = $users->filter(static fn (User $user): bool => ! $user->trashed()
+                    && ((string) $user->getKey() === $value || mb_strtolower((string) $user->email) === mb_strtolower($value)));
+                if ($people->count() !== 1) {
+                    throw ValidationException::withMessages(['person' => 'Specify one existing person by ID or exact email.']);
+                }
+                $subject = (int) $people->sole()->getKey();
+            } elseif ($selector === 'group') {
+                $principal = ApplicationAccessEntry::PRINCIPAL_GROUP;
+                $groups = AccessGroup::query()->where('name', $value);
+                if (ctype_digit($value) && (string) (int) $value === $value) {
+                    $groups->orWhere('id', (int) $value);
+                }
+                $matches = $groups->lockForUpdate()->get();
+                if ($matches->count() !== 1) {
+                    throw ValidationException::withMessages(['group' => 'Specify one unambiguous group by ID or name.']);
+                }
+                $groupId = (int) $matches->sole()->getKey();
+            } elseif ($selector === 'builtin' && in_array($value, ApplicationAccessEntry::BUILT_IN_PRINCIPALS, true)) {
+                $principal = $value;
+            } else {
+                throw ValidationException::withMessages(['builtin' => 'Use everyone, all_users or administrators.']);
+            }
+
+            $this->lists->validateEntry($principal, $verb, $effect, $groupId, $subject);
+            $principalKey = ApplicationAccessEntry::keyFor($principal, $groupId, $subject);
+            $current = ApplicationAccessEntry::query()->where('registered_application_id', $application->getKey())
+                ->where('verb', $verb)->where('principal_key', $principalKey)->lockForUpdate()->first();
+            $previous = $current?->effect;
+            $changed = $previous !== $effect;
+            if ($apply && $changed) {
+                if ($effect !== null) {
+                    $this->putEntry(null, null, $application, $principal, $effect, $groupId, $subject, $verb);
+                } elseif ($current !== null) {
+                    $this->deleteEntry(null, null, $application, $current);
+                }
+            }
+
+            return [
+                'application' => $key, 'principal' => $principalKey, 'verb' => $verb,
+                'previous' => $previous, 'effect' => $effect,
+                'status' => ! $changed ? 'unchanged' : ($apply ? 'applied' : 'preview'),
+            ];
+        }, 3);
+    }
+
+    /** @return array{entry: ApplicationAccessEntry, granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>} */
+    private function putEntry(?Request $request, ?User $actor, RegisteredApplication $application, string $principal, string $effect, ?int $groupId, ?int $subject, string $verb): array
+    {
+        $put = $this->lists->put($application, $principal, $effect, ApplicationAccessEntry::SOURCE_ADMINISTRATOR,
+            groupId: $groupId, subject: $subject, createdBy: $actor?->getKey(), verb: $verb);
+        $changes = $put['changed'] ? $this->recompute($application, $put['entry']) : ['granted' => [], 'revoked' => []];
+        if ($put['changed']) {
+            $this->record($request, $actor, self::EVENT_ENTRY_SET, $application, [
+                'entry' => $this->describe($put['entry']),
+                'previous_effect' => $put['previous'],
                 ...$changes,
             ]);
+        }
 
-            return $changes;
-        }, 3);
+        return ['entry' => $put['entry'], ...$changes];
+    }
+
+    /** @return array{granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>} */
+    private function deleteEntry(?Request $request, ?User $actor, RegisteredApplication $application, ApplicationAccessEntry $entry): array
+    {
+        $removed = $this->lists->remove($application, $entry->principal_key, $entry->verb);
+        abort_unless($removed instanceof ApplicationAccessEntry, 404);
+        $changes = $this->recompute($application, $removed);
+        $this->record($request, $actor, self::EVENT_ENTRY_REMOVED, $application, [
+            'entry' => $this->describe($removed),
+            ...$changes,
+        ]);
+
+        return $changes;
     }
 
     /**

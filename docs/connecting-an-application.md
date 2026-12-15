@@ -234,6 +234,14 @@ application's **Security** tab in the provider admin), for a person, a group or 
 - **Invite with roles** to invite people by email (with Administer). Invitations are
   off unless `AUTH_MANAGER_INVITATIONS_ENABLED=true`; see `docs/application-access-ui.md`.
 
+For scripted setup, use the [access-list command](application-access-lists.md#editing-one-entry-from-the-console)
+or the **Security** tab. Preview the Administer entry and check the resolved person ID.
+Repeat with `--apply` to save it. Use `remove` without `--effect` to withdraw it.
+
+```bash
+php artisan auth-manager:access-lists put example-app --person=person@example.test --verb=manage --effect=allow
+```
+
 Workspace administrators get Administer only, and provision by exact email. Everyone and
 Authenticated Users can never be allowed these. See `docs/application-access-ui.md`.
 
