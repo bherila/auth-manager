@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use BWH\AuthManager\Http\Middleware\EnsureOAuthSessionIsFullyAuthenticated;
+use BWH\AuthManager\Models\User;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\Request;
 use Illuminate\Session\ArraySessionHandler;
@@ -46,17 +47,28 @@ class OAuthAuthorizationGuardTest extends TestCase
         );
     }
 
-    public function test_a_session_pending_second_factor_cannot_authorize(): void
+    public function test_a_session_pending_second_factor_is_sent_back_to_sign_in_instead_of_authorizing(): void
     {
         $pendingKey = (string) config('bherila-auth.two_factor.session_user_key', 'bherila_auth_2fa_user_id');
+        $request = $this->requestWith([], [$pendingKey => 7]);
+        $request->setUserResolver(fn (): User => new User);
+        $reachedAuthorization = false;
 
-        $this->expectException(HttpException::class);
-        $this->expectExceptionMessage('Two-factor authentication is not complete.');
+        try {
+            (new EnsureOAuthSessionIsFullyAuthenticated)->handle(
+                $request,
+                function () use (&$reachedAuthorization): Response {
+                    $reachedAuthorization = true;
 
-        (new EnsureOAuthSessionIsFullyAuthenticated)->handle(
-            $this->requestWith([], [$pendingKey => 7]),
-            fn (): Response => new Response,
-        );
+                    return new Response;
+                },
+            );
+            $this->fail('A session with a pending second factor was let through.');
+        } catch (AuthenticationException $exception) {
+            $this->assertSame(route('auth-manager.login'), $exception->redirectTo($request));
+        }
+
+        $this->assertFalse($reachedAuthorization);
     }
 
     public function test_an_unauthenticated_session_is_rejected(): void

@@ -23,9 +23,9 @@ class EnsureOAuthSessionIsFullyAuthenticated
             'bherila_auth_2fa_user_id',
         );
 
-        abort_if($request->session()->has($pendingUserKey), 403, 'Two-factor authentication is not complete.');
-
-        if ($request->user() === null) {
+        // A half-finished code step goes back to the sign-in page, which shows that step or
+        // clears it once expired. Refusing here left the browser with no way forward.
+        if ($request->session()->has($pendingUserKey) || $request->user() === null) {
             throw new AuthenticationException(guards: [config('auth.defaults.guard')], redirectTo: route('auth-manager.login'));
         }
 
