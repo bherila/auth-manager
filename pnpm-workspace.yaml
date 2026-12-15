@@ -3,4 +3,4 @@ enableGlobalVirtualStore: true
 
 allowBuilds:
   # Match the verified official release artifact source; other builds stay unapproved.
-  'bwh-auth@https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.9.0/bwh-auth-0.9.0.tgz': true
+  'bwh-auth@https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.9.1/bwh-auth-0.9.1.tgz': true
