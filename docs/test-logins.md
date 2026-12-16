@@ -4,8 +4,9 @@
 tests. It creates a new flagged provider identity with a generated password,
 explicit static OAuth client grants and a future expiry. It never converts an
 existing person, grants provider administration or provisions an application
-account or application role. The marker is separate from development login and
-the shared library's test OTP setting; an address alone grants no exemption.
+account or application role. The marker is separate from development login; an
+address alone grants no exemption. It is also the only account marker the shared
+library's fixed test sign-in code accepts (see [below](#fixed-test-sign-in-code)).
 
 ## Configuration and schema
 
@@ -101,6 +102,33 @@ checked again at preview and confirmation. This records only `amr=pwd` and
 single-factor assurance; it supplies no email verification or passkey enrollment
 proof. Expired ticket rows are pruned hourly after one day. Keep the client list
 empty in environments that should not expose synthetic sign-in.
+
+## Fixed test sign-in code
+
+Off by default. The shared library can accept one fixed code (`999999`) in place
+of the emailed sign-in code. Here it is accepted only when all three hold:
+
+| Condition | Where it is set |
+| --- | --- |
+| The setting is on | `BHERILA_AUTH_ALLOW_TEST_2FA_CODE=true` (default `false`) |
+| The running `APP_ENV` is listed | `BHERILA_AUTH_TEST_2FA_CODE_ENVIRONMENTS`, comma-separated (default `local,testing`) |
+| The account is a flagged, unexpired test login | created by `auth-manager:test-logins` |
+
+An ordinary identity, a provider administrator and an expired test login can
+never use the code. `production` is removed from the environment list whatever
+the setting says, and a blank or unusable list falls back to the default, because
+the library reads an empty list as every environment. Rebuild the configuration
+cache after changing either setting.
+
+The code is public knowledge, so turning it on replaces the generated password
+with the account's address as the only secret: anyone who knows or guesses a
+synthetic address can sign in as that account wherever code-only sign-in
+(`AUTH_MANAGER_ALLOW_CODE_ONLY_SIGN_IN`) is on. Unlike the password exemption
+above, a code sign-in is recorded as an ordinary emailed-code sign-in: `amr=otp`,
+the recent sign-in proof that passkey enrollment asks for, and proof of the
+current address. Enable it only on a non-production instance whose synthetic
+accounts and their application grants are safe to expose, and prefer the
+password or the browser handoff when a test does not need the code step.
 
 ## Extend, disable and retire
 

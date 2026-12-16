@@ -311,6 +311,17 @@ class User extends Authenticatable implements OAuthenticatable
         return (bool) $this->getAttribute('is_test_login');
     }
 
+    /**
+     * The shared library's marker for an account that may use its fixed test sign-in code.
+     * Only a flagged test login carries it; no ordinary identity can.
+     *
+     * @return Attribute<bool, never>
+     */
+    protected function isTest(): Attribute
+    {
+        return Attribute::get(fn (): bool => $this->isTestLogin());
+    }
+
     /** The provider's deadline remains UTC even inside a host with another timezone. */
     protected function testLoginExpiresAt(): Attribute
     {
