@@ -76,6 +76,20 @@ class AccessListAdminController extends Controller
         return response()->json($this->payload($application));
     }
 
+    public function previewCleanup(Request $request, RegisteredApplication $application): JsonResponse
+    {
+        return response()->json($this->administration->cleanup($request, $this->actor($request), $application))
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function cleanup(Request $request, RegisteredApplication $application): JsonResponse
+    {
+        $input = $request->validate(['revision' => ['required', 'string', 'size:64']]);
+        $result = $this->administration->cleanup($request, $this->actor($request), $application, $input['revision']);
+
+        return response()->json([...$this->payload($application), 'removed' => $result['removed']]);
+    }
+
     public function update(Request $request, RegisteredApplication $application): JsonResponse
     {
         $input = $request->validate([

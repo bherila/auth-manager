@@ -11,6 +11,7 @@ import { UnsavedBar } from '@/components/unsaved-bar';
 import { useUnsavedChanges } from '@/components/use-unsaved-changes';
 import { fetchWrapper } from '@/fetchWrapper';
 
+import { CleanupDialog } from './CleanupDialog';
 import { IdentityPicker } from './IdentityPicker';
 import { applyOrder } from './apply-order';
 import { PrincipalIcon } from './PrincipalIcon';
@@ -246,14 +247,25 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
   return (
     <div className="space-y-6" data-test="admin-access-list">
       <section aria-labelledby="principals-heading" className="space-y-2">
-        <div className="flex items-end justify-between gap-2">
-          <div>
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="min-w-56 flex-1">
             <h3 id="principals-heading" className="text-sm font-semibold">Groups and people</h3>
             <p className="text-muted-foreground text-xs">
               Select one to see and change what it may do. A deny always wins. Shift-click selects a range and {MODIFIER}-click adds one,
               to remove several at once; Delete removes the selection.
             </p>
           </div>
+          {list.entries.some((entry) => entry.effect === 'allow' && (entry.principal === 'all_users' || entry.principal === 'everyone')) && (
+            <CleanupDialog name={application.name} base={base} disabled={busy || changes.length > 0} onError={onError}
+              onApplied={async (result, count) => {
+                onList(result);
+                setStaged({});
+                setChecked(null);
+                selection.setSelection([]);
+                await onChanged(`Removed ${count} redundant sign-in ${count === 1 ? 'entry' : 'entries'} from ${application.name}.`);
+              }}
+            />
+          )}
           <Button type="button" variant="outline" size="sm" onClick={() => setAdding((value) => !value)} aria-expanded={adding}>
             <Plus /> Add
           </Button>
