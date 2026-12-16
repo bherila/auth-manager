@@ -80,6 +80,7 @@ final class TestCodeSignInTest extends TestCase
 
         $this->submitTestCode($user)->assertOk();
         $this->assertAuthenticatedAs($user);
+        $this->assertFalse(session()->has(RequireRecentPasskeyAuthentication::SESSION_KEY));
         $this->assertFalse(RequireRecentPasskeyAuthentication::hasRecentLocalAuthentication(request()));
         $this->assertNull($user->fresh()->email_proven_at);
         $this->withHeader('X-CSRF-TOKEN', csrf_token())->postJson('/api/passkeys/register/options')->assertForbidden();
