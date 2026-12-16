@@ -5,7 +5,6 @@ use BWH\AuthManager\Http\Middleware\ProviderChallengePolicy;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Support\Mount;
-use BWH\AuthManager\Support\TestCodeEnvironments;
 
 $issuer = (string) config('auth-manager.issuer');
 $resource = (string) config('auth-manager.resource');
@@ -81,9 +80,7 @@ return [
         'expires_minutes' => 15,
         'max_wrong_codes' => 5,
         'allow_test_code' => env('BHERILA_AUTH_ALLOW_TEST_2FA_CODE', false),
-        // The fixed code is accepted only when all three hold: the setting above is on, the
-        // running environment is listed here, and the account is a flagged test login.
-        'test_code_environments' => TestCodeEnvironments::parse(env('BHERILA_AUTH_TEST_2FA_CODE_ENVIRONMENTS')),
+        'test_code_environments' => ['local', 'testing'],
         'test_code' => '999999',
         'mail_subject' => env('BHERILA_AUTH_TWO_FACTOR_MAIL_SUBJECT', 'Verify your login - :app'),
         'login_url' => $embedded ? Mount::path('/login') : env('BHERILA_AUTH_LOGIN_URL', '/login'),

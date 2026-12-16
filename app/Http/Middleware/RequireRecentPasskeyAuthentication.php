@@ -96,8 +96,7 @@ final class RequireRecentPasskeyAuthentication
     /**
      * The account-bound sign-in proof, at the time the credential was presented rather than
      * whenever this runs. It is also what ProviderAdministrators::actor() reads as a recent
-     * sign-in; it is never a password or passkey confirmation. A test login never earns it:
-     * its password is an exemption and its code may be the fixed test code.
+     * sign-in; it is never a password or passkey confirmation. Synthetic identities never earn it.
      */
     public static function recordCredentialVerificationAt(Request $request, Authenticatable $user, int $authenticatedAt): void
     {
@@ -129,8 +128,8 @@ final class RequireRecentPasskeyAuthentication
             return false;
         }
 
-        // A test login's password is an exemption and its code may be the fixed test code,
-        // so nothing it presents is proof for enrolling or removing a passkey.
+        // This also covers older sessions with recorded proof and the
+        // authentication context derived from a successful email challenge.
         if ($user instanceof User && $user->isTestLogin()) {
             return false;
         }

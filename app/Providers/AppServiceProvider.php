@@ -226,8 +226,8 @@ class AppServiceProvider extends ServiceProvider
             }
 
             // The stored destination and conditional write both have to name
-            // the current address. Legacy attempts supply no such evidence, and a test
-            // login may have finished with the fixed test code, which proves no mailbox.
+            // the current address. Legacy attempts supply no such evidence. A synthetic
+            // inbox is a test fixture and cannot establish ownership of an address.
             if (! $event->user->isTestLogin() && $event->attempt->wasMailedTo((string) $event->user->email)) {
                 app(EmailProof::class)->proveCurrentAddress($event->user);
             }

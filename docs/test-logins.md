@@ -4,9 +4,8 @@
 tests. It creates a new flagged provider identity with a generated password,
 explicit static OAuth client grants and a future expiry. It never converts an
 existing person, grants provider administration or provisions an application
-account or application role. The marker is separate from development login; an
-address alone grants no exemption. It is also the only account marker the shared
-library's fixed test sign-in code accepts (see [below](#fixed-test-sign-in-code)).
+account or application role. The marker is separate from development login and
+the shared library's test OTP setting; an address alone grants no exemption.
 
 ## Configuration and schema
 
@@ -73,6 +72,15 @@ Ordinary identities retain their normal authentication policy. A relying
 application may still require its own account approval, permissions or stronger
 authentication; this command cannot override those decisions.
 
+## Staging tests
+
+Use the short-lived synthetic login or the application browser handoff for
+a browser test that needs no inbox. Keep shared test codes out of staging.
+When the email step itself is under test, use an isolated test mailbox or
+Laravel’s mail fake in the test suite. The provider uses the normal emailed
+challenge in that case. Completing it as a synthetic identity supplies
+neither mailbox ownership evidence nor recent proof for passkey changes.
+
 ## Optional application browser handoff
 
 A non-production developer helper can keep synthetic passwords server-side and
@@ -102,34 +110,6 @@ checked again at preview and confirmation. This records only `amr=pwd` and
 single-factor assurance; it supplies no email verification or passkey enrollment
 proof. Expired ticket rows are pruned hourly after one day. Keep the client list
 empty in environments that should not expose synthetic sign-in.
-
-## Fixed test sign-in code
-
-Off by default. The shared library can accept one fixed code (`999999`) in place
-of the emailed sign-in code. Here it is accepted only when all three hold:
-
-| Condition | Where it is set |
-| --- | --- |
-| The setting is on | `BHERILA_AUTH_ALLOW_TEST_2FA_CODE=true` (default `false`) |
-| The running `APP_ENV` is listed | `BHERILA_AUTH_TEST_2FA_CODE_ENVIRONMENTS`, comma-separated (default `local,testing`) |
-| The account is a flagged, unexpired test login | created by `auth-manager:test-logins` |
-
-An ordinary identity, a provider administrator and an expired test login can
-never use the code. Only plain environment names are kept: wildcards are dropped,
-`production` is removed whatever the setting says, and a blank or unusable list
-falls back to the default, because the library reads an empty list as every
-environment. Rebuild the configuration cache after changing either setting.
-
-The code is public knowledge, so turning it on replaces the generated password
-with the account's address as the only secret: anyone who knows or guesses a
-synthetic address can sign in as that account wherever code-only sign-in
-(`AUTH_MANAGER_ALLOW_CODE_ONLY_SIGN_IN`) is on. The session reports `amr=otp`,
-because the provider cannot tell the fixed code from a mailed one. Like the
-password exemption above, a test login's code sign-in supplies no passkey
-enrollment proof and no proof of its address, whichever code it used.
-Enable it only on a non-production instance whose synthetic
-accounts and their application grants are safe to expose, and prefer the
-password or the browser handoff when a test does not need the code step.
 
 ## Extend, disable and retire
 
