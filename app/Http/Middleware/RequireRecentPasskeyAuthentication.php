@@ -124,6 +124,12 @@ final class RequireRecentPasskeyAuthentication
             return false;
         }
 
+        // A test login's password is an exemption and its code may be the fixed test code,
+        // so nothing it presents is proof for enrolling or removing a passkey.
+        if ($user instanceof User && $user->isTestLogin()) {
+            return false;
+        }
+
         if (TrustedDevices::enabled() && ! $this->presentedMoreThanAPassword($request, $user)) {
             return false;
         }

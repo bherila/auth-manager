@@ -115,18 +115,19 @@ of the emailed sign-in code. Here it is accepted only when all three hold:
 | The account is a flagged, unexpired test login | created by `auth-manager:test-logins` |
 
 An ordinary identity, a provider administrator and an expired test login can
-never use the code. `production` is removed from the environment list whatever
-the setting says, and a blank or unusable list falls back to the default, because
-the library reads an empty list as every environment. Rebuild the configuration
-cache after changing either setting.
+never use the code. Only plain environment names are kept: wildcards are dropped,
+`production` is removed whatever the setting says, and a blank or unusable list
+falls back to the default, because the library reads an empty list as every
+environment. Rebuild the configuration cache after changing either setting.
 
 The code is public knowledge, so turning it on replaces the generated password
 with the account's address as the only secret: anyone who knows or guesses a
 synthetic address can sign in as that account wherever code-only sign-in
-(`AUTH_MANAGER_ALLOW_CODE_ONLY_SIGN_IN`) is on. Unlike the password exemption
-above, a code sign-in is recorded as an ordinary emailed-code sign-in: `amr=otp`,
-the recent sign-in proof that passkey enrollment asks for, and proof of the
-current address. Enable it only on a non-production instance whose synthetic
+(`AUTH_MANAGER_ALLOW_CODE_ONLY_SIGN_IN`) is on. The session reports `amr=otp`,
+because the provider cannot tell the fixed code from a mailed one. Like the
+password exemption above, a test login's code sign-in supplies no passkey
+enrollment proof and no proof of its address, whichever code it used.
+Enable it only on a non-production instance whose synthetic
 accounts and their application grants are safe to expose, and prefer the
 password or the browser handoff when a test does not need the code step.
 

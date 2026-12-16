@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Support\TestCodeEnvironments;
 use Carbon\CarbonInterface;
@@ -51,6 +52,8 @@ final class TestCodeSignInTest extends TestCase
             'trimmed, lowercased, de-duplicated' => [' Local, STAGING ,staging', ['local', 'staging']],
             'production is dropped' => ['staging,production', ['staging']],
             'production alone falls back' => ['Production', ['local', 'testing']],
+            'a wildcard is dropped' => ['*', ['local', 'testing']],
+            'a pattern that could match production is dropped' => ['staging,prod*', ['staging']],
         ];
     }
 
@@ -68,6 +71,18 @@ final class TestCodeSignInTest extends TestCase
 
         $this->submitTestCode($user)->assertOk();
         $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_the_test_code_earns_no_passkey_enrollment_proof_and_no_address_proof(): void
+    {
+        $user = $this->syntheticUser();
+        $this->enableTestCode('staging', 'staging');
+
+        $this->submitTestCode($user)->assertOk();
+        $this->assertAuthenticatedAs($user);
+        $this->assertFalse(RequireRecentPasskeyAuthentication::hasRecentLocalAuthentication(request()));
+        $this->assertNull($user->fresh()->email_proven_at);
+        $this->withHeader('X-CSRF-TOKEN', csrf_token())->postJson('/api/passkeys/register/options')->assertForbidden();
     }
 
     public function test_an_ordinary_identity_never_signs_in_with_the_test_code(): void
