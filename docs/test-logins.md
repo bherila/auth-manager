@@ -72,6 +72,15 @@ Ordinary identities retain their normal authentication policy. A relying
 application may still require its own account approval, permissions or stronger
 authentication; this command cannot override those decisions.
 
+## Staging tests
+
+Use the short-lived synthetic login or the application browser handoff for
+a browser test that needs no inbox. Keep shared test codes out of staging.
+When the email step itself is under test, use an isolated test mailbox or
+Laravel’s mail fake in the test suite. The provider uses the normal emailed
+challenge in that case. Completing it as a synthetic identity supplies
+neither mailbox ownership evidence nor recent proof for passkey changes.
+
 ## Optional application browser handoff
 
 A non-production developer helper can keep synthetic passwords server-side and
