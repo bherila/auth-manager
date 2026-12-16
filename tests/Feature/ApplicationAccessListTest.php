@@ -37,6 +37,80 @@ class ApplicationAccessListTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_cleanup_removes_only_redundant_sign_in_allows_and_preserves_tokens_and_history(): void
+    {
+        [$app, $first, $second] = $this->application(2);
+        [$other, $third] = $this->application();
+        $person = User::factory()->create(['user_role' => 'user']);
+        $denied = User::factory()->create(['user_role' => 'user']);
+        $tester = User::factory()->create(['user_role' => 'user', 'is_test_login' => true, 'email' => 'tester@example.test', 'test_login_expires_at' => now()->addHour()]);
+        $allow = ['principal' => 'person', 'subject' => $person->id, 'effect' => 'allow'];
+        $this->entry($app, $allow);
+        $this->entry($other, $allow);
+        $this->entry($app, $allow + ['verb' => 'invite']);
+        $this->entry($app, $allow + ['verb' => 'manage']);
+        $this->entry($app, ['principal' => 'person', 'subject' => $denied->id, 'effect' => 'deny']);
+        $this->entry($app, ['principal' => 'group', 'group_id' => $this->group('Team'), 'effect' => 'allow']);
+        app(OAuthClientGrantService::class)->grant((string) $tester->id, $first, ApplicationAccessEntry::SOURCE_TEST_LOGIN);
+        $this->entry($app, ['principal' => 'all_users', 'effect' => 'allow']);
+        $token = $this->accessToken($person, $first);
+        $url = "/api/admin/applications/{$app->key}/access/cleanup";
+        $before = DB::table('application_admissions')->count();
+        $preview = $this->asAdmin()->getJson($url)->assertOk()->assertJsonCount(1, 'people')->assertJsonPath('people.0', $person->email);
+        $this->assertTrue((bool) DB::table('oauth_client_grants')->where('subject', $person->id)->where('oauth_client_id', $first)->value('direct'));
+        $body = ['revision' => $preview->json('revision')];
+        $this->postJson($url, [])->assertUnprocessable();
+        $this->postJson($url, $body)->assertOk()->assertJsonPath('removed', 1);
+        $this->postJson($url, $body)->assertConflict();
+        foreach ([$first, $second, $third] as $client) {
+            $this->assertDatabaseHas('oauth_client_grants', ['subject' => $person->id, 'oauth_client_id' => $client, 'direct' => $client === $third]);
+        }
+        $this->assertDatabaseHas('oauth_access_tokens', ['id' => $token, 'revoked' => false]);
+        $this->assertDatabaseCount('application_admissions', $before);
+        $this->assertDatabaseHas('auth_audit_log', ['event' => AccessListAdministration::EVENT_ENTRY_REMOVED, 'acting_user_id' => $this->admin->id]);
+        $this->assertFalse($this->allows($denied, $first));
+        $this->assertTrue($this->allows($tester, $first));
+        $this->assertSame(6, ApplicationAccessEntry::where('registered_application_id', $app->id)->count());
+        $this->asAdmin()->getJson($url)->assertJsonCount(0, 'people');
+    }
+
+    public function test_cleanup_handles_multiple_batches_and_rejects_new_candidates_after_preview(): void
+    {
+        [$app, $client] = $this->application();
+        $people = User::factory()->count(401)->create(['user_role' => 'user']);
+        $this->entry($app, ['principal' => 'all_users', 'effect' => 'allow']);
+        $url = "/api/admin/applications/{$app->key}/access/cleanup";
+        $lists = app(ApplicationAccessLists::class);
+        foreach ($people->take(400) as $user) {
+            $lists->put($app, 'person', 'allow', 'migration', subject: $user->id);
+        }
+        $lists->reconcileApplication($app);
+        $revision = $this->asAdmin()->getJson($url)->assertJsonCount(400, 'people')->json('revision');
+        $this->entry($app, ['principal' => 'person', 'subject' => $people->last()->id, 'effect' => 'allow']);
+        $this->postJson($url, ['revision' => $revision])->assertConflict();
+        $new = $this->getJson($url)->assertJsonCount(401, 'people')->assertJsonPath('coverage', 'all_users');
+        $this->postJson($url, ['revision' => $new->json('revision')])->assertOk()->assertJsonPath('removed', 401);
+        $this->assertSame(402, DB::table('oauth_client_grants')->where('oauth_client_id', $client)->where('direct', false)->count());
+        $this->assertDatabaseCount('application_access_entries', 1);
+    }
+
+    public function test_cleanup_rechecks_coverage_and_authority_after_preview(): void
+    {
+        [$app, $client] = $this->application();
+        $user = User::factory()->create(['user_role' => 'user']);
+        $this->entry($app, ['principal' => 'person', 'subject' => $user->id, 'effect' => 'allow']);
+        $url = "/api/admin/applications/{$app->key}/access/cleanup";
+        $this->asAdmin()->getJson($url)->assertJsonCount(0, 'people');
+        $this->entry($app, ['principal' => 'everyone', 'effect' => 'allow']);
+        $body = ['revision' => $this->getJson($url)->assertJsonCount(1, 'people')->json('revision')];
+        $this->actingAs($user)->getJson($url)->assertForbidden();
+        $this->postJson($url, $body)->assertForbidden();
+        $id = ApplicationAccessEntry::where('principal', 'everyone')->sole()->id;
+        $this->asAdmin()->deleteJson("/api/admin/applications/{$app->key}/access/entries/{$id}")->assertOk();
+        $this->postJson($url, $body)->assertConflict();
+        $this->assertTrue($this->allows($user, $client));
+    }
+
     public function test_only_an_active_provider_administrator_reads_or_changes_a_list(): void
     {
         [$application] = $this->application();
