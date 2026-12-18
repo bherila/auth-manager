@@ -8,6 +8,7 @@ use BWH\Auth\Http\Middleware\EnforceOAuthPkce;
 use BWH\Auth\Http\Middleware\EnforceOAuthResourceIndicator;
 use BWH\Auth\Http\Middleware\EnsureOAuthServerEnabled;
 use BWH\Auth\Http\Middleware\RequireActiveUser;
+use BWH\AuthManager\Http\Controllers\ApiCatalogController;
 use BWH\AuthManager\Http\Controllers\EndSessionController;
 use BWH\AuthManager\Http\Controllers\OAuthAuthorizationController;
 use BWH\AuthManager\Http\Middleware\AuditOAuthAuthorization;
@@ -70,6 +71,9 @@ Route::prefix(config('passport.path', 'oauth'))
                     ->name('authorizations.deny');
             });
     });
+
+Route::get('/.well-known/api-catalog/{api}', ApiCatalogController::class)
+    ->where('api', '[a-z][a-z0-9-]{0,63}')->name('api-catalog.show');
 
 if (config('auth-manager.oauth_server') || config('auth-manager.identity_response_issuer')) {
     Route::get('/.well-known/oauth-authorization-server', [OAuthMetadataController::class, 'authorizationServer'])
