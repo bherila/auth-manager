@@ -4,7 +4,7 @@
 
 | Profile | OAuth behavior | Scopes |
 | --- | --- | --- |
-| `identity` (default) | Preserves the existing authorization-code OAuth behavior. Resource-server helpers are disabled. | `identity:read` |
+| `identity` (default) | Preserves the existing authorization-code OAuth behavior. Single-resource helpers are disabled. | `identity:read` by default |
 | `resource` | Enables the authorization server, S256 PKCE, RFC 8707 resource indicators, authorization-server metadata, dynamic client registration, and RFC 7662 introspection. | `identity:read` for sign-in, plus the resource-bound `mcp:use` and `offers:read` |
 
 `bherila`, the former name of the default profile, is still accepted as an alias of
@@ -32,18 +32,35 @@ when requesting authorization, exchanging an authorization code, and refreshing
 the token. Both protected-resource scopes require that binding.
 
 The resource profile publishes authorization-server metadata at
-`/.well-known/oauth-authorization-server`. It exposes dynamic client
-registration at `POST /oauth/register` and token introspection at
-`POST /oauth/introspect`. These endpoints are absent from the default profile.
+`/.well-known/oauth-authorization-server`. Only this profile exposes dynamic
+client registration at `POST /oauth/register` and token introspection at
+`POST /oauth/introspect`. A single configured resource identifies one audience.
+The [multi-API catalog](api-authorization.md) is a separate rollout. An
+application can already use this provider for sign-in while running its own
+agent OAuth server in a separate process.
 
-It also advertises RFC 9207 issuer identification with
+On releases that include the agent pilot, the identity profile has a separate
+opt-in for connection-only MCP access. Check for `docs/agent-pilot.md` in the
+installed version before enabling `AUTH_MANAGER_API_AGENTS`. It requires the
+catalog, dedicated signing keys and a registered application. Discovery then
+advertises the agent endpoints under `/oauth/agents`, including registration at
+`/oauth/agents/register`. Keep browser sign-in on its configured Passport
+endpoints. Applications verify the signed token for their own audience and
+apply their own permissions. Disconnect stops renewal. An issued token can
+remain usable until it expires.
+
+The resource profile advertises RFC 9207 issuer identification with
 `authorization_response_iss_parameter_supported: true`. Every authorization and
 consent route adds the exact configured issuer as `iss` to successful and error
 redirects, including consent denial. When embedded, the issuer includes the
 mount path, for example `https://app.example.test/auth`. Requests with an
 unregistered redirect URI are refused locally and never become authorization
-responses to that URI. The default identity profile retains its existing
-behavior and does not publish this metadata claim.
+responses to that URI. On the identity profile, setting
+`AUTH_MANAGER_IDENTITY_RESPONSE_ISSUER=true` enables the metadata document and
+issuer parameter for sign-in without enabling resource issuance. The default
+is off. For an [embedded provider](embedded-mode.md) at `/auth`, look for the
+document at `/.well-known/oauth-authorization-server/auth` and prefix the
+OAuth routes with `/auth`.
 
 On the `resource` profile, active provider users can authorize dynamically
 registered MCP clients (including Codex, ChatGPT, and Claude) without an
@@ -52,9 +69,9 @@ consent: these public clients still show the explicit authorization screen and
 must satisfy PKCE, registered redirects, scope, and resource checks. The resource
 application remains responsible for resolving its own account and permissions.
 
-Static OAuth clients still require explicit per-user client grants. The `identity`
-profile retains this requirement for every client, including dynamic clients;
-the MCP onboarding policy must not widen the shared provider's other deployment.
+Static OAuth clients still require explicit per-user client grants. The
+`identity` profile retains this requirement for all Passport clients. The
+separate agent pilot uses explicit consent and the API's user access policy.
 Disabled-account and credential-version checks apply throughout code exchange,
 access-token validation, introspection, and refresh on both profiles.
 
