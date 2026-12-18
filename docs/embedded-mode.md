@@ -22,16 +22,21 @@ instance. The two setups differ only in `oauth_client.base_url` and in the issue
 
 ¹ The resource profile publishes metadata. The identity profile can also publish
 it with `AUTH_MANAGER_IDENTITY_RESPONSE_ISSUER=true`. This opts into issuer
-identification on authorization responses. Client registration and introspection
-still require the resource profile. The embedded mount must also allow well-known
+identification on authorization responses. The routes `/oauth/register` and
+`/oauth/introspect` still require the resource profile. The embedded mount must also allow well-known
 routes. See [deployment profiles](deployment-profiles.md).
 
 Installing the package supplies the provider code and its Passport dependency.
 Only the mounted provider runs Passport. A host can keep serving its own MCP
 endpoint and enforcing application permissions. The [multi-API design](api-authorization.md)
-describes how the provider will issue distinct credentials for those endpoints.
-Today the resource profile supports one configured audience and introspection.
-Use the identity endpoint for browser sign-in. There is no API JWKS endpoint yet.
+describes audience-specific credentials. The resource profile supports one
+configured audience and introspection. For a release with the identity profile's
+optional agent pilot, the default mount uses `/auth/oauth/agents` for consent
+and token operations and `/auth/.well-known/jwks.json` for API public keys.
+The discovery URL stays at the path in the table above. Verify that the
+installed release includes the pilot and that the operator enabled it before
+advertising that issuer to agents. Browser sign-in still uses the identity
+endpoint.
 
 ## Package layout and service provider
 
