@@ -131,9 +131,9 @@ design for making the provider the authorization server for
 relying applications' APIs: per-API audiences and scope catalogs, provider-side
 consent, and locally validated JWT access tokens.
 
-The first step loads and checks the [API catalog](docs/api-authorization.md#file-format-catalog-version-1).
-It publishes the public definition of each enabled API. Configuring a catalog
-alone does not switch issuers or enable provider API tokens.
+The [MCP pilot](docs/agent-pilot.md) enables renewable access to individual
+applications. It requires explicit deployment configuration and separate signing keys.
+Existing issuers and browser sign-in stay in place by default.
 
 ## Embedded mode
 

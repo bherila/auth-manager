@@ -8,6 +8,7 @@ use BWH\Auth\Http\Middleware\EnforceOAuthPkce;
 use BWH\Auth\Http\Middleware\EnforceOAuthResourceIndicator;
 use BWH\Auth\Http\Middleware\EnsureOAuthServerEnabled;
 use BWH\Auth\Http\Middleware\RequireActiveUser;
+use BWH\AuthManager\Http\Controllers\AgentOAuthController;
 use BWH\AuthManager\Http\Controllers\ApiCatalogController;
 use BWH\AuthManager\Http\Controllers\ApiKeysController;
 use BWH\AuthManager\Http\Controllers\EndSessionController;
@@ -18,6 +19,7 @@ use BWH\AuthManager\Http\Middleware\EnsureOAuthSessionIsFullyAuthenticated;
 use BWH\AuthManager\Http\Middleware\IdentityResponseIssuer;
 use BWH\AuthManager\Http\Middleware\PreserveOAuthConsent;
 use BWH\AuthManager\Http\Middleware\RequireOAuthClientGrant;
+use BWH\AuthManager\Services\ApiAuthorization\AgentAccess;
 use BWH\AuthManager\Support\Mount;
 use Illuminate\Support\Facades\Route;
 use Laravel\Passport\Http\Controllers\AccessTokenController;
@@ -78,7 +80,22 @@ Route::get('/.well-known/jwks.json', ApiKeysController::class)->name('api-catalo
 Route::get('/.well-known/api-catalog/{api}', ApiCatalogController::class)
     ->where('api', '[a-z][a-z0-9-]{0,63}')->name('api-catalog.show');
 
-if (config('auth-manager.oauth_server') || config('auth-manager.identity_response_issuer')) {
+if (AgentAccess::enabled()) {
+    Route::get('/.well-known/oauth-authorization-server', [AgentOAuthController::class, 'metadata'])->name('oauth.metadata.authorization-server');
+    Route::prefix('oauth/agents')->name('auth-manager.agents.')->controller(AgentOAuthController::class)->group(function (): void {
+        Route::post('register', 'register')->middleware('throttle:10,60,agent-register')->name('register');
+        Route::post('token', 'token')->middleware('throttle:90,1,agent-token')->name('token');
+        Route::post('revoke', 'revoke')->middleware('throttle:30,1,agent-revoke')->name('revoke');
+        Route::middleware([Mount::webMiddleware(), EnforceAuthenticationRequest::class,
+            EnsureOAuthSessionIsFullyAuthenticated::class, RequireActiveUser::class])->group(function (): void {
+                Route::get('authorize', 'authorize')->middleware('throttle:30,1,agent-authorize')->name('authorize');
+                Route::post('authorize', 'decide')->middleware(['throttle:15,1,agent-decide', AuditOAuthAuthorization::class])->name('decide');
+                Route::get('connections', 'connections')->name('connections');
+                Route::post('registrations/{id}/forget', 'forget')->whereUuid('id')->middleware('throttle:30,1,agent-disconnect')->name('forget');
+                Route::post('connections/{id}/revoke', 'disconnect')->whereUuid('id')->middleware('throttle:30,1,agent-disconnect')->name('disconnect');
+            });
+    });
+} elseif (config('auth-manager.oauth_server') || config('auth-manager.identity_response_issuer')) {
     Route::get('/.well-known/oauth-authorization-server', [OAuthMetadataController::class, 'authorizationServer'])
         ->middleware(config('auth-manager.identity_response_issuer') ? IdentityResponseIssuer::class.':metadata' : EnsureOAuthServerEnabled::class)
         ->name('oauth.metadata.authorization-server');
