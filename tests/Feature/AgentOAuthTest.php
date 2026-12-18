@@ -69,7 +69,8 @@ final class AgentOAuthTest extends TestCase
             ])),
         ]);
         RegisteredApplication::create(['key' => 'records', 'name' => 'Records', 'launch_url' => self::RESOURCE, 'enabled' => true]);
-        $this->owner = User::factory()->create(['user_role' => 'user']);
+        $this->owner = User::factory()->make(['user_role' => 'user']);
+        $this->owner->forceFill(['subject' => 'OpaqueSubjectA'])->save();
         $this->verifier = Str::random(64);
         $this->client = $this->postJson('/oauth/agents/register', [
             'client_name' => 'My agent', 'redirect_uris' => [self::CALLBACK],
@@ -148,7 +149,7 @@ final class AgentOAuthTest extends TestCase
         $this->assertSame(self::RESOURCE, $claims->aud);
         $this->assertSame(self::ISSUER, $claims->iss);
         $this->assertSame('mcp:use', $claims->scope);
-        $this->assertSame((string) $this->owner->id, $claims->sub);
+        $this->assertSame('OpaqueSubjectA', $claims->sub);
         $this->assertDatabaseHas('api_agents', ['id' => $this->client, 'user_id' => $this->owner->id]);
         $this->travel(31)->minutes();
         $this->renew($tokens, ['resource' => self::ISSUER])->assertBadRequest();

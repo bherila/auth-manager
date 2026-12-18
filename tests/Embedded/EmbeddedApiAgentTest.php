@@ -63,7 +63,7 @@ final class EmbeddedApiAgentTest extends EmbeddedTestCase
         $key = $this->getJson('/auth/.well-known/jwks.json')->assertOk()->json('keys.0');
         $claims = JWT::decode($token, JWK::parseKey($key));
         $this->assertSame($resource, $claims->aud);
-        $this->assertSame((string) $user->id, $claims->sub);
+        $this->assertSame($user->providerSubject(), $claims->sub);
         $this->getJson('/auth/api/oauth/user', ['Authorization' => 'Bearer '.$token])->assertUnauthorized();
     }
 }

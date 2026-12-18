@@ -87,11 +87,11 @@ final readonly class AgentCredentials
             }
             DB::table('api_agents')->where('id', $client->id)->update(['user_id' => $user->id, 'updated_at' => now()]);
 
-            return $this->issue($grant, $target['definition']['lifetimes']);
+            return $this->issue($grant, $user->providerSubject(), $target['definition']['lifetimes']);
         }, 3);
     }
 
-    private function issue(ApiGrant $grant, array $limits): array
+    private function issue(ApiGrant $grant, string $subject, array $limits): array
     {
         $now = now();
         $end = $grant->created_at->copy()->addSeconds($limits['absolute']);
@@ -100,7 +100,7 @@ final readonly class AgentCredentials
         try {
             $access = $this->keys->sign([
                 'iss' => config('auth-manager.issuer'), 'aud' => $grant->resource,
-                'sub' => (string) $grant->user_id, 'client_id' => $grant->client_id,
+                'sub' => $subject, 'client_id' => $grant->client_id,
                 'jti' => (string) Str::uuid(), 'grant_id' => $grant->id,
                 'iat' => $now->timestamp, 'nbf' => $now->timestamp, 'exp' => $now->timestamp + $ttl,
                 'scope' => 'mcp:use', 'credential_version' => $grant->credential_version,
