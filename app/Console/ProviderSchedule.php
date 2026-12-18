@@ -6,6 +6,7 @@ use BWH\Auth\OAuth\DelegatedAccess\DatabaseNonceStore;
 use BWH\AuthManager\Models\InvitationAcceptanceCode;
 use BWH\AuthManager\Models\TestLoginTicket;
 use BWH\AuthManager\Models\TrustedDevice;
+use BWH\AuthManager\Services\ApiAuthorization\AgentCredentials;
 use Closure;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +19,12 @@ final class ProviderSchedule
     public static function define(Schedule $schedule, ?Closure $within = null): void
     {
         $within ??= static fn (Closure $task): mixed => $task();
+
+        $schedule->call(static fn () => $within(static function (): void {
+            if (Schema::hasTable('api_agents')) {
+                AgentCredentials::prune();
+            }
+        }))->name('auth-manager:prune-api-agents')->hourly()->withoutOverlapping();
 
         $schedule->command('identities:purge-tombstones')
             ->hourly()

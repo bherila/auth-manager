@@ -3,7 +3,8 @@
 **Status: Approved (owner, 2026-10-27)**, after an independent adversarial review (see Review dispositions). The sign-in authentication
 context (P2, except catalog requirements) and the catalog loader, checker and
 public metadata (P1) and the API signing key set (P3) are implemented.
-Token issuance is unchanged. This replaces the direction of #68
+An opt-in pilot issues tokens for connection-only MCP resources.
+The wider catalog rollout below remains planned. This replaces the direction of #68
 (retire the `resource` profile): its pieces become the starting point instead.
 
 ## Summary

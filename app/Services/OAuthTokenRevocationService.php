@@ -5,11 +5,14 @@ namespace BWH\AuthManager\Services;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class OAuthTokenRevocationService
 {
     public function forSubject(string $subject): bool
     {
+        $agents = Schema::hasTable('api_grants')
+            ? DB::table('api_grants')->where('user_id', $subject)->delete() : 0;
         $authCodes = DB::table('oauth_auth_codes')
             ->where('user_id', $subject)
             ->where('revoked', false)
@@ -21,7 +24,7 @@ class OAuthTokenRevocationService
 
         return $this->revoke(
             DB::table('oauth_access_tokens')->where('user_id', $subject),
-        ) || $authCodes > 0 || $deviceCodes > 0;
+        ) || $agents > 0 || $authCodes > 0 || $deviceCodes > 0;
     }
 
     public function forSubjectAndClient(string $subject, string $clientId): bool

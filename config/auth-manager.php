@@ -226,6 +226,7 @@ return [
         'applications' => array_values(array_filter(array_map('trim', explode(',', (string) env('AUTH_MANAGER_APPLICATION_REGISTRATION', ''))))),
     ],
     'issuer' => $issuer,
+    'api_agents' => $signInSetting('AUTH_MANAGER_API_AGENTS', false),
     'api_catalog' => ApiCatalog::load(
         $issuer, env('AUTH_MANAGER_API_CATALOG'), env('AUTH_MANAGER_API_CATALOG_JSON'),
         $profile === AuthManagerProfile::ResourceServer ? $resource : null,
