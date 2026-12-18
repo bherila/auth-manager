@@ -127,9 +127,13 @@ the environment contract, OAuth metadata, dynamic client registration, and
 introspection configuration.
 
 [`docs/api-authorization.md`](docs/api-authorization.md) is the approved
-(not yet implemented) design for making the provider the authorization server for
+design for making the provider the authorization server for
 relying applications' APIs: per-API audiences and scope catalogs, provider-side
 consent, and locally validated JWT access tokens.
+
+The first step loads and checks the [API catalog](docs/api-authorization.md#file-format-catalog-version-1).
+It publishes the public definition of each enabled API. Configuring a catalog
+alone does not switch issuers or enable provider API tokens.
 
 ## Embedded mode
 

@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Services\ApiAuthorization\ApiCatalog;
 use BWH\AuthManager\Support\AuthManagerProfile;
 use BWH\AuthManager\Support\Mount;
 use BWH\AuthManager\Support\TestLoginAddresses;
@@ -225,6 +226,10 @@ return [
         'applications' => array_values(array_filter(array_map('trim', explode(',', (string) env('AUTH_MANAGER_APPLICATION_REGISTRATION', ''))))),
     ],
     'issuer' => $issuer,
+    'api_catalog' => ApiCatalog::load(
+        $issuer, env('AUTH_MANAGER_API_CATALOG'), env('AUTH_MANAGER_API_CATALOG_JSON'),
+        $profile === AuthManagerProfile::ResourceServer ? $resource : null,
+    ),
     'resource' => $resource,
     'scopes' => $profile->scopes(),
     'resource_required_scopes' => $profile->resourceRequiredScopes(),

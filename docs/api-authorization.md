@@ -1,8 +1,8 @@
 # API authorization: the provider as authorization server for application APIs
 
-**Status: Approved (owner, 2026-10-27)**, after an independent adversarial review (see Review dispositions). Only the
-sign-in authentication context is implemented (section 2, slice P2, without the catalog's
-`requires_recent_authentication`); nothing else here is. This replaces the direction of #68
+**Status: Approved (owner, 2026-10-27)**, after an independent adversarial review (see Review dispositions). The sign-in authentication
+context (P2, except catalog requirements) and the catalog loader, checker and
+public metadata (P1) are implemented. Token issuance is unchanged. This replaces the direction of #68
 (retire the `resource` profile): its pieces become the starting point instead.
 
 ## Summary
