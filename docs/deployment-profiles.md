@@ -32,18 +32,25 @@ when requesting authorization, exchanging an authorization code, and refreshing
 the token. Both protected-resource scopes require that binding.
 
 The resource profile publishes authorization-server metadata at
-`/.well-known/oauth-authorization-server`. It exposes dynamic client
-registration at `POST /oauth/register` and token introspection at
-`POST /oauth/introspect`. These endpoints are absent from the default profile.
+`/.well-known/oauth-authorization-server`. Only this profile exposes dynamic
+client registration at `POST /oauth/register` and token introspection at
+`POST /oauth/introspect`. A single configured resource identifies one audience.
+The [multi-API catalog](api-authorization.md) is a separate rollout. An
+application can already use this provider for sign-in while running its own
+agent OAuth server in a separate process.
 
-It also advertises RFC 9207 issuer identification with
+The resource profile advertises RFC 9207 issuer identification with
 `authorization_response_iss_parameter_supported: true`. Every authorization and
 consent route adds the exact configured issuer as `iss` to successful and error
 redirects, including consent denial. When embedded, the issuer includes the
 mount path, for example `https://app.example.test/auth`. Requests with an
 unregistered redirect URI are refused locally and never become authorization
-responses to that URI. The default identity profile retains its existing
-behavior and does not publish this metadata claim.
+responses to that URI. On the identity profile, setting
+`AUTH_MANAGER_IDENTITY_RESPONSE_ISSUER=true` enables the metadata document and
+issuer parameter for sign-in without enabling resource issuance. The default
+is off. For an [embedded provider](embedded-mode.md) at `/auth`, look for the
+document at `/.well-known/oauth-authorization-server/auth` and prefix the
+OAuth routes with `/auth`.
 
 On the `resource` profile, active provider users can authorize dynamically
 registered MCP clients (including Codex, ChatGPT, and Claude) without an
