@@ -12,6 +12,24 @@ Invite with roles on the application's access list.
 
 It is **off for every application** until an operator enables it (see [Enabling](#enabling)).
 
+## Choosing the invitation flow
+
+| Intended result | Entry point |
+| --- | --- |
+| Admit one person to the calling client | The application's invitation UI and its server-side admission API |
+| Give an application-specific entitlement on redemption | An [invite code](#codes-and-allowances) with a payload the application validates and interprets |
+| Invite someone with roles or delegated access | The provider's [application access pages](application-access-ui.md#invitations) and the application's access policy |
+
+[Embedding the provider](embedded-mode.md) changes where it runs. It does not enable the
+invitation API or grant the host permission to write identity records directly. Configure
+the embedded provider's `application-invitations` settings and the calling client separately.
+
+The endpoints below are server APIs. An MCP connection to an application does not confer
+`invitations:admit`. If an application adds an agent workflow, keep the client credential and
+actor signing key on its server. Show the recipient, target application and requested access to
+the signed-in inviter before sending. Recheck authority at confirmation, including any
+[provider invite rules](#who-may-invite).
+
 ## Trust model
 
 - **The application authenticates as itself**: an OAuth 2.0 client credentials access token for its
@@ -19,8 +37,8 @@ It is **off for every application** until an operator enables it (see [Enabling]
 - **It names the person asking** in a signed actor assertion (RS256, a key pair the application
   holds, its public half pinned here). The provider checks that this person is an active provider
   account with a current grant to the calling client.
-- **The provider relies on the application's own authority check.** No provider permission is
-  required of the actor; the application must decide, before calling, that the actor may invite.
+- **Check the actor's invitation authority.** The application decides who may invite when the
+  provider has no active invite rules. When rules are in force, the provider enforces them too.
 - **Admission only, to the calling client only.** The invitation carries no roles, and acceptance
   grants the client that requested it and nothing else: not the application's other clients, not any
   other application. An application can read, resend and revoke only invitations requested through
