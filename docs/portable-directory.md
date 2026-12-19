@@ -177,7 +177,9 @@ php artisan identity:directory-import --input="$PRIVATE_DIR/provider-directory.j
 
 The target must be fresh: no existing directory identities, clients, registrations,
 invitations, tombstones or live credentials are adopted. All rows and the import
-receipt commit atomically. A fixed receipt primary key prevents concurrent imports
+receipt commit atomically, including the conversion of legacy grants, group links
+and delegated roles. The saved report includes the conversion counts.
+A fixed receipt primary key prevents concurrent imports
 of different snapshots from merging disjoint identities. Another archive is refused.
 
 Identifier floors are raised before row writes because MariaDB/MySQL's
