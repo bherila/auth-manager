@@ -22,7 +22,7 @@ final class WorkspaceRoleRoster
     public function members(int $groupId, string $application, string $owner): array
     {
         // A surrounding repeatable-read transaction may already have a stale snapshot.
-        if (DB::getDriverName() === 'mysql' && DB::transactionLevel() !== 0) {
+        if (in_array(DB::getDriverName(), ['mysql', 'mariadb'], true) && DB::transactionLevel() !== 0) {
             throw new RuntimeException('Read the roster outside any existing transaction.');
         }
 

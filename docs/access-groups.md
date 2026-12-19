@@ -123,7 +123,9 @@ auto-join off throughout. Before deleting a role group, empty it and verify revo
 
 An authorized server-side integration calls
 `WorkspaceRoleRoster::members($groupId, $applicationKey, $sponsorSubject)` for a
-complete snapshot. Pin all three arguments in trusted configuration. The sponsor must
+complete snapshot. On MySQL and MariaDB, call it outside any existing transaction so
+the directory lock precedes the first snapshot read. Pin all three arguments in
+trusted configuration. The sponsor must
 hold permission in the application. The roster contains active, non-test group members
 with current application grants, excluding the sponsor. Bind by issuer and subject.
 Treat an exception as an unavailable snapshot, alert and retry. Never substitute an
