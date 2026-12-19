@@ -79,6 +79,31 @@ final class TestLoginAuthenticationTest extends TestCase
         $this->postJson('/api/passkeys/register/options')->assertForbidden();
     }
 
+    public function test_synthetic_sign_in_by_email_grants_no_account_or_mailbox_proof(): void
+    {
+        config(['auth-manager.sign_in.code_only' => true]);
+        $user = $this->syntheticUser(['email_verified_at' => null]);
+        $this->postJson('/login/email-code', ['email' => $user->email])->assertOk();
+        Mail::assertSent(TwoFactorLoginMail::class, 1);
+        $attempt = TwoFactorAttempt::sole();
+        $this->assertTrue($attempt->wasMailedTo($user->email));
+        $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $attempt->token, 'code' => $attempt->code])->assertOk();
+
+        $this->assertAuthenticatedAs($user);
+        $this->assertNull($user->refresh()->email_verified_at);
+        $this->assertNull($user->email_proven_at);
+        $this->assertFalse(session()->has(RequireRecentPasskeyAuthentication::SESSION_KEY));
+        $this->assertFalse(RequireRecentPasskeyAuthentication::hasRecentLocalAuthentication(request()));
+        $this->postJson('/api/passkeys/register/options')->assertForbidden();
+        $this->deleteJson('/api/passkeys/1')->assertForbidden();
+    }
+
+    public function test_synthetic_logins_do_not_enable_the_shared_test_code_on_staging(): void
+    {
+        $this->assertSame(['local', 'testing'], config('bherila-auth.two_factor.test_code_environments'));
+        $this->assertFalse((bool) $this->syntheticUser()->getAttribute('is_test'));
+    }
+
     /** @return array<string, array{bool, bool}> */
     public static function signInSettings(): array
     {

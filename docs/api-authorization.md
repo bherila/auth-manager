@@ -1,8 +1,10 @@
 # API authorization: the provider as authorization server for application APIs
 
-**Status: Approved (owner, 2026-10-27)**, after an independent adversarial review (see Review dispositions). Only the
-sign-in authentication context is implemented (section 2, slice P2, without the catalog's
-`requires_recent_authentication`); nothing else here is. This replaces the direction of #68
+**Status: Approved (owner, 2026-10-27)**, after an independent adversarial review (see Review dispositions). The sign-in authentication
+context (P2, except catalog requirements) and the catalog loader, checker and
+public metadata (P1) and the API signing key set (P3) are implemented.
+An opt-in pilot issues tokens for connection-only MCP resources.
+The wider catalog rollout below remains planned. This replaces the direction of #68
 (retire the `resource` profile): its pieces become the starting point instead.
 
 ## Summary
@@ -250,6 +252,20 @@ validator therefore rejects them on two independent checks (`typ` and `aud`). To
 APIs are never accepted by the provider's own API routes, which keep Passport's guard.
 
 ### Signing keys
+
+Run the following commands only in the provider deployment. With a configured,
+enabled API, check the issuer's `/.well-known/jwks.json` after generation.
+Embedded installations include the mount prefix. Only the public set is served.
+
+1. Run `php artisan auth-manager:apis:keys:generate` to publish the next public key.
+2. Allow at least one hour for relying applications to see it. Run
+   `php artisan auth-manager:apis:keys:activate <kid>` using the printed public key ID.
+3. After more than 15 minutes, run `php artisan auth-manager:apis:keys:retire <old-kid>`.
+   Retirement removes the old key from the public set and deletes its private file.
+
+For an emergency replacement, `activate <kid> --emergency` immediately removes
+the current key as it activates the replacement. Also deploy the denied key ID to
+relying applications to cover cached public keys. Browser sign-in uses a separate pair.
 
 - **A dedicated API-token key set per instance**, separate from Passport's sign-in key and
   from delegated-access keys, under the private storage root that deploys never transfer

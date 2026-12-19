@@ -12,6 +12,7 @@ It is what leaves the provider, everywhere an application sees an account:
 | Edge | Field |
 | --- | --- |
 | Sign-in identity, `GET /api/oauth/user` | `sub` |
+| Provider API access token | signed JWT `sub` |
 | Identity status, `POST /api/reconciliation/identity-status` | request `subject`, response `subject` |
 | Profile refresh, `POST /api/reconciliation/identity-profile` | request `subject`, response `subject` |
 | Tombstone feed, `GET /api/reconciliation/identity-tombstones` | `data[].subject` (`identity_tombstones.provider_subject`) |

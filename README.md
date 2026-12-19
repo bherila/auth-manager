@@ -127,9 +127,13 @@ the environment contract, OAuth metadata, dynamic client registration, and
 introspection configuration.
 
 [`docs/api-authorization.md`](docs/api-authorization.md) is the approved
-(not yet implemented) design for making the provider the authorization server for
+design for making the provider the authorization server for
 relying applications' APIs: per-API audiences and scope catalogs, provider-side
 consent, and locally validated JWT access tokens.
+
+The [MCP pilot](docs/agent-pilot.md) enables renewable access to individual
+applications. It requires explicit deployment configuration and separate signing keys.
+Existing issuers and browser sign-in stay in place by default.
 
 ## Embedded mode
 

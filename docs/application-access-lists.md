@@ -83,6 +83,22 @@ An OAuth client that belongs to no registered application has no list: it is rea
 per-person grant an administrator makes on the person's page, and groups can't reach it. Register
 the application to manage it with groups and built-in principals.
 
+## Clean up redundant sign-in rules
+
+In **Applications → Security**, apply or discard pending edits, then select **Clean up ACL**.
+The button appears when **Authenticated Users** or **Everyone** allows sign-in. Review the
+account list and the covering rule. Cancel to keep the current entries, or confirm the count
+to remove the individual sign-in allows in one transaction.
+
+Cleanup preserves current grants, tokens and admission history. Denies, group rules,
+test logins, deleted accounts, invitation permissions and administration permissions stay
+in place. The provider records each removal in the audit log. If sign-in rules or the
+affected accounts change before confirmation, preview again.
+
+**Removing the broad rule later can take away access.** Cleanup does not restore the old
+individual entries. If particular people must retain access independently, add them to a
+group with its own sign-in allow before narrowing the broad rule.
+
 ## Sign-up
 
 Sign-up ([application sign-up](application-registration.md)) needs the operator to list the

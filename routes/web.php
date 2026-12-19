@@ -183,6 +183,8 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
         Route::get('/access-lists', [AccessListAdminController::class, 'applications']);
         Route::prefix('/applications/{application:key}/access')->group(function (): void {
             Route::get('/', [AccessListAdminController::class, 'index']);
+            Route::get('/cleanup', [AccessListAdminController::class, 'previewCleanup']);
+            Route::post('/cleanup', [AccessListAdminController::class, 'cleanup'])->middleware('throttle:10,1,auth-manager.access-cleanup');
             Route::put('/entries', [AccessListAdminController::class, 'update']);
             Route::delete('/entries/{entry}', [AccessListAdminController::class, 'destroy'])->whereNumber('entry');
             Route::get('/effective/{user}', [AccessListAdminController::class, 'effective'])->whereNumber('user');

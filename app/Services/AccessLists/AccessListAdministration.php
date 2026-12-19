@@ -81,6 +81,57 @@ class AccessListAdministration
     }
 
     /**
+     * Preview under the same locks as apply. Only the two universal sign-in rules
+     * cover ordinary users independently of future group or administrator changes.
+     *
+     * @return array{revision:string,people:list<string>,removed:int,coverage:?string}
+     */
+    public function cleanup(Request $request, User $actor, RegisteredApplication $application, ?string $revision = null): array
+    {
+        return DB::transaction(function () use ($request, $actor, $application, $revision): array {
+            $users = $this->administrators->lockDirectory()->keyBy('id');
+            $this->administrators->actor($users, $actor, $request);
+            $entries = ApplicationAccessEntry::query()
+                ->where('registered_application_id', $application->getKey())
+                ->where('verb', ApplicationAccessEntry::VERB_ACCESS)
+                ->orderBy('id')->lockForUpdate()->get();
+            $coverage = $entries->first(static fn (ApplicationAccessEntry $entry): bool => $entry->effect === ApplicationAccessEntry::EFFECT_ALLOW
+                && in_array($entry->principal, ApplicationAccessEntry::ALLOW_ONLY_PRINCIPALS, true));
+            $candidates = $entries->filter(static function (ApplicationAccessEntry $entry) use ($coverage, $users): bool {
+                $user = $users->get($entry->subject);
+
+                return $coverage !== null && $entry->principal === ApplicationAccessEntry::PRINCIPAL_PERSON
+                    && $entry->effect === ApplicationAccessEntry::EFFECT_ALLOW
+                    && $user instanceof User && ! $user->trashed() && ! $user->isTestLogin();
+            });
+            $people = $candidates->map(static fn (ApplicationAccessEntry $entry): string => (string) $users[$entry->subject]->email)->values()->all();
+            $digest = hash('sha256', json_encode([$application->getKey(), $actor->getKey(), $entries->map($this->describe(...)), $candidates->modelKeys(), $people], JSON_THROW_ON_ERROR));
+            $removed = 0;
+            if ($revision !== null) {
+                abort_unless(hash_equals($digest, $revision), 409, 'Sign-in rules changed. Preview cleanup again.');
+                // The universal allow and every deny stay in place. Only direct
+                // markers change. Never repair unrelated grant drift in cleanup.
+                foreach ($candidates->chunk(400) as $batch) {
+                    $deleted = ApplicationAccessEntry::query()->where('registered_application_id', $application->getKey())
+                        ->whereKey($batch->modelKeys())->delete();
+                    abort_unless($deleted === $batch->count(), 409);
+                    $removed += $deleted;
+                    DB::table('oauth_client_grants')->whereIn('oauth_client_id', $this->lists->clientIds($application))
+                        ->whereIn('subject', $batch->pluck('subject'))->where('direct', true)
+                        ->update(['direct' => false, 'updated_at' => now()]);
+                    foreach ($batch as $entry) {
+                        $this->record($request, $actor, self::EVENT_ENTRY_REMOVED, $application, [
+                            'entry' => $this->describe($entry), 'cleanup' => true, 'granted' => [], 'revoked' => [],
+                        ]);
+                    }
+                }
+            }
+
+            return ['revision' => $digest, 'people' => $people, 'removed' => $removed, 'coverage' => $coverage?->principal];
+        }, 3);
+    }
+
+    /**
      * Resolve the target under the same directory lock as the browser. Never attribute a
      * console operation to a provider user. Previews do not even temporarily write entries.
      *
