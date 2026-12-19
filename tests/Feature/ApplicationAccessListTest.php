@@ -11,10 +11,12 @@ use BWH\AuthManager\Services\AccessLists\LegacyAccessUpgrade;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryArchive;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
 use BWH\AuthManager\Services\OAuthClientGrantService;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /** Application access lists decide sign-in and are materialized into ordinary grants. */
@@ -434,6 +436,44 @@ class ApplicationAccessListTest extends TestCase
         $this->assertFalse($this->allows($denied, $clientId));
         $this->assertArrayHasKey('application_access_entries', $archive['payload']['sequence_floors']);
         $this->artisan('auth-manager:access-lists', ['action' => 'diff', 'application' => $application->key])->assertSuccessful()->run();
+    }
+
+    /** @return array<string, array{string}> */
+    public static function legacyConversionFailures(): array
+    {
+        return [
+            'access list activation' => ['access_list_enabled_at ON registered_applications'],
+            'delegated role conversion' => ['user_role ON users'],
+        ];
+    }
+
+    #[DataProvider('legacyConversionFailures')]
+    public function test_failed_legacy_conversion_leaves_a_fresh_target_and_retry_saves_the_final_report(string $update): void
+    {
+        [$application, $clientId] = $this->application(legacy: true);
+        $person = User::factory()->create(['user_role' => 'user,access-view:'.$application->key]);
+        $this->legacyGrant($person, $clientId, direct: true);
+        $archive = DirectoryArchive::decode(DirectoryArchive::encode(app(DirectoryTransfer::class)->snapshot()));
+        $this->migrateTarget();
+        $transfer = app(DirectoryTransfer::class);
+
+        // Fail after entries have been inserted, on the isolated SQLite target.
+        DB::unprepared("CREATE TRIGGER fail_conversion BEFORE UPDATE OF {$update} BEGIN SELECT RAISE(ABORT, 'conversion interrupted'); END");
+        try {
+            $transfer->import($archive['checksum'], $archive['payload'], true);
+            $this->fail('Expected the conversion to be interrupted.');
+        } catch (QueryException $exception) {
+            $this->assertStringContainsString('conversion interrupted', $exception->getMessage());
+        }
+        foreach (['directory_imports', 'users', 'registered_applications', 'application_access_entries'] as $table) {
+            $this->assertDatabaseCount($table, 0, 'list-copy-target');
+        }
+
+        DB::unprepared('DROP TRIGGER fail_conversion');
+        $report = $transfer->import($archive['checksum'], $archive['payload'], true);
+        $this->assertSame(1, $report['access_lists_created']);
+        $this->assertSame(1, $report['delegated_roles_moved']);
+        $this->assertSame(array_replace($report, ['already_imported' => 1]), $transfer->import($archive['checksum'], $archive['payload'], true));
     }
 
     public function test_a_version_4_archive_is_moved_onto_access_lists_on_import(): void

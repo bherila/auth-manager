@@ -202,7 +202,8 @@ final class DirectoryTransfer
         foreach ($payload['sequence_floors'] as $name => $floor) {
             $sequence->raiseTo($this->table($name), $floor);
         }
-        $db->transaction(function () use ($db, $tables, $checksum, $report): void {
+
+        return $db->transaction(function () use ($db, $tables, $checksum, $report): array {
             $this->assertFresh($db);
             // A fixed primary key serializes competing imports even when their
             // snapshots contain disjoint IDs under MariaDB repeatable-read.
@@ -223,20 +224,26 @@ final class DirectoryTransfer
                     $db->table($this->table($name))->insert($chunk);
                 }
             }
-        });
-        // An archive from before access lists were the only model still carries grants and
-        // group links: move them onto lists, as the migration did for this directory.
-        $upgrade = app(LegacyAccessUpgrade::class);
-        if ($upgrade->pending()) {
-            $report['access_lists_created'] = count($upgrade->run()['applications']);
-        }
-        // Its delegated-administration roles move onto those lists too.
-        $roles = app(DelegatedRolesUpgrade::class);
-        if ($roles->pending()) {
-            $report['delegated_roles_moved'] = $roles->run()['people'];
-        }
+            // An archive from before access lists were the only model still carries grants and
+            // group links: move them onto lists, as the migration did for this directory.
+            $upgrade = app(LegacyAccessUpgrade::class);
+            if ($upgrade->pending()) {
+                $report['access_lists_created'] = count($upgrade->run()['applications']);
+            }
+            // Its delegated-administration roles move onto those lists too.
+            $roles = app(DelegatedRolesUpgrade::class);
+            if ($roles->pending()) {
+                $report['delegated_roles_moved'] = $roles->run()['people'];
+            }
 
-        return $report;
+            // Keep the fixed receipt key reserved from the start, but save the final counts
+            // before committing. A conversion failure must leave no receipt or imported rows.
+            $db->table('directory_imports')->where('id', 1)->update([
+                'report' => json_encode($report, JSON_THROW_ON_ERROR),
+            ]);
+
+            return $report;
+        });
     }
 
     /** @param array<string, mixed> $payload @return array<string, list<array<string, string|null>>> */
