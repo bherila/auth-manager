@@ -388,3 +388,14 @@ application's own delegated-access endpoint. Who may use them is set on the same
 Fine-grained authorization and domain data: workspaces, practice access, followers, roles,
 approval and age rules, bans inside the application. An application may still refuse a person the
 provider admits.
+
+### Reviewing referrals
+
+On an application's access list, choose **Show invitation tree and history**.
+The tree uses first admissions, including people who later lost access. A missing
+inviter leaves a root. Look at **Effective access** to check current permissions.
+Only provider administrators can open the report. It is loaded on demand for one
+application, covers up to 5,000 admissions and shows the latest 50 invitation
+statuses separately. The interactive tree refuses larger directories rather than
+reporting partial counts. No recipient address, redemption payload or link is returned.
+For application-scoped agent access, see [Invitation reports over MCP](invitation-agent.md).

@@ -48,6 +48,14 @@ class ApplicationAdmissionsTest extends TestCase
 
         $this->assertDatabaseHas('application_admissions', ['subject' => $person->id, 'source' => 'invitation', 'source_id' => '42', 'invited_by' => $inviter->id]);
 
+        $tree = '/api/admin/applications/synthetic-app/access/referrals';
+        $this->actingAs($person)->getJson($tree)->assertForbidden();
+        $outsider = User::factory()->create(['name' => 'Outside Member']);
+        $response = $this->actingAs($this->admin)->getJson($tree)->assertOk()
+            ->assertJsonFragment(['id' => $person->id, 'parent' => $inviter->id, 'source' => 'invitation'])
+            ->assertDontSee($outsider->name)->assertDontSee($person->email);
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
+
         $group = (int) $this->actingAs($this->admin)->postJson('/api/admin/groups', ['name' => 'Staff', 'description' => null])->json('group.id');
         $this->actingAs($this->admin)->putJson("/api/admin/groups/{$group}/members/{$person->id}")->assertOk();
         $this->actingAs($this->admin)->putJson('/api/admin/applications/synthetic-app/access/entries', ['principal' => 'group', 'group_id' => $group, 'effect' => 'allow'])->assertOk();

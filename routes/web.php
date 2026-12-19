@@ -21,6 +21,7 @@ use BWH\AuthManager\Http\Controllers\HomeController;
 use BWH\AuthManager\Http\Controllers\IdentityLifecycleController;
 use BWH\AuthManager\Http\Controllers\ImpersonationAdminController;
 use BWH\AuthManager\Http\Controllers\InvitationAcceptanceController;
+use BWH\AuthManager\Http\Controllers\InvitationAgentController;
 use BWH\AuthManager\Http\Controllers\InviteCodeController;
 use BWH\AuthManager\Http\Controllers\LinkedIdentityAdminController;
 use BWH\AuthManager\Http\Controllers\LinkedIdentityController;
@@ -183,6 +184,9 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
         Route::get('/access-lists', [AccessListAdminController::class, 'applications']);
         Route::prefix('/applications/{application:key}/access')->group(function (): void {
             Route::get('/', [AccessListAdminController::class, 'index']);
+            Route::post('/invitation-agent', [InvitationAgentController::class, 'connect'])->middleware('throttle:5,1,auth-manager.invitation-agent.connect');
+            Route::delete('/invitation-agent', [InvitationAgentController::class, 'revoke'])->middleware('throttle:15,1,auth-manager.invitation-agent.revoke');
+            Route::get('/referrals', [AccessListAdminController::class, 'referrals'])->middleware('throttle:30,1,auth-manager.referrals');
             Route::get('/cleanup', [AccessListAdminController::class, 'previewCleanup']);
             Route::post('/cleanup', [AccessListAdminController::class, 'cleanup'])->middleware('throttle:10,1,auth-manager.access-cleanup');
             Route::put('/entries', [AccessListAdminController::class, 'update']);

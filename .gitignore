@@ -33,3 +33,4 @@ Thumbs.db
 /public/branding/
 
 __pycache__/
+/bootstrap/invitation-agent/

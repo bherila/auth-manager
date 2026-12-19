@@ -29,7 +29,9 @@ See [application sign-up](docs/application-registration.md).
 Each application can have an [access list](docs/application-access-lists.md) deciding who
 may sign in and who may invite. The same document covers admissions, invite allowances,
 invite codes (provider-owned or created by the application, with an optional payload)
-and the redemption ledger applications read with their client credentials.
+and the redemption ledger applications read with their client credentials. Provider administrators
+can inspect first admissions in a searchable invitation tree or connect a read-only
+[invitation reporting agent](docs/invitation-agent.md).
 
 Provider administrators manage applications, their access lists and icons on one
 **Applications** page, browse and export the [audit log](docs/audit-log.md), and move between

@@ -13,6 +13,7 @@ use BWH\AuthManager\Services\AccessLists\AccessListAdministration;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\AccessLists\InviteAuthority;
 use BWH\AuthManager\Services\AccessLists\InviteCodes;
+use BWH\AuthManager\Services\InvitationAgent\InvitationReport;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -74,6 +75,12 @@ class AccessListAdminController extends Controller
     public function index(RegisteredApplication $application): JsonResponse
     {
         return response()->json($this->payload($application));
+    }
+
+    /** Read first admissions separately from the editable access list. No invitation links or addresses. */
+    public function referrals(RegisteredApplication $application): JsonResponse
+    {
+        return response()->json(app(InvitationReport::class)->read($application))->header('Cache-Control', 'private, no-store');
     }
 
     public function previewCleanup(Request $request, RegisteredApplication $application): JsonResponse

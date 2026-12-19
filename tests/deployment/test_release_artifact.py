@@ -39,7 +39,8 @@ PNPM = r'''#!/usr/bin/env bash
 set -euo pipefail
 case "$*" in
   'install --frozen-lockfile') mkdir -p node_modules/example && touch node_modules/example/index.js ;;
-  'run build') mkdir -p public/build/assets public/branding
+  'run build') mkdir -p public/build/assets public/branding bootstrap/invitation-agent
+               touch bootstrap/invitation-agent/runner.cjs
                printf '{}\n' >public/build/manifest.json
                printf 'body{}\n' >public/build/assets/app.css
                printf 'private\n' >public/branding/logo.svg ;;
@@ -116,7 +117,7 @@ class ReleaseArtifactTest(unittest.TestCase):
 
         self.assertEqual(revision, self.commit + '\n')
         for expected in ('artisan', 'app/Example.php', 'bootstrap/cache/packages.php', 'config/app.php',
-                         'database/migrations/0001_example.php', 'public/build/manifest.json',
+                         'database/migrations/0001_example.php', 'public/build/manifest.json', 'bootstrap/invitation-agent/runner.cjs',
                          'resources/views/example.blade.php', 'routes/web.php', 'vendor/autoload.php',
                          'composer.json', 'composer.lock'):
             self.assertIn(expected, members)
@@ -202,7 +203,7 @@ class SourceArchiveTest(ReleaseArtifactTest):
             manifest = json.loads(bundle.read('composer.json'))
 
         self.assertEqual(manifest['version'], '1.2.3')
-        for expected in ('composer.json', 'artisan', 'app/Example.php', 'public/build/manifest.json',
+        for expected in ('composer.json', 'artisan', 'app/Example.php', 'public/build/manifest.json', 'bootstrap/invitation-agent/runner.cjs',
                          'public/deployment-revision.txt', 'tests/ExampleTest.php'):
             self.assertIn(expected, names)
         for name in names:

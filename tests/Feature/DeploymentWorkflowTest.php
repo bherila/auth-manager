@@ -17,6 +17,14 @@ class DeploymentWorkflowTest extends TestCase
         $this->workflow = $workflow;
     }
 
+    public function test_both_standalone_profiles_receive_the_private_invitation_runner(): void
+    {
+        $this->assertStringContainsString("name: invitation-runner\n          path: bootstrap/invitation-agent/runner.cjs", $this->workflow);
+        foreach ([$this->job('  deploy:', '  deploy_resource:'), $this->job('  deploy_resource:')] as $job) {
+            $this->assertStringContainsString("name: invitation-runner\n          path: bootstrap/invitation-agent/", $job);
+        }
+    }
+
     public function test_both_deployments_pin_the_v2_action_and_use_atomic_releases(): void
     {
         foreach ([$this->job('  deploy:', '  deploy_resource:'), $this->job('  deploy_resource:')] as $job) {
