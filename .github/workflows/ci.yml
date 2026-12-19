@@ -58,6 +58,15 @@ jobs:
           path: public/build/
           retention-days: 2
 
+      - name: Upload private invitation runner
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: invitation-runner
+          path: bootstrap/invitation-agent/runner.cjs
+          if-no-files-found: error
+          retention-days: 2
+
   mariadb:
     name: MariaDB engine tests
     runs-on: ubuntu-24.04-arm
@@ -195,6 +204,12 @@ jobs:
           name: frontend-build
           path: public/build/
 
+      - name: Download private invitation runner
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: invitation-runner
+          path: bootstrap/invitation-agent/
+
       - name: Deploy with the shared cPanel action
         uses: bherila/shared-cpanel-deployment@2093f492aa232b61a305f7fd188192d1c5c6117b # v2.8.0
         with:
@@ -274,6 +289,12 @@ jobs:
         with:
           name: frontend-build
           path: public/build/
+
+      - name: Download private invitation runner
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: invitation-runner
+          path: bootstrap/invitation-agent/
 
       - name: Deploy with the shared cPanel action
         uses: bherila/shared-cpanel-deployment@2093f492aa232b61a305f7fd188192d1c5c6117b # v2.8.0
