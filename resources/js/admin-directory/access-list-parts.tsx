@@ -1,3 +1,4 @@
+import { InvitationTree } from 'bwh-auth';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useConfirm } from '@/components/confirm-dialog';
@@ -125,6 +126,108 @@ export function PersonSearch({ id, label, onPick }: { id: string; label: string;
   );
 }
 
+function InvitationConnection({ base }: { base: string }) {
+  const confirm = useConfirm();
+  const [connection, setConnection] = useState<{ endpoint: string; token: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function change(create: boolean) {
+    if (create && !await confirm({
+      title: 'Share this application’s invitation report?',
+      description: 'The client can read member names, referral relationships, invite permissions, balances and invitation status for ten minutes. It cannot send invitations. A new connection replaces your previous one for this application.',
+      confirmLabel: 'Create read-only connection',
+    })) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      if (create) {
+        const result = await fetchWrapper.post(`${base}/invitation-agent`, { consent: true });
+        if (!result?.token || !result?.endpoint) throw new Error();
+        setConnection(result);
+      } else {
+        const result = await fetchWrapper.delete(`${base}/invitation-agent`, {});
+        if (!result?.revoked) throw new Error();
+        setConnection(null);
+        setMessage('Your invitation connection is revoked.');
+      }
+    } catch (error) {
+      setMessage(typeof error === 'string' ? error : 'Connection request failed. Sign in again and retry.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <h4 className="text-sm font-medium">Read-only MCP · Code Mode</h4>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" disabled={busy} onClick={() => void change(true)}>Connect for 10 minutes</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => void change(false)}>Revoke connection</Button>
+      </div>
+      {connection && (
+        <div className="space-y-2 text-sm">
+          <p>Streamable HTTP endpoint</p>
+          <code className="break-all">{window.location.origin}{connection.endpoint}</code>
+          <p>Copy the token into the private bearer field of a trusted client. Keep it out of chat and shared settings.</p>
+          <Label>One-time display <Input type="password" autoComplete="off" readOnly value={connection.token} onFocus={event => event.target.select()} /></Label>
+          <Button type="button" variant="outline" onClick={() => setConnection(null)}>Hide token</Button>
+        </div>
+      )}
+      {message && <p role="status">{message}</p>}
+    </div>
+  );
+}
+
+interface ReferralReport {
+  members: Array<{ id: number; label: string; parent: number | null; admitted: string | null; source: string | null }>;
+  history: Array<{ id: number; status: string; sent: string | null }>;
+}
+
+function Referrals({ base }: { base: string }) {
+  const [report, setReport] = useState<ReferralReport | null>(null);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function load() {
+    setPending(true);
+    setFailed(false);
+    try {
+      const data: ReferralReport = await fetchWrapper.get(`${base}/referrals`);
+      if (!Array.isArray(data?.members) || !Array.isArray(data.history)) throw new Error();
+      setReport(data);
+    } catch {
+      setFailed(true);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      {report === null ? (
+        <Button type="button" variant="outline" disabled={pending} onClick={() => void load()}>
+          {pending ? 'Loading invitation history…' : 'Show invitation tree and history'}
+        </Button>
+      ) : (
+        <>
+          <Button type="button" variant="outline" onClick={() => setReport(null)}>Hide invitation history</Button>
+          <p className="text-muted-foreground text-sm">First admissions include former members. Check effective access for current permissions.</p>
+          <div className="max-h-96 overflow-auto rounded-md border p-3 text-sm">
+            <InvitationTree members={report.members} details={m => m.admitted && <small> · {m.admitted} · {m.source}</small>} />
+          </div>
+          <h4 className="font-medium">Latest invitations (up to 50)</h4>
+          {report.history.length === 0 ? <p>No invitations recorded.</p> :
+            <ol className="max-h-64 overflow-auto text-sm">{report.history.map(row => (
+              <li key={row.id}>#{row.id} · {row.sent} · {row.status}</li>
+            ))}</ol>}
+        </>
+      )}
+      {failed && <p role="alert">Could not load invitation history.</p>}
+    </div>
+  );
+}
+
 export interface InviteRulesProps {
   summary: AccessListSummary;
   list: AccessListResponse;
@@ -185,6 +288,8 @@ export function InviteRules({ summary, list, groups, base, busy, run }: InviteRu
 
   return (
     <section className="border-border space-y-4 rounded-md border p-3" data-test="admin-invite-rules">
+      <Referrals key={base} base={base} />
+      <InvitationConnection key={base + "/agent"} base={base} />
       <div>
         <h3 className="text-sm font-medium">Who may invite</h3>
         <p className="text-muted-foreground text-xs">

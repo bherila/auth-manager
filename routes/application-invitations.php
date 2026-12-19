@@ -2,6 +2,7 @@
 
 use BWH\AuthManager\Http\Controllers\ApplicationInvitationController;
 use BWH\AuthManager\Http\Controllers\ApplicationInviteAdministrationController;
+use BWH\AuthManager\Http\Controllers\InvitationMcpController;
 use BWH\AuthManager\Http\Middleware\AuthenticateApplicationInvitationRequest;
 use BWH\AuthManager\Support\Mount;
 use Illuminate\Support\Facades\Route;
@@ -43,3 +44,7 @@ Route::prefix('/api/application-invite-allowances')
         Route::post('/set', [ApplicationInviteAdministrationController::class, 'setAllowance'])->name('application-invite-allowances.set');
         Route::post('/remove', [ApplicationInviteAdministrationController::class, 'removeAllowance'])->name('application-invite-allowances.remove');
     });
+
+// Keep the stateless agent transport outside the browser session and client-credentials API.
+Route::post('/api/mcp/invitations', InvitationMcpController::class)
+    ->middleware([Mount::apiMiddleware(), 'throttle:60,1,auth-manager.invitation-agent'])->name('invitation-agent');

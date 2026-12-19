@@ -7,6 +7,8 @@
  * public key in `keys_environment`. Neither has a default.
  */
 return [
+    // Optional absolute executable when the PHP worker cannot find Node on PATH.
+    'agent_node' => env('AUTH_MANAGER_INVITATION_NODE'),
     // Comma-separated registry keys of the applications that may request admission invitations.
     // Empty or unset: none may. Listing one changes no other.
     'applications' => array_values(array_filter(array_map('trim', explode(',', (string) env('AUTH_MANAGER_APPLICATION_INVITATIONS', ''))))),
