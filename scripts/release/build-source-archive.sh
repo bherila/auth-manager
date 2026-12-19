@@ -68,7 +68,7 @@ pnpm run build
 
 printf '%s\n' "$commit" >public/deployment-revision.txt
 
-for required in composer.json public/build/manifest.json; do
+for required in composer.json public/build/manifest.json bootstrap/invitation-agent/runner.cjs; do
     [ -f "$required" ] || fail "the build did not produce $required."
 done
 
@@ -120,7 +120,7 @@ with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as arch
 PY
 
 listing=$(python3 -I -c 'import sys, zipfile; print("\n".join(zipfile.ZipFile(sys.argv[1]).namelist()))' "$output/$name")
-for entry in composer.json artisan public/build/manifest.json public/deployment-revision.txt; do
+for entry in composer.json artisan public/build/manifest.json bootstrap/invitation-agent/runner.cjs public/deployment-revision.txt; do
     grep -qxF "$entry" <<<"$listing" || fail "the archive is missing $entry."
 done
 if grep -E '^(vendor|node_modules|storage|\.git|\.github)(/|$)|(^|/)\.env$|^public/branding(/|$)' <<<"$listing" >/dev/null; then

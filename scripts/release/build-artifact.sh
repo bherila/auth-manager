@@ -79,7 +79,7 @@ excludes=(.env .deploy-release .db-credentials public/branding public/hot public
 for forbidden in .env bootstrap/cache/config.php public/hot; do
     [ ! -e "$forbidden" ] || fail "the build produced $forbidden."
 done
-for required in vendor/autoload.php public/build/manifest.json; do
+for required in vendor/autoload.php public/build/manifest.json bootstrap/invitation-agent/runner.cjs; do
     [ -f "$required" ] || fail "the build did not produce $required."
 done
 unusual=$(find "${paths[@]}" ! -type f ! -type d -print -quit)
@@ -98,7 +98,7 @@ done
 
 # Check the archive itself, not only the staging tree it came from.
 listing=$("$tar_binary" --list --gzip --file="$output/$name")
-for entry in artisan vendor/autoload.php public/build/manifest.json public/deployment-revision.txt; do
+for entry in artisan vendor/autoload.php public/build/manifest.json bootstrap/invitation-agent/runner.cjs public/deployment-revision.txt; do
     grep -qxF "$entry" <<<"$listing" || fail "the archive is missing $entry."
 done
 if grep -E '^(storage|node_modules|tests|\.git|\.github)(/|$)|(^|/)\.env$|^public/branding(/|$)' <<<"$listing" >/dev/null; then
