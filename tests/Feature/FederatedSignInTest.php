@@ -278,6 +278,32 @@ class FederatedSignInTest extends TestCase
         $this->assertSame(0, LinkedIdentity::query()->count());
     }
 
+    /** Without a recent local sign-in the link page offers Sign in again, which keeps the pending link and comes back to it. */
+    public function test_a_stale_session_signs_in_again_to_confirm_a_link(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+        $pending = [FederatedSignIn::PENDING_LINK_KEY => [
+            'provider_id' => $provider->id, 'issuer' => self::ISSUER, 'subject' => self::SUBJECT,
+            'email' => 'person@'.self::DOMAIN, 'email_verified' => true, 'intended' => null, 'at' => now()->timestamp,
+        ]];
+
+        $page = $this->signedIn($person, $pending)->get('/settings/linked-identities/confirm')->assertOk()
+            ->assertSee('data-test="link-sign-in-again"', false)->assertDontSee('Sign out, choose');
+        preg_match('~href="([^"]*/sign-in-again\?[^"]*)"~', $page->getContent(), $link);
+        $href = html_entity_decode($link[1] ?? '');
+        parse_str((string) parse_url($href, PHP_URL_QUERY), $query);
+        $this->assertSame(['purpose' => 'credentials', 'return' => '/settings/linked-identities/confirm'], $query);
+
+        $this->get($href)->assertRedirect(route('auth-manager.login'));
+        $this->assertSame('/sign-in-again/return', session('url.intended'));
+        $this->assertNotNull(session(FederatedSignIn::PENDING_LINK_KEY));
+
+        $this->withSession($this->fresh($person))->get('/settings/linked-identities/confirm')->assertOk()
+            ->assertDontSee('data-test="link-sign-in-again"', false)->assertSee('Link Kinship Directory');
+    }
+
     public function test_declining_the_link_returns_the_sign_in_to_where_it_was_going(): void
     {
         $this->rule($this->provider());

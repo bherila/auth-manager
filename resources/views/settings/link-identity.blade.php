@@ -27,6 +27,9 @@
                     @csrf
                     <x-ui.button type="submit" size="lg" class="w-full">Link {{ $providerName }}</x-ui.button>
                 </form>
+            @elseif ($signInAgain)
+                <p class="mt-4 text-sm" data-test="link-sign-in-again">Your sign-in here can't confirm a link. Sign in again here, and you'll come straight back to link {{ $providerName }}.</p>
+                <x-ui.button :href="$signInAgain" size="lg" class="mt-4 w-full">Sign in again</x-ui.button>
             @else
                 <p class="mt-4 text-sm">Your sign-in here didn't use a passkey or an emailed code, so it can't confirm a link. Sign out, choose {{ $providerName }} on the sign-in page again, then sign in here with a passkey or an emailed code.</p>
             @endif

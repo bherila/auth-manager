@@ -185,6 +185,9 @@ Linking needs both halves in the same browser: the upstream sign-in, and a fresh
 the proof managing passkeys needs. It is refused for a test login, an emergency-access
 administrator, an account already linked at that provider, and an upstream identity that was ever
 linked. Start linking while signed out. A signed-in reauthentication must return to the same account.
+When the local sign-in is not recent enough, the confirmation page offers
+[Sign in again](account-security.md#signing-in-again), which keeps the pending link and returns to
+the page; an account that must sign in through its organization is told to sign out instead.
 
 ## Emergency access
 

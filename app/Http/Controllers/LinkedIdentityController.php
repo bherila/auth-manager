@@ -6,7 +6,9 @@ use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\IdentityProvider;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Federation\LinkedIdentities;
+use BWH\AuthManager\Support\FreshSignIn;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -41,6 +43,11 @@ class LinkedIdentityController extends Controller
             'providerName' => $provider->display_name,
             'upstreamEmail' => $pending['email'],
             'fresh' => RequireRecentPasskeyAuthentication::hasRecentLocalAuthentication($request),
+            // A local sign-in keeps the pending link, so Sign in again comes back here to finish it.
+            // An account that must sign in through its organization cannot sign in again here.
+            'signInAgain' => app(FederationPolicy::class)->required($request->user()) === null
+                ? route('auth-manager.sign-in-again', ['purpose' => FreshSignIn::CREDENTIALS, 'return' => route('auth-manager.settings.linked-identities.confirm', absolute: false)], absolute: false)
+                : null,
         ]);
     }
 

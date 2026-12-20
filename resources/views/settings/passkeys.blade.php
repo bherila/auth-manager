@@ -16,9 +16,8 @@
                 Add or remove passkeys used to sign in to this identity provider. Passkeys must be registered separately for each relying-party domain.
             </p>
             <p class="text-muted-foreground mt-2 text-sm">
-                For your security, add or remove a passkey within ten minutes of signing in.
+                For your security, adding or removing a passkey needs a recent sign-in.
             </p>
-            <a href="{{ route('auth-manager.login') }}" class="text-accent-foreground mt-3 inline-block text-sm underline">Sign in again</a>
         </header>
 
         <div id="passkey-management-mount">
