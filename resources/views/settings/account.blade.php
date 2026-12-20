@@ -21,8 +21,18 @@
         @if ($required === null)
             <section aria-labelledby="password-heading" class="rounded-xl border border-border bg-card p-6">
                 <h2 id="password-heading" class="text-lg font-semibold">Change password</h2>
-                <p class="text-muted-foreground mt-2 text-sm">Confirm your current password. Changing it signs you out of provider sessions and revokes connected application tokens. Applications may keep their own session until they next check with this provider.</p>
-                <div id="account-settings-mount" data-password-min-length="{{ config('auth-manager.password_min_length') }}" data-password-url="{{ route('auth-manager.settings.password') }}" data-login-url="{{ route('auth-manager.login') }}"></div>
+                <p class="text-muted-foreground mt-2 text-sm">Changing your password signs you out of provider sessions and revokes connected application tokens. Applications may keep their own session until they next check with this provider.</p>
+                @if ($verifiedMethod)
+                    <p class="mt-3 text-sm" role="status">You verified with {{ $verifiedMethod === 'passkey' ? 'your passkey' : 'an email code' }}. Set a new password within five minutes of signing in.</p>
+                @endif
+                @if (config('auth-manager.sign_in.verified_password_change') && !$person->isTestLogin())
+                    <form class="mt-3 text-sm" method="post" action="{{ route('auth-manager.settings.password.verify') }}">
+                        @csrf
+                        {{ $verifiedMethod ? 'Verification expired?' : 'Forgot your password?' }}
+                        <button type="submit" class="underline">Verify again with {{ config('auth-manager.sign_in.code_only') ? 'an email code or a passkey' : 'a passkey' }}</button>
+                    </form>
+                @endif
+                <div id="account-settings-mount" data-verified="{{ $verifiedMethod }}" data-password-min-length="{{ config('auth-manager.password_min_length') }}" data-password-url="{{ route('auth-manager.settings.password') }}" data-login-url="{{ route('auth-manager.login') }}"></div>
                 <noscript><p class="mt-4">Enable JavaScript to change your password.</p></noscript>
             </section>
         @endif
@@ -126,7 +136,9 @@
                         @if (config('auth-manager.sign_in.code_only'))
                             Use an emailed sign-in code from the sign-in page if you can access your account email.
                         @endif
-                        If you forgot your password, an administrator must reset it.
+                        @unless (config('auth-manager.sign_in.verified_password_change'))
+                            If you forgot your password, an administrator must reset it.
+                        @endunless
                     @endif
                     If you cannot access your email, contact an administrator. Name and email changes are administrator-managed.
                 </p>

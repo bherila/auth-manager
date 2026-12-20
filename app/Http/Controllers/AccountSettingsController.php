@@ -11,6 +11,7 @@ use BWH\AuthManager\Services\Federation\EmergencyAccessGuard;
 use BWH\AuthManager\Services\Federation\FederationLimits;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Federation\LinkedIdentities;
+use BWH\AuthManager\Services\PasswordChangeProof;
 use BWH\AuthManager\Services\TrustedDevices;
 use Closure;
 use Illuminate\Http\JsonResponse;
@@ -33,6 +34,7 @@ final class AccountSettingsController extends Controller
 
         return response()->view('settings.account', [
             'person' => $user,
+            'verifiedMethod' => app(PasswordChangeProof::class)->method($request, $user),
             'linkedIdentities' => $links,
             'required' => $required,
             'emergency' => $enabled && app(EmergencyAccessGuard::class)->isDesignated($user),
@@ -65,17 +67,25 @@ final class AccountSettingsController extends Controller
             ->with('trusted-devices-status', 'Every browser will be asked for a code at its next sign-in.');
     }
 
+    public function verifyPasswordChange(Request $request): RedirectResponse
+    {
+        abort_unless(config('auth-manager.sign_in.verified_password_change') && ! app(FederationPolicy::class)->required($request->user()), 403);
+        $request->session()->put('url.intended', route('auth-manager.settings.account'));
+
+        return redirect()->route('auth-manager.login', ['emergency' => 1])->withInput(['email' => $request->user()->email]);
+    }
+
     public function changePassword(Request $request, AccountSettingsService $settings): JsonResponse
     {
         $data = $request->validate([
-            'current_password' => ['required', 'string', 'max:1024'],
+            'current_password' => ['sometimes', 'required', 'string', 'max:1024'],
             'password' => ['required', 'string', 'min:'.config('auth-manager.password_min_length'), 'max:72', static function (string $attribute, mixed $value, Closure $fail): void {
                 if (is_string($value) && strlen($value) > 72) {
                     $fail('The password must use at most 72 UTF-8 bytes.');
                 }
             }, 'confirmed', 'different:current_password'],
         ]);
-        $settings->changePassword($request, $data['current_password'], $data['password']);
+        $settings->changePassword($request, $data['current_password'] ?? null, $data['password']);
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();

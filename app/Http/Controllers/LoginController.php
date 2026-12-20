@@ -384,6 +384,9 @@ class LoginController extends Controller
         ]);
 
         $email = trim($validated['email']);
+        if ($request->boolean('change_password') && config('auth-manager.sign_in.verified_password_change') && ! $request->session()->has(EnforceAuthenticationRequest::SESSION_KEY)) {
+            $request->session()->put('url.intended', route('auth-manager.settings.account'));
+        }
         $remember = $request->boolean('remember');
         $user = User::firstHoldingEmail(User::query(), $email);
 

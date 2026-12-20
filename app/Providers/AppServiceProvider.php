@@ -29,6 +29,7 @@ use BWH\AuthManager\Services\Impersonation\ImpersonationTokenContext;
 use BWH\AuthManager\Services\Mail\RecordAuthMailSent;
 use BWH\AuthManager\Services\OAuthAuthenticationContextCarrier;
 use BWH\AuthManager\Services\OAuthCredentialGenerationContext;
+use BWH\AuthManager\Services\PasswordChangeProof;
 use BWH\AuthManager\Services\TrustedDevices;
 use BWH\AuthManager\Support\ApplicationInvitationKeys;
 use BWH\AuthManager\Support\ApplicationInvitations;
@@ -200,6 +201,9 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(PasskeyLoginSucceeded::class, static function (PasskeyLoginSucceeded $event): void {
             if ($event->user instanceof User && request()->hasSession()) {
                 AuthenticationContext::recordPasskey(request(), $event->user, $event->credential, $event->userVerified);
+                if ($event->userVerified) {
+                    app(PasswordChangeProof::class)->record(request(), $event->user, 'passkey');
+                }
                 app(FederationPolicy::class)->signedInLocally(request(), $event->user, SignInRule::FALLBACK_PASSKEY, $event->userVerified);
             }
         });
@@ -230,6 +234,9 @@ class AppServiceProvider extends ServiceProvider
             // inbox is a test fixture and cannot establish ownership of an address.
             if (! $event->user->isTestLogin() && $event->attempt->wasMailedTo((string) $event->user->email)) {
                 app(EmailProof::class)->proveCurrentAddress($event->user);
+                if (config('auth-manager.sign_in.code_only')) {
+                    app(PasswordChangeProof::class)->record(request(), $event->user, 'email_code');
+                }
             }
 
             // Only this session's own password challenge confirms a browser: a code alone never does.

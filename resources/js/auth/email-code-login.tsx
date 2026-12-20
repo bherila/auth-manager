@@ -34,8 +34,8 @@ export interface PasswordChallenge {
 }
 
 /** Request a code for `email`. The server always answers 200 so unknown addresses are indistinguishable. */
-async function requestSignInCode(email: string, remember: boolean): Promise<string> {
-  const result = (await fetchWrapper.post(appPath('/login/email-code'), { email, remember })) as EmailCodeResponse;
+async function requestSignInCode(email: string, remember: boolean, changePassword = false): Promise<string> {
+  const result = (await fetchWrapper.post(appPath('/login/email-code'), { email, remember, change_password: changePassword })) as EmailCodeResponse;
   return result.attempt_token ?? '';
 }
 
@@ -79,7 +79,7 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
     else field.removeAttribute('aria-describedby');
   }, []);
 
-  const requestCode = useCallback(async () => {
+  const requestCode = useCallback(async (changePassword = false) => {
     const field = loginEl<HTMLInputElement>(LOGIN_DOM.emailInput);
     const address = field?.value.trim() ?? '';
     if (!field || address === '' || !field.checkValidity()) {
@@ -100,7 +100,7 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
     setStep('requesting');
     abortPasskeyAutofill();
     try {
-      const token = await requestSignInCode(address, keep);
+      const token = await requestSignInCode(address, keep, changePassword);
       setEmail(address);
       setRemember(keep);
       setAttemptToken(token);
@@ -121,7 +121,7 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
   useEffect(() => {
     const forgot = loginEl<HTMLButtonElement>(LOGIN_DOM.forgotPassword);
     if (!forgot) return undefined;
-    const onClick = (): void => void requestCode();
+    const onClick = (): void => void requestCode(true);
     forgot.addEventListener('click', onClick);
     forgot.hidden = false;
     return () => forgot.removeEventListener('click', onClick);

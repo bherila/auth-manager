@@ -82,6 +82,7 @@ Route::middleware([Authenticate::class, RequireActiveUser::class])->group(functi
     Route::get('/applications', HomeController::class)->name('applications');
     Route::get('/sign-in-return', ApplicationSignInReturnController::class)->name('sign-in-return');
     Route::get('/settings', [AccountSettingsController::class, 'show'])->name('settings.account');
+    Route::post('/settings/password/verify', [AccountSettingsController::class, 'verifyPasswordChange'])->middleware('throttle:5,1')->name('settings.password.verify');
     Route::put('/settings/password', [AccountSettingsController::class, 'changePassword'])->middleware('throttle:5,1')->name('settings.password');
     Route::delete('/settings/trusted-devices', [AccountSettingsController::class, 'revokeTrustedDevices'])->name('settings.trusted-devices.destroy-all');
     Route::delete('/settings/trusted-devices/{device}', [AccountSettingsController::class, 'revokeTrustedDevice'])->whereNumber('device')->name('settings.trusted-devices.destroy');
