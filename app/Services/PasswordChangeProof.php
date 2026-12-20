@@ -15,7 +15,7 @@ final class PasswordChangeProof
     public function __construct(private readonly FederationPolicy $policy) {}
 
     /** Called only at a successful sign-in event, never for a restored login. */
-    public function record(Request $request, User $user, string $method): void
+    public function record(Request $request, User $user, string $method, ?int $passkeyId = null): void
     {
         if (! config('auth-manager.sign_in.verified_password_change') || $user->isTestLogin()) {
             return;
@@ -25,7 +25,15 @@ final class PasswordChangeProof
             'version' => (int) $user->credential_version,
             'email' => $user->email,
             'method' => $method,
+            'passkey_id' => $passkeyId,
         ]);
+    }
+
+    public function verifiedPasskeyId(Request $request, User $user): ?int
+    {
+        $id = $request->session()->get(self::KEY.'.passkey_id');
+
+        return is_int($id) && $this->method($request, $user) === 'passkey' ? $id : null;
     }
 
     public function method(Request $request, User $user): ?string

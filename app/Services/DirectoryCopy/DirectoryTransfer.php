@@ -21,7 +21,7 @@ final class DirectoryTransfer
 {
     /** No session, live OAuth credential, recovery token or APP_KEY material is included. */
     public const COLUMNS = [
-        'users' => ['id', 'subject', 'name', 'email', 'email_verified_at', 'password', 'user_role', 'last_login_date', 'disabled_at', 'credential_version', 'deleted_at', 'created_at', 'updated_at'],
+        'users' => ['id', 'subject', 'name', 'email', 'email_verified_at', 'password', 'user_role', 'last_login_date', 'disabled_at', 'credential_version', 'deleted_at', 'created_at', 'updated_at', 'password_removed_at'],
         'oauth_clients' => ['id', 'owner_type', 'owner_id', 'name', 'secret', 'provider', 'redirect_uris', 'grant_types', 'revoked', 'dynamically_registered_at', 'last_used_at', 'scopes', 'created_at', 'updated_at'],
         'passkeys' => ['id', 'user_id', 'credential_id', 'credential_id_hash', 'public_key', 'counter', 'aaguid', 'name', 'transports', 'last_used_at', 'rp_id', 'backup_eligible', 'created_at', 'updated_at'],
         'oauth_client_grants' => ['oauth_client_id', 'subject', 'direct', 'created_at', 'updated_at'],
@@ -275,6 +275,9 @@ final class DirectoryTransfer
             }
             $tables[$name] = [];
             foreach ($payload['tables'][$name] as $packed) {
+                if ($name === 'users' && is_array($packed) && ! array_key_exists('password_removed_at', $packed)) {
+                    $packed['password_removed_at'] = null; // Archives before password removal.
+                }
                 if (! is_array($packed) || array_keys($packed) !== $columns) {
                     throw new InvalidArgumentException('Directory archive has unexpected row fields.');
                 }

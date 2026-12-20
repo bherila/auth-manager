@@ -27,7 +27,7 @@ use Laravel\Passport\HasApiTokens;
 use RuntimeException;
 
 #[Fillable(['name', 'email', 'password', 'user_role', 'disabled_at', 'last_login_date'])]
-#[Hidden(['password', 'remember_token', 'is_test_login', 'test_login_expires_at', 'email_key'])]
+#[Hidden(['password', 'password_removed_at', 'remember_token', 'is_test_login', 'test_login_expires_at', 'email_key'])]
 #[UseFactory(UserFactory::class)]
 class User extends Authenticatable implements OAuthenticatable
 {
@@ -37,6 +37,10 @@ class User extends Authenticatable implements OAuthenticatable
     protected static function booted(): void
     {
         static::saving(static function (User $user): void {
+            // All explicit password setters (including broker and administrator reset) restore sign-in.
+            if ($user->isDirty('password') && $user->password_removed_at !== null && ! $user->isDirty('password_removed_at')) {
+                $user->password_removed_at = null;
+            }
             if ($user->exists && $user->isDirty('is_test_login')) {
                 throw ValidationException::withMessages(['user' => 'Existing identities cannot be converted to or from test logins.']);
             }
@@ -262,6 +266,7 @@ class User extends Authenticatable implements OAuthenticatable
             'credential_version' => 'integer',
             'is_test_login' => 'boolean',
             'test_login_expires_at' => 'immutable_datetime',
+            'password_removed_at' => 'datetime',
             'password' => 'hashed',
         ];
     }

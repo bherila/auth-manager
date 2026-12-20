@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Http\Middleware;
 
 use BWH\Auth\Http\Middleware\RequirePasswordConfirmation;
+use BWH\Auth\Models\PasskeyCredential;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
@@ -12,6 +13,7 @@ use Closure;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -62,6 +64,18 @@ final class RequireRecentPasskeyAuthentication
                 'Cache-Control' => 'no-store',
                 'Pragma' => 'no-cache',
             ]);
+        }
+
+        // Serialize self-removal with password removal and other passkey deletions.
+        if ($request->isMethod('DELETE') && $this->protects($request) && $request->user() instanceof User) {
+            return DB::transaction(function () use ($request, $next): Response {
+                $user = User::query()->lockForUpdate()->findOrFail($request->user()->getKey());
+                if ($user->password_removed_at !== null && PasskeyCredential::query()->where('user_id', $user->getKey())->lockForUpdate()->limit(2)->get()->count() < 2) {
+                    return new JsonResponse(['message' => 'Add another passkey or set a password before removing your last passkey.'], 422);
+                }
+
+                return $next($request);
+            });
         }
 
         $response = $next($request);

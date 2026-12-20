@@ -3,8 +3,10 @@
 namespace BWH\AuthManager\Services;
 
 use BWH\Auth\Models\AuthAuditLog;
+use BWH\Auth\Models\PasskeyCredential;
 use BWH\Auth\Support\ClientIp;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Federation\EmergencyAccessGuard;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -27,34 +29,64 @@ final class AccountSettingsService
             if (! $method) {
                 throw ValidationException::withMessages(['current_password' => 'Verify again or enter your current password.']);
             }
-            if (app(FederationPolicy::class)->required($user) || ($currentPassword !== null && ! Hash::check($currentPassword, $user->password))) {
+            if (app(FederationPolicy::class)->required($user) || ($currentPassword !== null && ($user->password_removed_at !== null || ! Hash::check($currentPassword, $user->password)))) {
                 throw ValidationException::withMessages(['current_password' => 'The current password is incorrect.']);
             }
             if (Hash::check($password, $user->password)) {
                 throw ValidationException::withMessages(['password' => 'Choose a different password.']);
             }
-            $user->forceFill([
-                'password' => $password,
-                'credential_version' => (int) $user->credential_version + 1,
-                'remember_token' => Str::random(60),
-            ])->save();
-            $this->tokens->forSubject((string) $user->getKey());
-            DB::table('sessions')->where('user_id', $user->getKey())->delete();
-            // A code challenge opened under the former password must not finish
-            // afterward and acquire the new credential generation.
-            DB::table(config('bherila-auth.two_factor.table', 'auth_two_factor_attempts'))->where('user_id', $user->getKey())->delete();
-            DB::table('password_reset_tokens')->where('email', $user->email)->delete();
-            AuthAuditLog::create([
-                'user_id' => $user->getKey(),
-                'acting_user_id' => $user->getKey(),
-                'email' => $user->email,
-                'event' => 'self_password_changed',
-                'auth_method' => $method,
-                'succeeded' => true,
-                'ip_address' => ClientIp::resolve($request),
-                'user_agent' => $request->userAgent(),
-                'session_id' => $request->session()->getId(),
-            ]);
+            $this->rotate($request, $user, $password, $method, 'self_password_changed');
         });
+    }
+
+    public function mayRemovePassword(User $user): bool
+    {
+        return config('auth-manager.sign_in.passwordless') && config('auth-manager.sign_in.verified_password_change')
+            && config('auth-manager.sign_in.code_only') && $user->email_verified_at !== null && $user->email_bounced_at === null
+            && $user->password_removed_at === null && ! $user->isTestLogin() && $user->canLogin()
+            && ! app(EmergencyAccessGuard::class)->isDesignated($user)
+            && ! app(FederationPolicy::class)->required($user);
+    }
+
+    public function removePassword(Request $request): void
+    {
+        DB::transaction(function () use ($request): void {
+            $user = User::query()->lockForUpdate()->findOrFail($request->user()->getAuthIdentifier());
+            $id = app(PasswordChangeProof::class)->verifiedPasskeyId($request, $user);
+            if (! $this->mayRemovePassword($user) || ! $id || ! PasskeyCredential::query()->whereKey($id)->where('user_id', $user->getKey())->lockForUpdate()->first()) {
+                throw ValidationException::withMessages(['confirm_removal' => 'Verify your email and sign in again with an enrolled passkey before removing your password.']);
+            }
+            $user->password_removed_at = now();
+            // Retain a per-account session hash for the non-null Laravel password column.
+            // Discard the generated value immediately. No previous password is recoverable.
+            $this->rotate($request, $user, Str::random(64), 'passkey', 'self_password_removed');
+        });
+    }
+
+    private function rotate(Request $request, User $user, string $password, string $method, string $event): void
+    {
+        $user->forceFill([
+            'password' => $password,
+            'credential_version' => (int) $user->credential_version + 1,
+            'remember_token' => Str::random(60),
+        ])->save();
+        $this->tokens->forSubject((string) $user->getKey());
+        DB::table('trusted_devices')->where('user_id', $user->getKey())->delete();
+        DB::table('sessions')->where('user_id', $user->getKey())->delete();
+        // A code challenge opened under the former password must not finish
+        // afterward and acquire the new credential generation.
+        DB::table(config('bherila-auth.two_factor.table', 'auth_two_factor_attempts'))->where('user_id', $user->getKey())->delete();
+        DB::table('password_reset_tokens')->where('email', $user->email)->delete();
+        AuthAuditLog::create([
+            'user_id' => $user->getKey(),
+            'acting_user_id' => $user->getKey(),
+            'email' => $user->email,
+            'event' => $event,
+            'auth_method' => $method,
+            'succeeded' => true,
+            'ip_address' => ClientIp::resolve($request),
+            'user_agent' => $request->userAgent(),
+            'session_id' => $request->session()->getId(),
+        ]);
     }
 }
