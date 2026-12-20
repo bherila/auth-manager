@@ -421,7 +421,7 @@ final class DelegatedAccessTransport
             if (! $permissions->writesEnabled($application)) {
                 throw new DelegatedAccessException('not_authorized', 403);
             }
-            if (RequireRecentPasskeyAuthentication::signedInUntil($request, $actor) === null) {
+            if (RequireRecentPasskeyAuthentication::applicationAccessUntil($request, $actor) === null) {
                 throw new DelegatedAccessException('recent_confirmation_required', 403);
             }
         }

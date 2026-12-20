@@ -47,7 +47,7 @@ final class SignInAgainController extends Controller
         /** @var User $user */
         $user = $request->user();
         $purposes = [
-            FreshSignIn::APP_ACCESS => RequireRecentPasskeyAuthentication::signedInUntil($request, $user),
+            FreshSignIn::APP_ACCESS => RequireRecentPasskeyAuthentication::applicationAccessUntil($request, $user),
             FreshSignIn::CREDENTIALS => RequireRecentPasskeyAuthentication::recentLocalAuthenticationUntil($request),
         ];
         if ($user->hasRole('admin')) {
@@ -75,7 +75,7 @@ final class SignInAgainController extends Controller
         $purpose = $input['purpose'];
         $return = self::returnPath($input['return'] ?? null) ?? route('auth-manager.home', absolute: false);
         $rule = app(FederationPolicy::class)->required($user);
-        if ($rule && ! in_array($purpose, [FreshSignIn::ADMIN], true)) {
+        if ($rule && ! in_array($purpose, [FreshSignIn::ADMIN, FreshSignIn::APP_ACCESS], true)) {
             return redirect()->to($return)->withErrors(['sign_in_again' => 'This needs a sign-in on this site, and your account signs in only through your organization.']);
         }
 

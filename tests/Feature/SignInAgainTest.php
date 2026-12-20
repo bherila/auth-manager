@@ -132,7 +132,7 @@ class SignInAgainTest extends TestCase
         $this->assertSame(['password', 'code', 'passkey'], SignInAgainController::methods(FreshSignIn::CREDENTIALS));
     }
 
-    public function test_a_fresh_upstream_sign_in_counts_for_administration_only(): void
+    public function test_a_fresh_upstream_sign_in_counts_for_administration_and_access_lists_only(): void
     {
         $this->freezeTime();
         $admin = $this->person('admin');
@@ -153,6 +153,7 @@ class SignInAgainTest extends TestCase
         $this->assertFalse(session()->has(RequireRecentPasskeyAuthentication::SESSION_KEY));
         $this->getJson('/api/session/fresh-sign-in')
             ->assertJsonPath('fresh_until.admin', now()->getTimestamp() + FreshSignIn::seconds())
+            ->assertJsonPath('fresh_until.app_access', now()->getTimestamp() + FreshSignIn::seconds())
             ->assertJsonPath('fresh_until.view_as', null)
             ->assertJsonPath('fresh_until.credentials', null);
     }

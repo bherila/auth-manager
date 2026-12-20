@@ -71,7 +71,7 @@ final class Impersonations
         'not_permitted' => 'You do not have permission to view this application as someone else.',
         'actor_inactive' => 'Your account or session changed. Sign in again.',
         'actor_not_granted' => 'You need access to this application yourself before viewing it as someone else.',
-        'recent_authentication_required' => 'Confirm your password, or sign in again with a passkey, before viewing as someone else.',
+        'recent_authentication_required' => 'Viewing as someone else needs a recent sign-in with a passkey. Sign in again to continue.',
         'self' => 'You cannot view an application as yourself this way.',
         'target_inactive' => 'This person cannot sign in, so the application cannot be viewed as them.',
         'target_not_granted' => 'This person has no access to this application.',

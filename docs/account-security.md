@@ -41,13 +41,13 @@ what needs it and shows **Sign in again**, which runs the ordinary sign-in and c
   recent. A refused write answers HTTP 403 with `error: fresh_sign_in_required` and the `purpose`.
 - **What counts.** Any local sign-in except a test login counts for application access lists and
   for passkey management, where trusted browsers add the rule in [Trusted browsers](#trusted-browsers).
-  Provider-administrator authority also accepts a fresh upstream sign-in. View as accepts only a
+  Access lists and provider-administrator authority also accept a fresh upstream sign-in. View as accepts only a
   passkey with user verification. A remembered session never counts.
 - **The round trip.** `GET /sign-in-again?purpose=…&return=…` records the purpose and a same-site
   return path, then sends a local account to the login page in sign-in-again mode and a federated
   account to its provider with `prompt=login`. The sign-in must be the same person: a different
   account signing in ends the session. An account whose rule requires an upstream provider can sign
-  in again only for administration. The request lasts 15 minutes.
+  in again only for administration and access lists. The request lasts 15 minutes.
 
 ## "This wasn't me" on an emailed code
 

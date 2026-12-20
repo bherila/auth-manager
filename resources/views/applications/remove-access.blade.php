@@ -32,7 +32,6 @@
                 <span>I understand this removes this account's access to {{ $application->name }} and keeps the account and its history.</span>
             @endif
         </label>
-        <button class="rounded border px-4 py-2">Remove from this application</button>
-        <p class="text-sm">Removing requires a credential check within the last five minutes.</p>
+        <button class="rounded border px-4 py-2 disabled:opacity-50" @disabled($signInAgain)>Remove from this application</button>
     </form>
 </div>

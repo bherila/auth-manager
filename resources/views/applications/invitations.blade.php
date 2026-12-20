@@ -63,8 +63,8 @@
                     @endfor
                 </fieldset>
             @endif
-            <button class="rounded border px-4 py-2">Send invitation</button>
-            <p class="text-sm">Sending requires a credential check within the last five minutes. The answer is the same whether or not the address already has an account.</p>
+            <button class="rounded border px-4 py-2 disabled:opacity-50" @disabled($signInAgain)>Send invitation</button>
+            <p class="text-sm">The answer is the same whether or not the address already has an account.</p>
         </form>
     @elseif($invitations['unavailable'])
         <p>{{ $invitations['unavailable'] }}</p>
@@ -107,7 +107,7 @@
                         <div class="flex flex-wrap gap-3">
                             <form method="post" action="{{ route('auth-manager.applications.access.invitations.resend', [$application->key, $invitation->id]) }}">
                                 @csrf
-                                <button class="underline">Send again with a new link</button>
+                                <button class="underline disabled:opacity-50" @disabled($signInAgain)>Send again with a new link</button>
                             </form>
                             @if($status === 'pending')
                                 <form method="post" action="{{ route('auth-manager.applications.access.invitations.revoke', [$application->key, $invitation->id]) }}">

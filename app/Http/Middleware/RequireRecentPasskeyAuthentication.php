@@ -126,6 +126,21 @@ final class RequireRecentPasskeyAuthentication
     }
 
     /**
+     * Until when this person may change application access lists: a recent local sign-in
+     * ({@see signedInUntil()}) or a recent upstream sign-in, whose time the authentication
+     * context holds. An upstream sign-in proves the upstream account, so it counts here and for
+     * administration, never for passkeys or view as.
+     */
+    public static function applicationAccessUntil(Request $request, User $person): ?int
+    {
+        $context = $request->hasSession() ? AuthenticationContext::for($request, $person) : null;
+        $federatedUntil = $context !== null && in_array(AuthenticationContext::AMR_FEDERATED, $context['amr'], true)
+            ? FreshSignIn::until($context['auth_time']) : null;
+
+        return FreshSignIn::later(self::signedInUntil($request, $person), $federatedUntil);
+    }
+
+    /**
      * Until when the account-bound sign-in proof recorded for this person still counts as a recent
      * sign-in, or null. Provider administration and delegated application access read it.
      */

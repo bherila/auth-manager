@@ -234,8 +234,8 @@ the validation guidance in [RFC 8725](https://www.rfc-editor.org/rfc/rfc8725)
 and claim definitions in [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519).
 
 The provider checks active session, current credential generation, CSRF and
-current mapped-client grant before each request. A write also requires recent
-credential confirmation within five minutes. Actor subject is taken exclusively
+current mapped-client grant before each request. A write also requires a recent
+sign-in ([Signing in again](account-security.md#signing-in-again)). Actor subject is taken exclusively
 from the authenticated session, never the posted target or browser claims.
 Assertions stay server-side and are never written to logs or browser state.
 

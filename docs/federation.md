@@ -156,7 +156,8 @@ value this application stored is followed; no route here reads a return address 
 
 A federated sign-in is no proof for changing the account's own credentials: managing passkeys and
 linking need a local passkey or emailed code (or, where trusted browsers are off, a password), as
-they do after a trusted browser skipped the code. Administrator changes need a password confirmation.
+they do after a trusted browser skipped the code. A fresh upstream sign-in does count for administrator
+changes and access lists ([Signing in again](account-security.md#signing-in-again)).
 
 Submitting an address at a routed domain reveals that the domain has a rule and which provider it
 uses. That is the documented limit of domain discovery; `auth-manager.login-route` limits it to 20

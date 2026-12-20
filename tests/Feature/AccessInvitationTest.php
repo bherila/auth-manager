@@ -6,6 +6,7 @@ use BWH\Auth\Models\AuthAuditLog;
 use BWH\Auth\OAuth\DelegatedAccess\DelegatedAccessException;
 use BWH\Auth\OAuth\DelegatedAccess\DelegatedContract;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
+use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Mail\AccessInvitationMail;
 use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
@@ -169,7 +170,7 @@ class AccessInvitationTest extends TestCase
 
     public function test_inviting_needs_a_recent_confirmation_and_writes_enabled(): void
     {
-        $this->invite('person@example.test')->assertSessionHas('access_failure', fn (string $message): bool => str_contains($message, 'Confirm your password'));
+        $this->invite('person@example.test')->assertSessionHas('access_failure', fn (string $message): bool => str_contains($message, 'needs a recent sign-in'));
 
         $this->confirm();
         config(['delegated-access.writes_applications' => ['other-app']]);
@@ -1194,15 +1195,17 @@ class AccessInvitationTest extends TestCase
         $this->flushSession();
     }
 
+    /** A recent sign-in, which application access writes need (docs/account-security.md#signing-in-again). */
     private function confirm(string $application = 'example-app'): void
     {
-        $this->post("/applications/{$application}/access/confirm", ['password' => 'current-password-example'])
-            ->assertRedirect("/applications/{$application}/access");
+        $this->withSession([RequireRecentPasskeyAuthentication::SESSION_KEY => ['user_id' => (string) auth()->id(), 'authenticated_at' => now()->getTimestamp()]]);
     }
 
-    /** Confirm where the roles allow reaching the page at all; inviting is refused either way. */
+    /** A recent sign-in for whoever is signed in; inviting is refused either way. */
     private function confirmIfPossible(): void
     {
-        $this->post('/applications/example-app/access/confirm', ['password' => 'current-password-example']);
+        if (auth()->check()) {
+            $this->confirm();
+        }
     }
 }

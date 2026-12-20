@@ -10,7 +10,6 @@ use BWH\AuthManager\Http\Controllers\ApplicationIconAdminController;
 use BWH\AuthManager\Http\Controllers\ApplicationRegistryController;
 use BWH\AuthManager\Http\Controllers\ApplicationSignInReturnController;
 use BWH\AuthManager\Http\Controllers\AuditLogController;
-use BWH\AuthManager\Http\Controllers\ConfirmApplicationAccessController;
 use BWH\AuthManager\Http\Controllers\DirectoryAdminController;
 use BWH\AuthManager\Http\Controllers\EmailProofController;
 use BWH\AuthManager\Http\Controllers\EmergencyAccessAdminController;
@@ -226,8 +225,6 @@ Route::middleware([Authenticate::class, RequireActiveUser::class, ApplicationAcc
         Route::post('/remove', [ApplicationAccessController::class, 'remove'])->name('applications.access.remove');
         // Contract version 2 only: create an application account for a grant holder.
         Route::post('/provision', [ApplicationAccessController::class, 'provision'])->name('applications.access.provision');
-        Route::post('/confirm', ConfirmApplicationAccessController::class)
-            ->middleware('throttle:5,1')->name('applications.access.confirm');
         // Invitations by email; off unless AUTH_MANAGER_INVITATIONS_ENABLED.
         Route::post('/invitations', [AccessInvitationController::class, 'store'])->name('applications.access.invitations.store');
         Route::post('/invitations/{invitation}/resend', [AccessInvitationController::class, 'resend'])
