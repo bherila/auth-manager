@@ -100,6 +100,6 @@ class VerifiedPasswordChangeTest extends TestCase
         $this->actingAs($user)->get('/settings');
         event(new PasskeyLoginSucceeded($user, new PasskeyCredential, true));
         $this->requireFederation($user);
-        $this->assertNull(app(PasswordChangeProof::class)->method(request(),$user));
+        $this->assertNull(app(PasswordChangeProof::class)->method(request(), $user));
     }
 }
