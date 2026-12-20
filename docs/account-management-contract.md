@@ -32,7 +32,7 @@ user-selected nickname. The provider name limit remains 255 characters.
 ## Account and recovery scope
 
 The account hub owns password changes and passkey management. Password changes
-require the current password, confirmation, an active account rechecked under a
+require the current password or [opt-in fresh local verification](account-security.md), confirmation, an active account rechecked under a
 lock, and the existing minimum length. They advance the credential generation,
 revoke OAuth credentials and invalidate existing sessions. Passkey ceremonies
 retain the existing recent-authentication and WebAuthn checks.

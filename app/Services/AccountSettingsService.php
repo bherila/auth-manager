@@ -16,15 +16,22 @@ final class AccountSettingsService
 {
     public function __construct(private readonly OAuthTokenRevocationService $tokens) {}
 
-    public function changePassword(Request $request, string $currentPassword, string $password): void
+    public function changePassword(Request $request, ?string $currentPassword, string $password): void
     {
         DB::transaction(function () use ($request, $currentPassword, $password): void {
             // Recheck under the same lock as credential rotation: an administrator
             // may have disabled the account or reset its password since middleware.
             $user = User::query()->lockForUpdate()->findOrFail($request->user()->getAuthIdentifier());
             abort_unless($user->canLogin(), 403);
-            if (app(FederationPolicy::class)->required($user) || ! Hash::check($currentPassword, $user->password)) {
+            $method = $currentPassword === null ? app(PasswordChangeProof::class)->method($request, $user) : 'password';
+            if (! $method) {
+                throw ValidationException::withMessages(['current_password' => 'Verify again or enter your current password.']);
+            }
+            if (app(FederationPolicy::class)->required($user) || ($currentPassword !== null && ! Hash::check($currentPassword, $user->password))) {
                 throw ValidationException::withMessages(['current_password' => 'The current password is incorrect.']);
+            }
+            if (Hash::check($password, $user->password)) {
+                throw ValidationException::withMessages(['password' => 'Choose a different password.']);
             }
             $user->forceFill([
                 'password' => $password,
@@ -42,7 +49,7 @@ final class AccountSettingsService
                 'acting_user_id' => $user->getKey(),
                 'email' => $user->email,
                 'event' => 'self_password_changed',
-                'auth_method' => 'password',
+                'auth_method' => $method,
                 'succeeded' => true,
                 'ip_address' => ClientIp::resolve($request),
                 'user_agent' => $request->userAgent(),

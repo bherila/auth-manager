@@ -162,6 +162,7 @@ return [
     'sign_in' => [
         'code_after_password' => $signInSetting('AUTH_MANAGER_REQUIRE_CODE_AFTER_PASSWORD', false),
         'code_only' => $signInSetting('AUTH_MANAGER_ALLOW_CODE_ONLY_SIGN_IN', true),
+        'verified_password_change' => $signInSetting('AUTH_MANAGER_ALLOW_VERIFIED_PASSWORD_CHANGE', false),
         'password_reset' => $signInSetting('AUTH_MANAGER_ALLOW_PASSWORD_RESET', false),
         'trusted_devices' => $signInSetting('AUTH_MANAGER_ALLOW_TRUSTED_DEVICES', false),
         'trusted_device_days' => $trustedDeviceDays,
