@@ -25,8 +25,10 @@ final class ManageConfiguration extends Command
                     $result = Configuration::CATALOG;
                 } else {
                     $path = $this->option('input');
-                    abort_unless($path === 'php://stdin' || (is_string($path) && is_file($path) && ! str_contains($path, '://')), 422);
-                    $input = json_decode((string) file_get_contents($path, false, null, 0, 16385), true, 8, JSON_THROW_ON_ERROR);
+                    abort_unless($path === 'php://stdin' || (is_string($path) && ! str_contains($path, '://') && is_file($path)), 422);
+                    $raw = file_get_contents($path, false, null, 0, 16385);
+                    abort_unless(is_string($raw) && strlen($raw) <= 16384, 422);
+                    $input = json_decode($raw, true, 8, JSON_THROW_ON_ERROR);
                     $result = $plans->preview('console', $configuration->preview($op, $input));
                 }
             } else {

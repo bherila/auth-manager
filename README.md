@@ -32,6 +32,8 @@ invite codes (provider-owned or created by the application, with an optional pay
 and the redemption ledger applications read with their client credentials. Provider administrators
 can inspect first admissions in a searchable invitation tree or connect a read-only
 [invitation reporting agent](docs/invitation-agent.md).
+The optional [management agent and operator command](docs/management-agent.md)
+support reviewed invitation, federation, client and direct grant changes.
 
 Provider administrators manage applications, their access lists and icons on one
 **Applications** page, browse and export the [audit log](docs/audit-log.md), and move between

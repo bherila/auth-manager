@@ -27,6 +27,7 @@ use BWH\AuthManager\Http\Controllers\LinkedIdentityAdminController;
 use BWH\AuthManager\Http\Controllers\LinkedIdentityController;
 use BWH\AuthManager\Http\Controllers\LoginController;
 use BWH\AuthManager\Http\Controllers\MailDeliveryController;
+use BWH\AuthManager\Http\Controllers\ManagementController;
 use BWH\AuthManager\Http\Controllers\OAuthUserController;
 use BWH\AuthManager\Http\Controllers\PasswordResetController;
 use BWH\AuthManager\Http\Controllers\SignUpController;
@@ -259,3 +260,12 @@ Route::middleware([ApplicationAccessResponse::class, 'throttle:auth-manager.invi
         Route::post('/sign-out', [InvitationAcceptanceController::class, 'signOut'])->name('invitations.sign-out');
     });
 });
+
+Route::middleware([Authenticate::class, RequireActiveUser::class, 'throttle:30,1,auth-manager.management'])
+    ->prefix('/settings/management')->name('management.')->group(function (): void {
+        Route::get('/', [ManagementController::class, 'settings'])->name('settings');
+        Route::post('/connect', [ManagementController::class, 'connect'])->name('connect');
+        Route::post('/revoke', [ManagementController::class, 'revoke'])->name('revoke');
+        Route::get('/{id}', [ManagementController::class, 'review'])->where('id', '[A-Za-z0-9]{40}')->name('review');
+        Route::post('/{id}', [ManagementController::class, 'apply'])->where('id', '[A-Za-z0-9]{40}')->name('apply');
+    });

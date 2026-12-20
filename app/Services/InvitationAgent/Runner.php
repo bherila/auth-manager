@@ -8,7 +8,7 @@ use RuntimeException;
 final class Runner
 {
     /** @param array<string,string>|null $catalog */
-    public function run(string $code, ?array $catalog, callable $call): mixed
+    public function run(string $code, ?array $catalog, callable $call, bool $management = false): mixed
     {
         $node = config('application-invitations.agent_node');
         if ($node !== null && (! is_string($node) || ! str_starts_with($node, '/') || ! is_executable($node))) {
@@ -28,7 +28,7 @@ final class Runner
         try {
             $deadline = microtime(true) + 20;
             $remaining = 1048576;
-            $reply = compact('code', 'catalog');
+            $reply = compact('code', 'catalog', 'management');
             for ($i = 0; $i <= 12; $i++) {
                 $json = json_encode($reply, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)."\n";
                 $remaining -= strlen($json);

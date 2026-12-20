@@ -12,6 +12,9 @@
         <header>
             <h1 class="text-2xl font-semibold tracking-tight">Account and security</h1>
             <p class="text-muted-foreground mt-2">Manage how you sign in to this identity provider.</p>
+            @if (config('auth-manager.management_agent') && !$person->isTestLogin())
+                <a class="underline" href="{{ route('auth-manager.management.settings') }}">Manage an agent connection</a>
+            @endif
         </header>
         <section aria-labelledby="profile-heading" class="rounded-xl border border-border bg-card p-6">
             <h2 id="profile-heading" class="text-lg font-semibold">Your profile</h2>

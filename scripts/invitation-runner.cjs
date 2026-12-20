@@ -18,7 +18,7 @@ function receive() {
 }
 
 async function main() {
-    const { code, catalog } = JSON.parse(receive());
+    const { code, catalog, management } = JSON.parse(receive());
     const module = await newQuickJSWASMModuleFromVariant(variant);
     const runtime = module.newRuntime();
     runtime.setMemoryLimit(16 * 1024 * 1024);
@@ -39,7 +39,7 @@ async function main() {
     }
     // JSON is the only data type crossing the runtime boundary.
     const init = catalog ? 'const operations = ' + JSON.stringify(catalog) :
-        'const invitations = {call: (name, args = {}) => JSON.parse(dispatch(JSON.stringify([name, args])))}';
+        'const ' + (management ? 'management' : 'invitations') + ' = {call: (name, args = {}) => JSON.parse(dispatch(JSON.stringify([name, args])))}';
     const result = vm.evalCode(init + ';\n(async () => JSON.stringify(await (' + code + '\n)()))()', 'program.js', { type: 'global' });
     if (result.error || runtime.executePendingJobs(256).error) throw Error();
     const state = vm.getPromiseState(result.value);
