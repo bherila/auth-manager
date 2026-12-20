@@ -63,3 +63,13 @@ Quiesce challenge creation during migration. The migration converts existing row
 in batches and can resume after interruption. Verify a pending sign-in before
 reopening traffic. Keep previous decryption keys available across a key rotation.
 Rolling back the migration clears protected attempts and requires fresh sign-ins.
+
+## Voluntary password removal
+
+After migration, administrators can set `AUTH_MANAGER_ALLOW_PASSWORDLESS=true` alongside verified password changes and code-only sign-in. All three are necessary to offer removal. Existing accounts keep their passwords until they explicitly choose **Account and security → Go passwordless**. Test and designated emergency accounts are excluded. Required federation still takes precedence.
+
+Confirm a working email address, enroll a passkey, then sign in with that passkey using device verification. Within five minutes acknowledge that you can receive recovery mail and choose **Remove password and sign out**. The provider locks the account and checks that the same key is still enrolled. It replaces the former password hash with a hash of a discarded random value to keep the session guard working, records `password_removed_at`, revokes credentials and logs `self_password_removed`. It keeps applications, grants and passkeys.
+
+Sign in with a passkey or email code. To restore a password, use **Set a password** after fresh verification. A completed password reset or administrator password replacement also restores password sign-in. Self-service removal of the final passkey requires first adding a replacement or setting a password. An administrator can still revoke compromised keys. Keep email recovery available for lost devices.
+
+Turning off the removal switch stops new opt-ins. It never restores a former password. Before disabling recovery methods or rolling back the schema, check for passwordless users and arrange an alternative with each person. The down migration refuses to discard active removal state.

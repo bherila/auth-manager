@@ -202,7 +202,7 @@ class AppServiceProvider extends ServiceProvider
             if ($event->user instanceof User && request()->hasSession()) {
                 AuthenticationContext::recordPasskey(request(), $event->user, $event->credential, $event->userVerified);
                 if ($event->userVerified) {
-                    app(PasswordChangeProof::class)->record(request(), $event->user, 'passkey');
+                    app(PasswordChangeProof::class)->record(request(), $event->user, 'passkey', $event->credential->getKey());
                 }
                 app(FederationPolicy::class)->signedInLocally(request(), $event->user, SignInRule::FALLBACK_PASSKEY, $event->userVerified);
             }

@@ -179,7 +179,7 @@ class LoginController extends Controller
 
         $result = $passwords->verify($request, $credentials);
         $user = $result->user;
-        if ($result->status === PasswordCredentialStatus::InvalidCredentials || ! $user instanceof User || app(FederationPolicy::class)->required($user)) {
+        if ($result->status === PasswordCredentialStatus::InvalidCredentials || ! $user instanceof User || $user->password_removed_at !== null || app(FederationPolicy::class)->required($user)) {
             return $this->invalidCredentials($request);
         }
 

@@ -145,6 +145,7 @@ setting accepts stops the configuration from loading.
 | --- | --- | --- |
 | `AUTH_MANAGER_REQUIRE_CODE_AFTER_PASSWORD` | `false` | When `true`, a correct password emails a 6-digit code, and sign-in finishes only once the code is verified. |
 | `AUTH_MANAGER_ALLOW_CODE_ONLY_SIGN_IN` | `true` | When `false`, `POST /login/email-code` answers 404 for every address, and the login page stops offering it. |
+| `AUTH_MANAGER_ALLOW_PASSWORDLESS` | `false` | Offer [voluntary password removal](account-security.md#voluntary-password-removal) after migration, with verified changes, code-only sign-in, a confirmed address and a verified passkey. |
 | `AUTH_MANAGER_ALLOW_VERIFIED_PASSWORD_CHANGE` | `false` | Allow [signed-in password recovery](account-security.md) for five minutes after local user-verified passkey sign-in or a current-address email code where code-only sign-in is allowed. |
 | `AUTH_MANAGER_ALLOW_PASSWORD_RESET` | `false` | When `true`, the login page links to `/forgot-password`, and a person can set a new password from an emailed link. When `false`, the reset pages answer 404. |
 | `AUTH_MANAGER_ALLOW_TRUSTED_DEVICES` | `false` | When `true` and a code is required after the password, a person can choose not to be asked for the code again on a browser they just confirmed with one. When `false`, no device cookie is issued or honored, and the next scheduled prune removes every stored device. |

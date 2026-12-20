@@ -540,6 +540,16 @@ class DirectoryCopyTest extends TestCase
         return DirectoryArchive::decode(DirectoryArchive::encode(app(DirectoryTransfer::class)->snapshot()));
     }
 
+    public function test_password_removal_survives_directory_copy(): void
+    {
+        $this->passkey('example.test');
+        DB::table('users')->where('id', 12)->update(['password_removed_at' => now()]);
+        $archive = DirectoryArchive::decode(DirectoryArchive::encode(app(DirectoryTransfer::class)->snapshot()));
+        $this->target();
+        app(DirectoryTransfer::class)->import($archive['checksum'], $archive['payload'], true);
+        $this->assertNotNull(User::findOrFail(12)->password_removed_at);
+    }
+
     private function target(): void
     {
         config(['database.connections.directory-target' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true]]);

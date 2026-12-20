@@ -20,7 +20,10 @@
         </section>
         @if ($required === null)
             <section aria-labelledby="password-heading" class="rounded-xl border border-border bg-card p-6">
-                <h2 id="password-heading" class="text-lg font-semibold">Change password</h2>
+                <h2 id="password-heading" class="text-lg font-semibold">{{ $person->password_removed_at ? 'Set a password' : 'Change password' }}</h2>
+                @if ($person->password_removed_at)
+                    <p class="mt-2 text-sm">Password sign-in is off. Setting a password will turn it back on.</p>
+                @endif
                 <p class="text-muted-foreground mt-2 text-sm">Changing your password signs you out of provider sessions and revokes connected application tokens. Applications may keep their own session until they next check with this provider.</p>
                 @if ($verifiedMethod)
                     <p class="mt-3 text-sm" role="status">You verified with {{ $verifiedMethod === 'passkey' ? 'your passkey' : 'an email code' }}. Set a new password within five minutes of signing in.</p>
@@ -28,17 +31,38 @@
                 @if (config('auth-manager.sign_in.verified_password_change') && !$person->isTestLogin())
                     <form class="mt-3 text-sm" method="post" action="{{ route('auth-manager.settings.password.verify') }}">
                         @csrf
-                        {{ $verifiedMethod ? 'Verification expired?' : 'Forgot your password?' }}
+                        {{ $verifiedMethod ? 'Verification expired?' : ($person->password_removed_at ? 'To set a password' : 'Forgot your password?') }}
                         <button type="submit" class="underline">Verify again with {{ config('auth-manager.sign_in.code_only') ? 'an email code or a passkey' : 'a passkey' }}</button>
                     </form>
                 @endif
+                @if (!$person->password_removed_at || $verifiedMethod)
                 <div id="account-settings-mount" data-verified="{{ $verifiedMethod }}" data-password-min-length="{{ config('auth-manager.password_min_length') }}" data-password-url="{{ route('auth-manager.settings.password') }}" data-login-url="{{ route('auth-manager.login') }}"></div>
                 <noscript><p class="mt-4">Enable JavaScript to change your password.</p></noscript>
+                @endif
+                @if ($offerPasswordless)
+                    <div class="mt-6 space-y-2 border-t border-border pt-4 text-sm">
+                        <h3 class="font-semibold">Go passwordless</h3>
+                        @error('confirm_removal')<p role="alert" class="text-destructive">{{ $message }}</p>@enderror
+                        @if (!$enrolled)
+                            <p>Add a passkey below to sign in without a password. Keep access to your verified email for recovery.</p>
+                        @elseif ($verifiedMethod !== 'passkey')
+                            <p>Use <strong>Verify again</strong> above and sign in with your passkey to remove your password.</p>
+                        @else
+                            <p>Sign in with a passkey or an email code. Removing the password signs you out everywhere and revokes application tokens. You can set a new password later.</p>
+                            <form method="post" action="{{ route('auth-manager.settings.password.remove') }}" class="space-y-3">
+                                @csrf
+                                @method('DELETE')
+                                <label class="flex items-center gap-2"><input name="confirm_removal" type="checkbox" value="1" required> I can access {{ $person->email }} for recovery.</label>
+                                <x-ui.button type="submit" variant="outline">Remove password and sign out</x-ui.button>
+                            </form>
+                        @endif
+                    </div>
+                @endif
             </section>
         @endif
         <section aria-labelledby="passkeys-heading" class="rounded-xl border border-border bg-card p-6">
             <h2 id="passkeys-heading" class="text-lg font-semibold">Passkeys</h2>
-            <p class="text-muted-foreground my-3 text-sm">Passkeys belong to the domain where you register them. They are never copied between providers. @if ($required)Check your recovery options below before removing a passkey.@else Keep access to your email or password before removing a passkey. A passkey sign-in may require signing in again on your next visit.@endif</p>
+            <p class="text-muted-foreground my-3 text-sm">Passkeys belong to the domain where you register them. They are never copied between providers. @if ($required)Check your recovery options below before removing a passkey.@else {{ $person->password_removed_at ? 'Add another passkey or set a password before removing the last one.' : 'Keep access to your email or password before removing a passkey.' }} A passkey sign-in may require signing in again on your next visit.@endif</p>
             <x-ui.button :href="route('auth-manager.settings.passkeys')" variant="outline">Manage passkeys</x-ui.button>
         </section>
         @if ($linkedIdentities !== null)
@@ -88,7 +112,7 @@
                         <p class="mt-2">No local recovery method is available now. Contact an administrator if you cannot sign in.</p>
                     @endif
                 @else
-                    <p class="mt-3">Local sign-in supports {{ config('auth-manager.sign_in.code_after_password') ? 'a password followed by an email code' : 'a password' }}{{ config('auth-manager.sign_in.code_only') ? ' or an email code alone' : '' }}.</p>
+                    <p class="mt-3">Local sign-in supports @if ($person->password_removed_at)your passkeys{{ config('auth-manager.sign_in.code_only') ? ' or an email code' : '' }}@else{{ config('auth-manager.sign_in.code_after_password') ? 'a password followed by an email code' : 'a password' }}{{ config('auth-manager.sign_in.code_only') ? ' or an email code alone' : '' }}@endif.</p>
                     <p class="mt-2">{{ $enrolled ? 'A passkey is enrolled.' : 'No passkey is enrolled.' }}</p>
                 @endif
             </section>
