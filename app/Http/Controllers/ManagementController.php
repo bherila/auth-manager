@@ -101,10 +101,10 @@ final class ManagementController
                     if ($name === 'search') {
                         return ['result' => $value];
                     }
-                    abort_unless(is_array($pending),422);
+                    abort_unless(is_array($pending), 422);
 
                     // Never let a script alter or conceal the server's description.
-                    return $this->proposals->propose($current,$live,...$pending);
+                    return $this->proposals->propose($current, $live, ...$pending);
                 });
             });
     }

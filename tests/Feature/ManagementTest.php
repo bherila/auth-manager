@@ -171,6 +171,6 @@ class ManagementTest extends TestCase
         $this->getJson($plan['review'])->assertStatus(410);
         $this->travel(5)->minutes();
         $this->postJson('/api/management/preview', $args, $grant)->assertUnauthorized();
-        $this->assertDatabaseCount('oauth_clients',0);
+        $this->assertDatabaseCount('oauth_clients', 0);
     }
 }
