@@ -10,6 +10,7 @@
 @endphp
 
 @if ($navigation !== null)
+    @section('navigation-brand', '1')
     @push('head')
         <script type="application/json" id="provider-shell-data">@json(['switcher' => $navigation['switcher'], 'icons' => $navigation['icons']])</script>
     @endpush
@@ -32,11 +33,10 @@
                         @include('layouts.shell-nav', ['sections' => $navigation['sections'], 'class' => ''])
                     </div>
                 </details>
-                <a href="{{ route('auth-manager.applications') }}" class="flex items-center gap-2 rounded-md px-1 font-semibold tracking-tight no-underline">
-                    <span class="bg-primary text-primary-foreground flex size-7 items-center justify-center rounded-lg text-xs font-bold" aria-hidden="true">{{ mb_strtoupper(mb_substr(config('app.name'), 0, 1)) }}</span>
-                    <span class="truncate">{{ config('app.name') }}</span>
+                <a href="{{ route('auth-manager.applications') }}" class="flex min-w-0 items-center gap-2 rounded-md px-1 font-semibold tracking-tight no-underline">
+                    <x-deployment-brand :compact="true" />
                 </a>
-                <div class="ml-auto flex items-center gap-1">
+                <div class="ml-auto flex shrink-0 items-center gap-1">
                     <div id="provider-app-switcher" class="flex size-9 items-center justify-center"></div>
                     <a href="{{ route('auth-manager.settings.account') }}" class="hover:bg-accent hidden items-center gap-2 rounded-md px-2 py-1.5 text-sm no-underline sm:flex" title="{{ $navigation['user']['email'] }}">
                         <span class="bg-muted text-muted-foreground flex size-7 items-center justify-center rounded-full text-xs font-semibold" aria-hidden="true">{{ mb_strtoupper(mb_substr($navigation['user']['name'] !== '' ? $navigation['user']['name'] : $navigation['user']['email'], 0, 1)) }}</span>
