@@ -27,8 +27,10 @@
     @endif
 </head>
 <body class="bg-background text-foreground min-h-screen antialiased {{ $branding->enabled() ? 'provider-branded' : '' }}">
-    @if ($branding->enabled())
-        <x-deployment-brand />
+    @if ($branding->enabled() && ! $__env->hasSection('navigation-brand'))
+        <header class="provider-brand flex min-h-24 items-center justify-center gap-3 px-4 py-5">
+            <x-deployment-brand />
+        </header>
     @endif
     @yield('content')
     @stack('scripts')

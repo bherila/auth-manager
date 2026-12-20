@@ -8,6 +8,11 @@ Every signed-in provider page shares one frame:
   administrators only: People, Groups, Applications, Audit log, Identity lifecycle and Mail delivery.
   On a narrow screen the sidebar opens from the menu button.
 
+The link to applications uses the deployment logo in the top bar. A wordmark carries
+the provider name as alternative text. An icon sits beside the name. Without a usable
+logo, the initial and name remain. Branded pages without navigation keep the centered
+header. See [deployment branding](deployment-branding.md).
+
 The switcher is bwh-auth's `AppSwitcher`, the control relying applications use, fed the same list
 as the provider's home: the enabled applications the person holds a grant to. The provider renders
 each application's icon itself, including icons hosted elsewhere, and only from `https` addresses.

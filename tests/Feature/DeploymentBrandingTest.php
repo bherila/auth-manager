@@ -73,6 +73,31 @@ class DeploymentBrandingTest extends TestCase
         $this->assertSame(2, substr_count($this->get('/login')->getContent(), 'src="/branding/logo-light.svg"'));
     }
 
+    public function test_navigation_replaces_the_standalone_brand_even_when_the_logo_is_missing(): void
+    {
+        $this->branding();
+        config(['branding.logo_includes_name' => true]);
+        $this->get('/login')->assertOk()->assertSee('provider-brand flex');
+
+        $this->actingAs(User::factory()->create(['user_role' => 'user']));
+        $page = $this->get('/settings')->assertOk()
+            ->assertDontSee('provider-brand flex')
+            ->assertSeeInOrder(['data-provider-shell', '/branding/logo-light.svg', '/branding/logo-dark.svg', 'provider-app-switcher'])
+            ->assertDontSee('>Example Identity</span>', false);
+        $this->assertSame(2, substr_count($page->getContent(), 'alt="Example Identity"'));
+
+        config(['branding.logo_includes_name' => false, 'branding.logo_dark' => null]);
+        $icon = $this->get('/settings')->assertOk()->assertSee('>Example Identity</span>', false);
+        $this->assertSame(2, substr_count($icon->getContent(), 'src="/branding/logo-light.svg"'));
+
+        foreach ([null, 'https://untrusted.example.test/logo.svg'] as $path) {
+            config(['branding.logo_light' => $path, 'branding.logo_includes_name' => true]);
+            $this->get('/settings')->assertOk()->assertDontSee('provider-brand flex')
+                ->assertDontSee('untrusted.example.test')
+                ->assertSeeInOrder(['aria-hidden="true">E</span>', '>Example Identity</span>', 'provider-app-switcher'], false);
+        }
+    }
+
     public function test_a_wordmark_logo_carries_the_name_instead_of_repeating_it_beside_the_logo(): void
     {
         $this->branding();
