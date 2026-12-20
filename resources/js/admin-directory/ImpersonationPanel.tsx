@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 
 import { useConfirm } from '@/components/confirm-dialog';
+import { SignInAgainBar, useFreshSignIn } from '@/components/sign-in-again';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
@@ -27,6 +28,8 @@ export function ImpersonationPanel({ user, busy, run }: ImpersonationPanelProps)
   const [data, setData] = useState<ImpersonationsResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const confirm = useConfirm();
+  // View as needs its own proof, a recent passkey sign-in: an administration sign-in is not one.
+  const fresh = useFreshSignIn('view_as');
   const [application, setApplication] = useState('');
   const [reason, setReason] = useState('');
   const key = `person-${user.id}-impersonation`;
@@ -87,6 +90,11 @@ export function ImpersonationPanel({ user, busy, run }: ImpersonationPanelProps)
         </p>
       </div>
 
+      {data.options.length > 0 && (
+        <SignInAgainBar state={fresh} inline action={`view an application as ${user.name}`}
+          detail="View as needs a recent sign-in with a passkey. You will come straight back here." />
+      )}
+
       {data.options.length === 0 ? (
         <p className="text-muted-foreground text-xs">There is no application you may view as this person.</p>
       ) : (
@@ -107,7 +115,7 @@ export function ImpersonationPanel({ user, busy, run }: ImpersonationPanelProps)
               {REASON_MIN} to {REASON_MAX} characters. The person reads it.
             </p>
           </div>
-          <Button type="submit" variant="outline" disabled={busy || application === '' || trimmed.length < REASON_MIN}>
+          <Button type="submit" variant="outline" disabled={busy || fresh.fresh === false || application === '' || trimmed.length < REASON_MIN}>
             View as {user.name}
           </Button>
         </form>

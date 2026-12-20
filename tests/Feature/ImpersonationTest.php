@@ -121,17 +121,17 @@ final class ImpersonationTest extends TestCase
         // No proof at all, an administration proof just now (a password or an upstream sign-in), and
         // an emailed code just now.
         $this->actingAs($this->actor)->withSession([EnsureCredentialVersion::SESSION_KEY => 0]);
-        $this->startWithoutConfirming()->assertForbidden()->assertJsonPath('error', 'recent_authentication_required');
+        $this->startWithoutConfirming()->assertForbidden()->assertJsonPath('error', FreshSignIn::REQUIRED)->assertJsonPath('purpose', FreshSignIn::VIEW_AS)->assertJsonPath('refusal', 'recent_authentication_required');
 
         $this->withSession([ProviderAdministrators::CONFIRMATION_KEY => [
             'user_id' => (string) $this->actor->id, 'credential_version' => 0, 'authenticated_at' => now()->timestamp,
         ]]);
-        $this->startWithoutConfirming()->assertForbidden()->assertJsonPath('error', 'recent_authentication_required');
+        $this->startWithoutConfirming()->assertForbidden()->assertJsonPath('error', FreshSignIn::REQUIRED)->assertJsonPath('purpose', FreshSignIn::VIEW_AS)->assertJsonPath('refusal', 'recent_authentication_required');
 
         $this->withSession([ProviderAdministrators::CONFIRMATION_KEY => null, AuthenticationContext::SESSION_KEY => [
             'user_id' => (string) $this->actor->id, 'auth_time' => now()->timestamp, 'amr' => ['otp'], 'acr' => AuthenticationRequirement::ACR_SINGLE,
         ]]);
-        $this->startWithoutConfirming()->assertForbidden()->assertJsonPath('error', 'recent_authentication_required');
+        $this->startWithoutConfirming()->assertForbidden()->assertJsonPath('error', FreshSignIn::REQUIRED)->assertJsonPath('purpose', FreshSignIn::VIEW_AS)->assertJsonPath('refusal', 'recent_authentication_required');
         $this->assertRefusalAudited('recent_authentication_required');
 
         // A passkey presented with user verification counts, until the window runs out.
@@ -140,7 +140,7 @@ final class ImpersonationTest extends TestCase
         ]]);
         $this->startWithoutConfirming()->assertCreated();
         $this->travel(FreshSignIn::seconds() + 1)->seconds();
-        $this->startWithoutConfirming()->assertForbidden()->assertJsonPath('error', 'recent_authentication_required');
+        $this->startWithoutConfirming()->assertForbidden()->assertJsonPath('error', FreshSignIn::REQUIRED)->assertJsonPath('purpose', FreshSignIn::VIEW_AS)->assertJsonPath('refusal', 'recent_authentication_required');
     }
 
     public function test_the_target_must_be_another_active_granted_person_who_is_not_an_administrator(): void

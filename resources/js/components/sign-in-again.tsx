@@ -1,5 +1,5 @@
 import { ChevronRight, Lock } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 
 import { FRESH_SIGN_IN_REQUIRED, fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
@@ -78,22 +78,25 @@ interface SignInAgainBarProps {
   detail?: string;
   /** Show it only once a write here was refused: for pages where few changes need it. */
   afterRefusal?: boolean;
+  /** Inside a panel rather than at the top of the page: not sticky. */
+  inline?: boolean;
 }
 
 /**
  * The one bar a page shows when its changes need a recent sign-in: sticky at the top of the
  * content, never a password box. The person signs in again and comes straight back here.
  */
-export function SignInAgainBar({ state, action, detail, afterRefusal = false }: SignInAgainBarProps) {
+export function SignInAgainBar({ state, action, detail, afterRefusal = false, inline = false }: SignInAgainBarProps) {
+  const titleId = useId();
   if (state.fresh !== false || (afterRefusal && !state.refused)) return null;
   const upstream = state.upstream;
 
   return (
-    <section aria-live="polite" aria-labelledby="sign-in-again-title" data-test="sign-in-again-bar"
-      className="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sky-900 shadow-sm dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100">
+    <section aria-live="polite" aria-labelledby={titleId} data-test="sign-in-again-bar"
+      className={`${inline ? '' : 'sticky top-0 z-10 '}flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sky-900 shadow-sm dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100`}>
       <span aria-hidden="true" className="bg-background flex size-9 flex-none items-center justify-center rounded-full"><Lock className="size-4" /></span>
       <div className="min-w-0 flex-1 basis-80 space-y-0.5">
-        <h2 id="sign-in-again-title" className="text-sm font-bold">
+        <h2 id={titleId} className="text-sm font-bold">
           {upstream ? `Sign in again with ${upstream} to ${action}` : `Sign in again to ${action}`}
         </h2>
         <p className="text-sm opacity-80">{detail ?? 'It needs a recent sign-in. You will come straight back here.'}</p>
