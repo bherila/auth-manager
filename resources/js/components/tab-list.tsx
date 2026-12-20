@@ -49,7 +49,7 @@ export function TabList<T extends string>({ label, idPrefix, items, value, onCha
           <button key={item.id} ref={(element) => { refs.current[item.id] = element; }} type="button" role="tab"
             id={ids.tab} aria-controls={ids.panel} aria-selected={selected} tabIndex={selected ? 0 : -1}
             onClick={() => onChange(item.id)} onKeyDown={(event) => onKey(event, index)}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${selected ? 'border-primary' : 'text-muted-foreground border-transparent hover:text-foreground'}`}>
+            className={`border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap outline-none focus-visible:inset-ring-[3px] focus-visible:inset-ring-ring/50 ${selected ? 'border-primary' : 'text-muted-foreground border-transparent hover:text-foreground'}`}>
             {item.label}
           </button>
         );

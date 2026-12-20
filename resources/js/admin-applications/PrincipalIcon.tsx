@@ -4,7 +4,8 @@ import type { Principal } from './types';
 
 /** One glyph per kind of principal, as in a Windows security dialog: a person, a group, or a built-in. */
 export function PrincipalIcon({ principal, className = '' }: { principal: Principal; className?: string }) {
-  const base = `flex size-7 shrink-0 items-center justify-center rounded-md ${className}`;
+  // Keep the absolutely positioned screen-reader label inside the scrolling row.
+  const base = `relative flex size-7 shrink-0 items-center justify-center rounded-md ${className}`;
   switch (principal.kind) {
     case 'person':
       return <span className={`${base} bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300`} title="Person"><UserRound className="size-4" aria-hidden="true" /><span className="sr-only">Person</span></span>;
