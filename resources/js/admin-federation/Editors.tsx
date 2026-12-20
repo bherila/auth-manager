@@ -27,7 +27,10 @@ export function ProviderFields({ deployment, provider }: { deployment: Configura
           <Input type="url" name="issuer" required maxLength={255} placeholder="https://partner.example.test" defaultValue={provider?.issuer} />
         )}
       </label>
-      <label>Client ID<Input name="client_id" required maxLength={191} defaultValue={provider?.client_id} /></label>
+      <label>Client ID
+        <Input name="client_id" required maxLength={191} defaultValue={provider?.client_id} />
+        <span className={note}>Copy the client ID issued by the upstream provider when you register this site. Use the ID paired with the client secret, not the secret itself.</span>
+      </label>
       <label>Client secret reference
         <select className={selectStyle} name="client_secret_reference" defaultValue={reference ?? ''}>
           <option value="">No secret</option>
