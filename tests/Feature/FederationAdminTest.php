@@ -12,6 +12,7 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Federation\FederationAudit;
 use BWH\AuthManager\Services\Federation\FederationLimits;
 use BWH\AuthManager\Services\Federation\SignInRules;
+use BWH\AuthManager\Support\FreshSignIn;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -157,7 +158,7 @@ class FederationAdminTest extends TestCase
         $admin = User::factory()->create(['user_role' => 'admin']);
         $stale = fn () => $this->actingAs($admin)->withSession([
             EnsureCredentialVersion::SESSION_KEY => (int) $admin->credential_version,
-            RequireRecentPasskeyAuthentication::SESSION_KEY => ['user_id' => (string) $admin->id, 'authenticated_at' => now()->subSeconds(301)->timestamp],
+            RequireRecentPasskeyAuthentication::SESSION_KEY => ['user_id' => (string) $admin->id, 'authenticated_at' => now()->subSeconds(FreshSignIn::seconds() + 1)->timestamp],
         ]);
         $stale()->postJson('/api/admin/federation/providers', $this->provider())->assertForbidden();
         $this->assertSame(0, IdentityProvider::query()->count());

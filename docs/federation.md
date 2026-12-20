@@ -204,8 +204,9 @@ The designation does not depend on federation being enabled.
 ## Administrator endpoints
 
 All are under `/api/admin`, for active provider administrators. Every write needs recent
-authentication, as a change of provider-administrator authority does: a password confirmed through
-`POST /api/admin/confirm`, or a sign-in in the last five minutes. Every write route has its own
+authentication, as a change of provider-administrator authority does: a sign-in, local or upstream,
+within the [fresh sign-in window](account-security.md#signing-in-again). While it is stale the
+federation page disables its controls and offers **Sign in again**. Every write route has its own
 throttle bucket, per administrator.
 
 | Route | Throttle bucket | Notes |

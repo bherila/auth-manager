@@ -82,8 +82,8 @@ export function ImpersonationPanel({ user, busy, run }: ImpersonationPanelProps)
         <h3 id={key} className="text-sm font-semibold">View as</h3>
         <p className="text-muted-foreground mt-1 text-xs">
           Opens an application signed in as this person, read-only and for a few minutes, to see what they see. It needs
-          the application&apos;s view-as permission and a password or passkey confirmed in the last five minutes. The
-          person is told, and it is recorded in the audit log.
+          the application&apos;s view-as permission and a recent sign-in with a passkey. The person is told, and it is
+          recorded in the audit log.
         </p>
       </div>
 

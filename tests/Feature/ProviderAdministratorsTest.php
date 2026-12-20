@@ -12,6 +12,7 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\DirectoryAdminService;
 use BWH\AuthManager\Services\ProviderAdministrators;
+use BWH\AuthManager\Support\FreshSignIn;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -53,7 +54,6 @@ class ProviderAdministratorsTest extends TestCase
             $actor = $this->delegate(User::factory()->create(['user_role' => 'user']), $roles);
             $this->recent($actor)->putJson($this->url($target), $this->change($target, true))->assertForbidden();
             $this->recent($actor)->putJson($this->url($actor), $this->change($actor, true))->assertForbidden();
-            $this->recent($actor)->postJson('/api/admin/confirm', ['password' => 'password'])->assertForbidden();
         }
         $actor = User::factory()->create(['user_role' => 'admin', 'disabled_at' => now()]);
         $this->recent($actor)->putJson($this->url($target), $this->change($target, true))->assertForbidden();
@@ -65,14 +65,14 @@ class ProviderAdministratorsTest extends TestCase
         $admin = User::factory()->create(['user_role' => 'admin', 'password' => 'synthetic-administrator-password']);
         $target = User::factory()->create();
         $this->actingAs($admin)->putJson($this->url($target), $this->change($target, true))->assertForbidden();
-        foreach ([['user_id' => (string) $admin->id, 'authenticated_at' => now()->subSeconds(301)->timestamp],
+        foreach ([['user_id' => (string) $admin->id, 'authenticated_at' => now()->subSeconds(FreshSignIn::seconds() + 1)->timestamp],
             ['user_id' => (string) $admin->id, 'authenticated_at' => now()->addSecond()->timestamp],
             ['user_id' => (string) $target->id, 'authenticated_at' => now()->timestamp]] as $proof) {
             $this->withSession([RequireRecentPasskeyAuthentication::SESSION_KEY => $proof])->putJson($this->url($target), $this->change($target, true))->assertForbidden();
         }
-        $this->postJson('/api/admin/confirm', ['password' => 'wrong'])->assertUnprocessable();
-        $this->postJson('/api/admin/confirm', ['password' => 'synthetic-administrator-password'])->assertOk();
-        $this->putJson($this->url($target), $this->change($target, true))->assertOk();
+        $this->post('/api/admin/confirm', ['password' => 'synthetic-administrator-password'])->assertNotFound();
+        $this->withSession([RequireRecentPasskeyAuthentication::SESSION_KEY => ['user_id' => (string) $admin->id, 'authenticated_at' => now()->timestamp]])
+            ->putJson($this->url($target), $this->change($target, true))->assertOk();
     }
 
     /**
@@ -106,8 +106,9 @@ class ProviderAdministratorsTest extends TestCase
         $this->getJson('/api/admin/users')->assertOk();
         $this->assertSame($signedInAt, session(RequireRecentPasskeyAuthentication::SESSION_KEY.'.authenticated_at'));
         $this->putJson($this->url($target), $this->change($target, true))->assertOk();
-        $this->travel(181)->seconds();
-        $this->putJson($this->url($target), $this->change($target->fresh(), false))->assertForbidden();
+        $this->travel(FreshSignIn::seconds() - 120 + 1)->seconds();
+        $this->putJson($this->url($target), $this->change($target->fresh(), false))->assertForbidden()
+            ->assertJsonPath('error', FreshSignIn::REQUIRED)->assertJsonPath('purpose', FreshSignIn::ADMIN);
         $this->assertTrue($target->fresh()->hasRole('admin'));
     }
 
@@ -239,18 +240,30 @@ class ProviderAdministratorsTest extends TestCase
         $this->assertNull($target->fresh()->disabled_at);
     }
 
+    /**
+     * A fresh upstream sign-in is recorded as an administration confirmation (SignInAgainController).
+     * It proves authority changes only: it must not refresh passkey-enrollment proof, and it ends
+     * when the administrator's credentials change.
+     */
     public function test_administrator_confirmation_does_not_refresh_stale_passkey_enrollment_proof(): void
     {
-        $admin = User::factory()->create(['user_role' => 'admin', 'password' => 'synthetic-current-password']);
+        $admin = User::factory()->create(['user_role' => 'admin']);
         $target = User::factory()->create();
-        $old = ['user_id' => (string) $admin->id, 'authenticated_at' => now()->subMinutes(20)->timestamp];
-        $this->actingAs($admin)->withSession([RequireRecentPasskeyAuthentication::SESSION_KEY => $old])
-            ->postJson('/api/admin/confirm', ['password' => 'synthetic-current-password'])->assertOk();
-        $this->assertSame($old, session(RequireRecentPasskeyAuthentication::SESSION_KEY));
-        $this->assertSame((int) $admin->credential_version, session(ProviderAdministrators::CONFIRMATION_KEY)['credential_version']);
+        $old = ['user_id' => (string) $admin->id, 'authenticated_at' => now()->subMinutes(40)->timestamp];
+        $confirmation = ['user_id' => (string) $admin->id, 'credential_version' => (int) $admin->credential_version, 'authenticated_at' => now()->timestamp];
+        $this->actingAs($admin)->withSession([
+            RequireRecentPasskeyAuthentication::SESSION_KEY => $old,
+            ProviderAdministrators::CONFIRMATION_KEY => $confirmation,
+        ]);
         $this->postJson('/api/passkeys/register/options')->assertStatus(423)
             ->assertJsonPath('error', 'password_confirmation_required');
+        $this->assertSame($old, session(RequireRecentPasskeyAuthentication::SESSION_KEY));
         $this->putJson($this->url($target), $this->change($target, true))->assertOk();
+
+        $other = User::factory()->create();
+        $this->withSession([ProviderAdministrators::CONFIRMATION_KEY => ['credential_version' => (int) $admin->credential_version + 1] + $confirmation])
+            ->putJson($this->url($other), $this->change($other, true))->assertForbidden()
+            ->assertJsonPath('error', FreshSignIn::REQUIRED);
     }
 
     public function test_a_password_challenge_started_before_an_admin_reset_cannot_create_a_new_session_afterward(): void

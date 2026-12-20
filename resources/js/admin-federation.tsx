@@ -1,11 +1,11 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { ConfirmAdministration } from '@/admin-directory/ConfirmAdministration';
 import { errorText } from '@/admin-directory/types';
 import { ProviderFields, RuleFields } from '@/admin-federation/Editors';
 import { type Configuration, type EmergencyAccess, type Provider, type Rule, changedFields, providerInput, ruleInput } from '@/admin-federation/configuration';
 import { ConfirmProvider, useConfirm } from '@/components/confirm-dialog';
+import { SignInAgainBar, useFreshSignIn } from '@/components/sign-in-again';
 import { Button } from '@/components/ui/button';
 import { useConfirmDiscard, useUnsavedChanges } from '@/components/use-unsaved-changes';
 import { fetchWrapper } from '@/fetchWrapper';
@@ -31,7 +31,9 @@ function Federation({ initial }: { initial: Configuration }) {
   const discard = useConfirmDiscard();
   useUnsavedChanges(Number(dirty));
 
-  const writable = config.deployment.enabled;
+  const fresh = useFreshSignIn('admin');
+  // Every federation change needs a recent sign-in: offer the controls only while there is one.
+  const writable = config.deployment.enabled && fresh.fresh !== false;
   const hasEmergency = !!emergency?.designations.some((entry) => entry.can_sign_in_locally);
 
   useEffect(() => {
@@ -117,6 +119,7 @@ function Federation({ initial }: { initial: Configuration }) {
 
   return (
     <div className="space-y-5">
+      {config.deployment.enabled && <SignInAgainBar state={fresh} action="change federation" />}
       <section className={card}>
         <h2 className="text-lg font-semibold">Emergency access</h2>
         {emergency ? (
@@ -129,11 +132,10 @@ function Federation({ initial }: { initial: Configuration }) {
         ) : <p className={note}>Checking local access…</p>}
         <p className={note}>In <a className="underline" href={appPath('/admin/users')}>People</a>, choose Administration to designate an emergency administrator or Sign-in to link a person.</p>
       </section>
-      {writable && <ConfirmAdministration onError={setError} onMessage={setMessage} />}
       <div ref={panel} tabIndex={-1} className="scroll-mt-20 space-y-3 focus:outline-none">
         {message && <p role="status" className="bg-muted rounded-md p-3 text-sm">{message}</p>}
         {error && <p role="alert" className="text-destructive bg-destructive/10 rounded-md p-3 text-sm">{error}</p>}
-        {editor && writable && (
+        {editor && config.deployment.enabled && (
           <form key={editor.kind === 'providers' ? 'provider-' + editor.item?.key : 'rule-' + editor.item?.id} className={card} onChange={() => setDirty(true)} onSubmit={(event) => void save(event)}>
             <h2 className="text-lg font-semibold">{editor.item ? 'Edit' : 'Add'} {editor.kind === 'providers' ? 'identity provider' : 'sign-in rule'}</h2>
             <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">

@@ -312,7 +312,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
         <Section
           id={`${key}-recovery`}
           title="Getting back in"
-          description={`${user.passkey_count === 0 ? 'No passkeys' : `${user.passkey_count} ${user.passkey_count === 1 ? 'passkey' : 'passkeys'}`}. Removing passkeys needs a credential confirmed in the last five minutes and ends this person's sessions everywhere.`}
+          description={`${user.passkey_count === 0 ? 'No passkeys' : `${user.passkey_count} ${user.passkey_count === 1 ? 'passkey' : 'passkeys'}`}. Removing passkeys needs a recent sign-in and ends this person's sessions everywhere.`}
         >
           <div className="flex flex-wrap gap-2" data-test="admin-user-sign-in-methods">
             <Button type="button" variant="outline" disabled={busy || user.passkey_count === 0} data-test="admin-user-remove-passkeys"

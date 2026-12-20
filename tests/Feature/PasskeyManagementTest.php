@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use BWH\Auth\Models\TwoFactorAttempt;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Support\FreshSignIn;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
@@ -57,7 +58,7 @@ class PasskeyManagementTest extends TestCase
         $this->withSession([
             RequireRecentPasskeyAuthentication::SESSION_KEY => [
                 'user_id' => (string) $user->getAuthIdentifier(),
-                'authenticated_at' => now()->subMinutes(11)->getTimestamp(),
+                'authenticated_at' => now()->subSeconds(FreshSignIn::seconds() + 60)->getTimestamp(),
             ],
         ])->actingAs($user)
             ->postJson('/api/passkeys/register/options')

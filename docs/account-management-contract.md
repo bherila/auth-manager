@@ -144,11 +144,11 @@ existing disabled administrator can still have their authority removed.
 
 `PUT /api/admin/users/{user}/provider-administrator` takes `administrator` and the
 `expected_revision` from the directory response. The actor must be an active
-provider administrator with a current credential generation and proof from a
-credential presented within five minutes. `POST /api/admin/confirm` confirms the
-current password for this administrative purpose only. It does not refresh
-passkey-enrollment proof or OAuth authentication context. Remember-cookie
-restoration alone supplies no recent proof.
+provider administrator with a current credential generation and a recent sign-in
+(see [Signing in again](account-security.md#signing-in-again)). A refusal is HTTP 403
+with `error: fresh_sign_in_required` and `purpose: admin`. A fresh upstream sign-in
+counts for this purpose only: it does not refresh passkey-enrollment proof or OAuth
+authentication context. Remember-cookie restoration alone supplies no recent proof.
 
 Every directory mutation rechecks actor authority and generation inside the same
 ordered user-row locks used by administrator changes, disable/delete and

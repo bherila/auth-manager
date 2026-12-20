@@ -31,6 +31,24 @@ The audit events are `trusted_device_added`, `trusted_device_revoked` and `trust
 
 The cookie and password together can still change the account's password, as a full sign-in can. Treat a trusted browser as holding the second factor.
 
+## Signing in again
+
+Some changes need a recent sign-in. Instead of asking for a password in place, the page disables
+what needs it and shows **Sign in again**, which runs the ordinary sign-in and comes straight back.
+
+- **One window.** A sign-in is recent for `AUTH_MANAGER_FRESH_SIGN_IN_MINUTES` (default 15, clamped to
+  5–30). `GET /api/session/fresh-sign-in` reports, per purpose, until when the current session is
+  recent. A refused write answers HTTP 403 with `error: fresh_sign_in_required` and the `purpose`.
+- **What counts.** Any local sign-in except a test login counts for application access lists and
+  for passkey management, where trusted browsers add the rule in [Trusted browsers](#trusted-browsers).
+  Provider-administrator authority also accepts a fresh upstream sign-in. View as accepts only a
+  passkey with user verification. A remembered session never counts.
+- **The round trip.** `GET /sign-in-again?purpose=…&return=…` records the purpose and a same-site
+  return path, then sends a local account to the login page in sign-in-again mode and a federated
+  account to its provider with `prompt=login`. The sign-in must be the same person: a different
+  account signing in ends the session. An account whose rule requires an upstream provider can sign
+  in again only for administration. The request lasts 15 minutes.
+
 ## "This wasn't me" on an emailed code
 
 Every emailed sign-in code carries a link to report it. Reported with the link from the email, which only the mailbox owner holds, the code is cancelled and the account is treated as exposed, since whoever asked for the code knew the password:
@@ -44,7 +62,7 @@ The password itself is not changed: that stays the owner's step. The audit event
 
 ## Passkeys and return destinations
 
-The hub reuses the existing passkey page, routes, and recent-authentication protections. When enrollment needs fresh proof (HTTP 423), the shared form offers a current password or a user-verified existing passkey and retries the ceremony. The provider retains its ten-minute window and stronger removal/sign-in policy: password confirmation never replaces a skipped second factor or refreshes provider-administrator authority. Passkeys stay bound to the relying-party domain where they were registered; no credentials are copied or rebound. The UI reminds people to keep email or password access before removing a passkey. Persistent passkey-login behavior remains the separate upstream work tracked in #21.
+The hub reuses the existing passkey page, routes, and recent-authentication protections. When enrollment needs fresh proof (HTTP 423), the shared form offers a current password or a user-verified existing passkey and retries the ceremony. The provider keeps its [fresh sign-in window](#signing-in-again) and stronger removal/sign-in policy: password confirmation never replaces a skipped second factor or refreshes provider-administrator authority. Passkeys stay bound to the relying-party domain where they were registered; no credentials are copied or rebound. The UI reminds people to keep email or password access before removing a passkey. Persistent passkey-login behavior remains the separate upstream work tracked in #21.
 
 The hub's current navigation stays local. Arbitrary `return_url` input is ignored. A relying-application registry can later supply configured destinations; consumer-provided external URLs must never become redirects without that validation contract.
 

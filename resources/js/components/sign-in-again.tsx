@@ -1,0 +1,106 @@
+import { ChevronRight, Lock } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+
+import { FRESH_SIGN_IN_REQUIRED, fetchWrapper } from '@/fetchWrapper';
+import { appPath } from '@/lib/app-path';
+import { type FreshSignInPurpose, type FreshSignInStatus, freshUntil, signInAgainHref } from '@/lib/fresh-sign-in';
+
+export interface FreshSignIn {
+  /** null until the first answer arrives: treat it as fresh so nothing flickers disabled. */
+  fresh: boolean | null;
+  /** Whether a write on this page was refused for want of a recent sign-in since it loaded. */
+  refused: boolean;
+  until: number | null;
+  upstream: string | null;
+  href: string;
+}
+
+/**
+ * Whether this session may make changes that need a recent sign-in for `purpose` now. It asks the
+ * provider on load, again when the window regains focus, when the proof runs out, and whenever a
+ * write is refused for want of one. It is a hint for disabling controls; writes still check.
+ */
+export function useFreshSignIn(purpose: FreshSignInPurpose): FreshSignIn {
+  const [status, setStatus] = useState<FreshSignInStatus | null>(null);
+  const [refused, setRefused] = useState(false);
+
+  const refresh = useCallback(async (): Promise<void> => {
+    try {
+      setStatus((await fetchWrapper.get(appPath('/api/session/fresh-sign-in'))) as FreshSignInStatus);
+    } catch {
+      // Unknown: leave the controls as they were. A refused write still says why.
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const onFocus = (): void => void refresh();
+    const onRefused = (event: Event): void => {
+      const refused = (event as CustomEvent<{ purpose: string | null }>).detail?.purpose;
+      if (refused === null || refused === undefined || refused === purpose) {
+        setRefused(true);
+        void refresh();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    window.addEventListener(FRESH_SIGN_IN_REQUIRED, onRefused);
+
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener(FRESH_SIGN_IN_REQUIRED, onRefused);
+    };
+  }, [purpose, refresh]);
+
+  const until = status === null ? null : freshUntil(status, purpose);
+  useEffect(() => {
+    if (status === null || until === null) return;
+    // Ask again just after the proof runs out, measured against the provider's clock.
+    const timer = window.setTimeout(() => void refresh(), Math.max(0, (until - status.now) * 1000) + 1000);
+
+    return () => window.clearTimeout(timer);
+  }, [status, until, refresh]);
+
+  return {
+    fresh: status === null ? null : until !== null,
+    refused,
+    until,
+    upstream: status?.upstream ?? null,
+    href: signInAgainHref(status?.sign_in_again_url ?? appPath('/sign-in-again'), purpose, window.location),
+  };
+}
+
+interface SignInAgainBarProps {
+  state: FreshSignIn;
+  /** What a fresh sign-in unlocks, e.g. "make changes to people". */
+  action: string;
+  /** Shown before the button: changes kept in this tab, for example. */
+  detail?: string;
+  /** Show it only once a write here was refused: for pages where few changes need it. */
+  afterRefusal?: boolean;
+}
+
+/**
+ * The one bar a page shows when its changes need a recent sign-in: sticky at the top of the
+ * content, never a password box. The person signs in again and comes straight back here.
+ */
+export function SignInAgainBar({ state, action, detail, afterRefusal = false }: SignInAgainBarProps) {
+  if (state.fresh !== false || (afterRefusal && !state.refused)) return null;
+  const upstream = state.upstream;
+
+  return (
+    <section aria-live="polite" aria-labelledby="sign-in-again-title" data-test="sign-in-again-bar"
+      className="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sky-900 shadow-sm dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100">
+      <span aria-hidden="true" className="bg-background flex size-9 flex-none items-center justify-center rounded-full"><Lock className="size-4" /></span>
+      <div className="min-w-0 flex-1 basis-80 space-y-0.5">
+        <h2 id="sign-in-again-title" className="text-sm font-bold">
+          {upstream ? `Sign in again with ${upstream} to ${action}` : `Sign in again to ${action}`}
+        </h2>
+        <p className="text-sm opacity-80">{detail ?? 'It needs a recent sign-in. You will come straight back here.'}</p>
+      </div>
+      <a href={state.href} className="bg-primary text-primary-foreground inline-flex h-10 items-center gap-1.5 rounded-md px-4 text-sm font-semibold no-underline">
+        {upstream ? `Continue with ${upstream}` : 'Sign in again'}
+        <ChevronRight aria-hidden="true" className="size-4" />
+      </a>
+    </section>
+  );
+}

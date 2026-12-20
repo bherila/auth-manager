@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { ConfirmAdministration } from '@/admin-directory/ConfirmAdministration';
 import { GroupsPanel } from '@/admin-directory/GroupsPanel';
 import { NewPersonForm } from '@/admin-directory/NewPersonForm';
 import { PeopleList } from '@/admin-directory/PeopleList';
@@ -11,6 +10,7 @@ import { listQueryString, pageQueryString, readQuery } from '@/admin-directory/q
 import type { AccessGroup, DirectoryResponse, DirectoryUser, GroupsResponse } from '@/admin-directory/types';
 import { errorText } from '@/admin-directory/types';
 import { ConfirmProvider } from '@/components/confirm-dialog';
+import { SignInAgainBar, useFreshSignIn } from '@/components/sign-in-again';
 import { TabList, tabIds } from '@/components/tab-list';
 import { useConfirmDiscard } from '@/components/use-unsaved-changes';
 import { fetchWrapper } from '@/fetchWrapper';
@@ -52,6 +52,7 @@ function DirectoryAdminPage() {
   const [selected, setSelected] = useState<DirectoryUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const fresh = useFreshSignIn('admin');
   const [message, setMessage] = useState<string | null>(null);
 
   const updateQuery = useCallback((next: Partial<DirectoryQuery>): void => {
@@ -196,8 +197,10 @@ function DirectoryAdminPage() {
             Manage provider accounts, credentials and groups here; who may sign in to each application is set on its access list. Each connected application owns its own accounts and permissions.
           </p>
         </div>
-        <ConfirmAdministration onMessage={(next) => { setError(null); setMessage(next); }} onError={reportError} />
       </header>
+
+      <SignInAgainBar state={fresh} action="change administrators, emergency access or linked sign-ins" afterRefusal
+        detail="Those changes need a recent sign-in. Other changes to people don’t. You will come straight back here." />
 
       <div aria-live="polite">
         {error ? <p className="border-destructive bg-destructive/10 text-destructive rounded-md border p-3 text-sm" role="alert">{error}</p> : null}

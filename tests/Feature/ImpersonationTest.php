@@ -13,6 +13,7 @@ use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Impersonation\Impersonations;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Services\ProviderAdministrators;
+use BWH\AuthManager\Support\FreshSignIn;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -117,12 +118,13 @@ final class ImpersonationTest extends TestCase
 
     public function test_it_needs_recent_authentication(): void
     {
-        // No proof at all, a password confirmed too long ago, and an emailed code just now.
+        // No proof at all, an administration proof just now (a password or an upstream sign-in), and
+        // an emailed code just now.
         $this->actingAs($this->actor)->withSession([EnsureCredentialVersion::SESSION_KEY => 0]);
         $this->startWithoutConfirming()->assertForbidden()->assertJsonPath('error', 'recent_authentication_required');
 
         $this->withSession([ProviderAdministrators::CONFIRMATION_KEY => [
-            'user_id' => (string) $this->actor->id, 'credential_version' => 0, 'authenticated_at' => now()->timestamp - Impersonations::RECENT_SECONDS - 1,
+            'user_id' => (string) $this->actor->id, 'credential_version' => 0, 'authenticated_at' => now()->timestamp,
         ]]);
         $this->startWithoutConfirming()->assertForbidden()->assertJsonPath('error', 'recent_authentication_required');
 
@@ -132,11 +134,13 @@ final class ImpersonationTest extends TestCase
         $this->startWithoutConfirming()->assertForbidden()->assertJsonPath('error', 'recent_authentication_required');
         $this->assertRefusalAudited('recent_authentication_required');
 
-        // A passkey presented with user verification counts.
+        // A passkey presented with user verification counts, until the window runs out.
         $this->withSession([AuthenticationContext::SESSION_KEY => [
             'user_id' => (string) $this->actor->id, 'auth_time' => now()->timestamp, 'amr' => ['hwk'], 'acr' => AuthenticationRequirement::ACR_PHISHING_RESISTANT,
         ]]);
         $this->startWithoutConfirming()->assertCreated();
+        $this->travel(FreshSignIn::seconds() + 1)->seconds();
+        $this->startWithoutConfirming()->assertForbidden()->assertJsonPath('error', 'recent_authentication_required');
     }
 
     public function test_the_target_must_be_another_active_granted_person_who_is_not_an_administrator(): void
@@ -490,8 +494,8 @@ final class ImpersonationTest extends TestCase
     {
         return $this->actingAs($actor)->withSession([
             EnsureCredentialVersion::SESSION_KEY => (int) $actor->credential_version,
-            ProviderAdministrators::CONFIRMATION_KEY => [
-                'user_id' => (string) $actor->id, 'credential_version' => (int) $actor->credential_version, 'authenticated_at' => now()->timestamp,
+            AuthenticationContext::SESSION_KEY => [
+                'user_id' => (string) $actor->id, 'auth_time' => now()->timestamp, 'amr' => ['hwk'], 'acr' => AuthenticationRequirement::ACR_PHISHING_RESISTANT,
             ],
         ]);
     }

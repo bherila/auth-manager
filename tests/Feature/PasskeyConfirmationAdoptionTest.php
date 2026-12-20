@@ -8,6 +8,7 @@ use BWH\Auth\Models\TwoFactorAttempt;
 use BWH\Auth\OAuth\Session\AuthenticationContext as SharedAuthenticationContext;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Support\FreshSignIn;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -31,7 +32,7 @@ final class PasskeyConfirmationAdoptionTest extends TestCase
         $this->postJson('/api/auth/confirm-password', ['password' => 'synthetic-password'])->assertOk();
         $this->postJson('/api/passkeys/register/options')->assertOk()->assertJsonStructure(['challenge']);
         $this->deleteJson('/api/passkeys/1')->assertForbidden();
-        $this->travel(601)->seconds();
+        $this->travel(FreshSignIn::seconds() + 1)->seconds();
         $this->postJson('/api/passkeys/register/options')->assertStatus(423);
     }
 
@@ -92,7 +93,7 @@ final class PasskeyConfirmationAdoptionTest extends TestCase
         $this->assertSame((string) $user->id, $context['account']);
         $this->assertSame(['pwd'], $context['amr']);
         $this->postJson('/api/passkeys/register/options')->assertOk();
-        $this->travel(601)->seconds();
+        $this->travel(FreshSignIn::seconds() + 1)->seconds();
         $this->postJson('/api/passkeys/register/options')->assertStatus(423);
         $this->assertSame($context, session(SharedAuthenticationContext::SESSION_KEY));
     }
