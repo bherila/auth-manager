@@ -47,10 +47,10 @@
                     <legend class="font-medium"><label><input type="radio" name="api" value="{{ $key }}" required @checked(count($apis) === 1)> {{ $api['name'] }}</label></legend>
                     <p class="break-all text-sm text-muted-foreground">{{ $api['resource'] }}</p>
                     @foreach($api['scopes'] as $scope => $definition)
-                        <x-ui.label><input type="checkbox" name="scopes[]" value="{{ $scope }}"> <code>{{ $scope }}</code> {{ $definition['description'] }}@if($definition['sensitive'] ?? false) (sensitive)@endif</x-ui.label>
+                        <x-ui.label><input type="checkbox" name="choices[{{ $key }}][scopes][]" value="{{ $scope }}" @checked(in_array($scope, $api['requires'], true))> <code>{{ $scope }}</code> {{ $definition['description'] }}{{ ($definition['sensitive'] ?? false) ? ' (sensitive)' : '' }}{{ in_array($scope, $api['requires'], true) ? ' (required)' : '' }}</x-ui.label>
                     @endforeach
                     <x-ui.label for="lifetime-{{ $key }}">Lifetime</x-ui.label>
-                    <select id="lifetime-{{ $key }}" name="lifetime" class="rounded-md border border-input bg-transparent px-3 py-1">
+                    <select id="lifetime-{{ $key }}" name="choices[{{ $key }}][lifetime]" class="rounded-md border border-input bg-transparent px-3 py-1">
                         @foreach($api['lifetimes'] as $lifetime => $seconds)
                             <option value="{{ $lifetime }}">{{ \Carbon\CarbonInterval::seconds($seconds)->cascade()->forHumans() }}</option>
                         @endforeach

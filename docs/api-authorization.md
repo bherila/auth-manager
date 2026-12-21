@@ -733,7 +733,9 @@ The account page says so ("may keep working for up to five minutes").
   `Cache-Control: no-store`, with a recognisable prefix (`amp_`) so secret scanners find
   leaks.
 - Bound to the API's `personal_tokens.resource`, which must be a resource that `requires`
-  no connection scope.
+  no connection scope. Any other scope it `requires` is in every token: the page checks it,
+  the issuer refuses a selection without it, and introspection answers inactive for a token
+  issued before the resource required it.
 - **Never a connection scope.** Enforced three times: the catalog validator refuses any
   connection scope in the personal-token ceiling or a personal-token resource that requires
   one; the issuer refuses one at creation; the relying guard refuses an introspection result

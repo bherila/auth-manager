@@ -36,7 +36,14 @@ final class ApiTokensController
         if (! $this->recent($request, $user)) {
             return redirect()->to(Mount::path('/settings/api-tokens').'?max_age='.FreshSignIn::seconds(), 303);
         }
-        $validator = Validator::make($request->post(), [
+        // The form namespaces each API's scopes and lifetime, so only the chosen API's are read.
+        $input = $request->post();
+        $choice = is_string($input['api'] ?? null) ? ($input['choices'][$input['api']] ?? null) : null;
+        if (is_array($choice)) {
+            $input = [...$input, 'scopes' => $choice['scopes'] ?? null, 'lifetime' => $choice['lifetime'] ?? null];
+        }
+        unset($input['choices']);
+        $validator = Validator::make($input, [
             'name' => ['required', 'string', 'max:100'],
             'api' => ['required', 'string', 'max:64'],
             'scopes' => ['required', 'array', 'min:1', 'max:512'],

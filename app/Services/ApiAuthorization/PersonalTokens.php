@@ -27,7 +27,7 @@ final readonly class PersonalTokens
     /**
      * The APIs this person may create a token for, with their scopes and lifetimes.
      *
-     * @return array<string, array{name: string, resource: string, scopes: array<string, array<string, mixed>>, lifetimes: array<string, int>}>
+     * @return array<string, array{name: string, resource: string, scopes: array<string, array<string, mixed>>, requires: list<string>, lifetimes: array<string, int>}>
      */
     public function available(User $user): array
     {
@@ -54,6 +54,9 @@ final readonly class PersonalTokens
         if (! $offer || $scopes === [] || array_diff($scopes, array_keys($offer['scopes']))
             || ! isset($offer['lifetimes'][$lifetime])) {
             throw new InvalidArgumentException('Choose an API, at least one of its scopes and one of its lifetimes.');
+        }
+        if (array_diff($offer['requires'], $scopes)) {
+            throw new InvalidArgumentException('Include every scope the API requires: '.implode(', ', $offer['requires']).'.');
         }
         foreach ($scopes as $scope) {
             if ($offer['scopes'][$scope]['connection'] ?? false) {
@@ -92,6 +95,7 @@ final readonly class PersonalTokens
         $user = $record ? User::find($record->user_id) : null;
         if (! $record || ! $offer || ! $user || $record->api !== $key || $record->expires_at->isPast()
             || $record->resource !== $offer['resource'] || array_diff($record->scopes, array_keys($offer['scopes']))
+            || array_diff($offer['requires'], $record->scopes)
             || $record->credential_version !== (int) $user->credential_version
             || $record->recovery_epoch !== $this->recovery->epoch()
             || ! $this->access->eligible($user, $this->target($key, $api, $offer['resource']))) {
@@ -121,7 +125,7 @@ final readonly class PersonalTokens
     /**
      * What the catalog offers for personal tokens on one API, or null.
      *
-     * @return array{name: string, resource: string, scopes: array<string, array<string, mixed>>, lifetimes: array<string, int>}|null
+     * @return array{name: string, resource: string, scopes: array<string, array<string, mixed>>, requires: list<string>, lifetimes: array<string, int>}|null
      */
     private function offer(string $key, array $api): ?array
     {
@@ -144,7 +148,8 @@ final readonly class PersonalTokens
             $lifetimes[$lifetime] = ApiCatalog::seconds($lifetime);
         }
 
-        return ['name' => $api['name'], 'resource' => $resource['identifier'], 'scopes' => $scopes, 'lifetimes' => $lifetimes];
+        return ['name' => $api['name'], 'resource' => $resource['identifier'], 'scopes' => $scopes,
+            'requires' => array_values($resource['requires'] ?? []), 'lifetimes' => $lifetimes];
     }
 
     private function target(string $key, array $api, string $resource): array

@@ -25,10 +25,10 @@ final class ApiPersonalTokenTest extends TestCase
         $this->introspectionCredentials(['records', 'billing']);
     }
 
-    private function catalog(array $restScopes = ['records:read', 'records:write'], bool $personal = true): array
+    private function catalog(array $restScopes = ['records:read', 'records:write'], bool $personal = true, array $requires = []): array
     {
         $records = $this->connectionApi('records', self::RESOURCE);
-        $records['resources']['rest'] = ['identifier' => self::REST, 'scopes' => $restScopes];
+        $records['resources']['rest'] = ['identifier' => self::REST, 'scopes' => $restScopes, ...($requires ? ['requires' => $requires] : [])];
         $records['scopes'] += [
             'records:read' => ['description' => 'Read records'],
             'records:write' => ['description' => 'Change records', 'sensitive' => true],
@@ -105,6 +105,35 @@ final class ApiPersonalTokenTest extends TestCase
         config(['auth-manager.api_catalog' => $this->catalog(personal: false)]);
         $this->browser()->get('/settings/api-tokens')->assertOk()->assertSee('No API you can use offers personal tokens.');
         $this->create()->assertStatus(422);
+    }
+
+    public function test_a_resources_required_scopes_are_always_issued(): void
+    {
+        $early = $this->secret($this->create(['name' => 'Early', 'scopes' => ['records:write']]));
+        config(['auth-manager.api_catalog' => $this->catalog(requires: ['records:read'])]);
+
+        $this->browser()->get('/settings/api-tokens')->assertOk()
+            ->assertSee('name="choices[records][scopes][]" value="records:read" checked', false)->assertSee('(required)');
+        $this->create(['scopes' => ['records:write']])->assertStatus(422)->assertSee('Include every scope the API requires: records:read.');
+        $token = $this->secret($this->create(['scopes' => ['records:write', 'records:read']]));
+        $this->introspect($token)->assertJsonPath('scope', 'records:read records:write');
+
+        // A token issued before the resource required the scope stops being active.
+        $this->introspect($early)->assertExactJson(['active' => false]);
+    }
+
+    public function test_the_form_submits_only_the_chosen_apis_scopes_and_lifetime(): void
+    {
+        $this->browser()->get('/settings/api-tokens')->assertOk()
+            ->assertSee('name="choices[records][lifetime]"', false)->assertDontSee('name="lifetime"', false);
+        $this->secret($this->browser()->post('/settings/api-tokens', ['name' => 'Form', 'api' => 'records', 'choices' => [
+            'billing' => ['scopes' => ['billing:read'], 'lifetime' => 'P30D'],
+            'records' => ['scopes' => ['records:read'], 'lifetime' => 'P90D'],
+            'zzz' => ['lifetime' => 'P365D'],
+        ]]));
+        $record = ApiPersonalToken::sole();
+        $this->assertSame(['records:read'], $record->scopes);
+        $this->assertEqualsWithDelta(now()->addDays(90)->timestamp, $record->expires_at->getTimestamp(), 5);
     }
 
     public function test_changes_to_the_account_or_the_catalog_end_a_token(): void
