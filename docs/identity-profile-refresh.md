@@ -106,7 +106,9 @@ nor the profile; applications must not either.
 
 Adopt an answer only when its `subject` and `credential_version` equal the session's baseline and
 its `recovery_epoch` is not higher than the session's. Apply the application's own email policy to
-a changed address, exactly as at sign-in (for example, require `email_verified`). Bind accounts by
+a changed address, exactly as at sign-in (for example, require `email_verified`). An address an
+administrator changes ends the credential, so it arrives with the person's next sign-in; a refresh
+carries a changed name, or a changed capitalization of the address. Bind accounts by
 provider and subject; never look an account up by the returned email.
 
 `bherila/auth-laravel` implements this client side alongside `ProviderSession`, off by default.
