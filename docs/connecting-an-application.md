@@ -296,7 +296,7 @@ Turn it on in this order:
    that holds rate limits.
 5. Set `user_access` to `application` in the catalog, rebuild and run `php artisan auth-manager:apis:check`.
    It fails when delegated access is off, the entry lacks `eligibility` or the application has no key.
-   This changes the API's catalog entry, so existing connections end and clients connect again.
+   This changes who decides, so existing connections end and clients connect again.
 
 While the application cannot answer, new connections, refreshes and new personal tokens wait: the provider
 answers 503 and keeps existing refresh tokens usable. The log names the application and the outcome once a

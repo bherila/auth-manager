@@ -151,6 +151,7 @@ final class AgentOAuthController
             'owner' => $request->user()->id, 'input' => $input,
             'authentication' => $authentication, 'scopes' => $decision->scopes,
             'resource' => $target['resource'], 'api' => $target['api'], 'policy_hash' => $target['policy_hash'],
+            'entry_hash' => AgentAccess::entryHash($target['api'], $target['definition']),
         ];
         // An unrevoked consent for the same text covers the request. Dynamic clients never skip
         // a first consent, whatever the API's first-party policy says. Any program on the person's
@@ -172,6 +173,7 @@ final class AgentOAuthController
         $request->session()->put('api_agent_consent', [
             'version' => (int) $user->credential_version, 'owner' => $user->id, 'input' => $input, 'scopes' => [],
             'resource' => $target['resource'], 'api' => $target['api'], 'policy_hash' => $target['policy_hash'],
+            'entry_hash' => AgentAccess::entryHash($target['api'], $target['definition']),
             'refused' => true, 'nonce' => $nonce, 'expires' => now()->addMinutes(10)->timestamp,
         ]);
 
@@ -219,7 +221,7 @@ final class AgentOAuthController
             $request->session()->put('api_agent_consent', $pending);
             abort(503, '', ['Retry-After' => '60']);
         }
-        abort_unless($target['policy_hash'] === $pending['policy_hash']
+        abort_unless(AgentAccess::entryHash($target['api'], $target['definition']) === ($pending['entry_hash'] ?? null)
             && ! app(FederationPolicy::class)->websiteOnly($request)
             && $access->eligible($request->user(), $target), 403);
         if ($request->post('decision') !== 'approve') {

@@ -330,7 +330,11 @@ federation window suspends refresh without consuming the token.
   policy (for `application`, by asking the application; section 3), and the API is enabled. The refreshed token keeps the original `auth_time`, `amr`
   and `acr`: refreshing is not re-authenticating.
 - **Which refusals end the lineage.** Reuse, a changed credential generation or recovery
-  epoch, a changed catalog entry and a revoked or no longer covering consent delete it. A
+  epoch and a revoked or no longer covering consent delete it. So do the catalog changes a
+  connection stands on: the API's application or `user_access`, the resource's `requires`,
+  removal of a scope it carries, and an absolute lifetime it has already passed. Other catalog
+  edits (the fragment block, other resources and aliases, scopes it does not carry, lifetimes)
+  leave it alone. A
   suspended account, an expired federation window, a paused application or withdrawn
   `granted` access refuse with `invalid_grant` without consuming the token, so the same
   refresh token works again once the condition clears, until the idle or absolute limit.

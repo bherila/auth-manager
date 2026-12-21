@@ -7,9 +7,11 @@ use BWH\AuthManager\Models\ApiConsent;
 use BWH\AuthManager\Models\ApiGrant;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\ApiAuthorization\AgentAccess;
 use BWH\AuthManager\Services\ApiAuthorization\ApiConsents;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Services\OAuthTokenRevocationService;
+use Closure;
 use Firebase\JWT\JWK;
 use Firebase\JWT\JWT;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -115,6 +117,86 @@ final class ApiConsentTest extends TestCase
         $this->exchange($this->code(['scope' => 'mcp:use records:read']))->assertOk();
         $this->scopedCatalog(readText: 'Read and export your records', policy: ['refresh_idle' => 'P10D']);
         $this->screen(['scope' => 'mcp:use records:read'])->assertStatus(303);
+    }
+
+    public function test_a_connection_survives_catalog_changes_it_does_not_stand_on(): void
+    {
+        $tokens = $this->exchange($this->code(['scope' => 'mcp:use records:read']))->assertOk()->json();
+        $change = function (Closure $edit): void {
+            $api = config('auth-manager.api_catalog.apis.records');
+            $edit($api);
+            config(['auth-manager.api_catalog.apis.records' => $api]);
+        };
+        foreach ([
+            static function (array &$api): void {
+                $api['fragment'] = ['sha256' => str_repeat('c', 64)];
+            },
+            static function (array &$api): void {
+                $api['scopes']['records:write']['description'] = 'Change any record';
+            },
+            static function (array &$api): void {
+                $api['resources']['mcp']['scopes'] = ['mcp:use', 'records:read'];
+            },
+            static function (array &$api): void {
+                $api['resources']['rest'] = ['identifier' => self::RESOURCE.'/rest', 'scopes' => ['records:read'], 'requires' => []];
+            },
+            static function (array &$api): void {
+                $api['lifetimes']['idle'] = 3600;
+            },
+        ] as $edit) {
+            $change($edit);
+            $tokens = $this->renew($tokens)->assertOk()->json();
+        }
+
+        // What it does stand on ends it: a scope it carries, one it lacks and now needs, who decides,
+        // which application owns the API, and the time it may last.
+        $catalog = config('auth-manager.api_catalog');
+        foreach ([
+            static function (array &$api): void {
+                $api['resources']['mcp']['scopes'] = ['mcp:use'];
+            },
+            static function (array &$api): void {
+                $api['resources']['mcp']['requires'][] = 'records:write';
+            },
+            static function (array &$api): void {
+                $api['policy']['user_access'] = 'granted';
+            },
+            static function (array &$api): void {
+                $api['application'] = 'other';
+            },
+            static function (array &$api): void {
+                $api['lifetimes']['absolute'] = 0;
+            },
+        ] as $edit) {
+            $tokens = $this->exchange($this->code(['scope' => 'mcp:use records:read']))->assertOk()->json();
+            $before = ApiGrant::count();
+            $change($edit);
+            $this->renew($tokens)->assertBadRequest()->assertJsonPath('error', 'invalid_grant');
+            $this->assertSame($before - 1, ApiGrant::count());
+            config(['auth-manager.api_catalog' => $catalog]);
+        }
+    }
+
+    public function test_an_approval_needs_the_catalog_entry_the_screen_showed(): void
+    {
+        $nonce = $this->screen(['scope' => 'mcp:use records:read'])->assertOk()->viewData('nonce');
+        $this->scopedCatalog(readText: 'Read and export your records');
+        $this->post('/oauth/agents/authorize', ['nonce' => $nonce, 'decision' => 'approve'])->assertForbidden();
+        $this->assertDatabaseCount('api_consents', 0);
+    }
+
+    public function test_a_grant_with_the_earlier_policy_hash_renews_once_and_moves_to_the_new_one(): void
+    {
+        $tokens = $this->exchange($this->code())->assertOk()->json();
+        $entry = AgentAccess::entryHash('records', config('auth-manager.api_catalog.apis.records'));
+        ApiGrant::query()->update(['policy_hash' => $entry]);
+        $tokens = $this->renew($tokens)->assertOk()->json();
+        $this->assertNotSame($entry, ApiGrant::sole()->policy_hash);
+
+        // Until then any change to the entry still ends it, as it did when it was approved.
+        ApiGrant::query()->update(['policy_hash' => $entry]);
+        config(['auth-manager.api_catalog.apis.records.fragment' => ['sha256' => str_repeat('c', 64)]]);
+        $this->renew($tokens)->assertBadRequest();
     }
 
     public function test_disconnecting_revokes_the_consent_and_its_grants_and_is_audited(): void

@@ -230,6 +230,6 @@ final readonly class PersonalTokens
     private function target(string $key, array $api, array $offer): array
     {
         return ['api' => $key, 'resource' => $offer['resource'], 'requires' => $offer['requires'],
-            'definition' => $api, 'policy_hash' => AgentAccess::policyHash($key, $api)];
+            'definition' => $api];
     }
 }
