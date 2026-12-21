@@ -187,7 +187,10 @@ parsed at all disables API authorization for the instance.
    during `config:cache`, so a running release serves exactly the catalog it was activated
    with; changing it is a configuration rebuild, never a database or host-panel edit.
 4. `php artisan auth-manager:apis:check` validates the file in release-time mode and is run
-   by the release before activation. At runtime the load rules above apply: a disabled API is
+   by the release before activation. It also recomputes each fragment's digest from the entry's name,
+   default resource, resources (aliases left out) and scopes, and fails on a mismatch, so a hand-edited
+   fragment is caught. The switch, policy and aliases are the instance's and are not covered.
+   At runtime the load rules above apply: a disabled API is
    refused at the authorization endpoint with `temporarily_unavailable` and at the token and
    introspection endpoints with HTTP 503 and `Retry-After`, reported once without the value.
    Sign-in keeps working. This mirrors the delegated-access map.
@@ -207,11 +210,12 @@ application's registry is guaranteed.
 
 ### Drift detection
 
-Three independent checks, because each catches a different drift:
+Independent checks, because each catches a different drift:
 
 | Drift | Detected by |
 | --- | --- |
 | Application registry changed, fragment not regenerated | Application CI `--check` |
+| Fragment edited by hand in the instance catalog | `auth-manager:apis:check`, by its digest |
 | Fragment regenerated, instance catalog not updated (or the reverse) | The relying package's `verify` command, run after each application deploy and daily: it fetches the provider's public per-API catalog (`GET /.well-known/api-catalog/{api}`, names, descriptions, resources, scopes and the fragment digest; no policy, no secrets) and compares it with what the application generates |
 | Catalog validates but the resource is not actually served | `auth-manager:apis:check --live` fetches each resource's RFC 9728 document and requires its `resource` to match and its `authorization_servers` to name this issuer |
 
