@@ -96,4 +96,6 @@ Confirm a working email address, enroll a passkey, then sign in with that passke
 
 Sign in with a passkey or email code. To restore a password, use **Set a password** after fresh verification. A completed password reset or administrator password replacement also restores password sign-in. Self-service removal of the final passkey requires first adding a replacement or setting a password. An administrator can still revoke compromised keys. Keep email recovery available for lost devices.
 
+A [selected identity copy](identity-copy.md#before-you-copy) refuses passwordless accounts. Restore a password for each before copying them to another instance.
+
 Turning off the removal switch stops new opt-ins. It never restores a former password. Before disabling recovery methods or rolling back the schema, check for passwordless users and arrange an alternative with each person. The down migration refuses to discard active removal state.

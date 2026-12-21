@@ -48,7 +48,7 @@ class ExportIdentities extends Command
         $rows = DB::table('users')
             ->whereIn('id', $subjects)
             ->orderBy('id')
-            ->get([...IdentityCopyDocument::COLUMNS, 'subject', 'deleted_at']);
+            ->get([...IdentityCopyDocument::COLUMNS, 'subject', 'deleted_at', 'password_removed_at']);
         if (DB::table('users')->whereIn('id', $subjects)->where('is_test_login', true)->exists()) {
             $this->errorLine('Managed test logins cannot be copied as permanent identities. Nothing was exported.');
 
@@ -79,6 +79,16 @@ class ExportIdentities extends Command
         if ($refused !== []) {
             sort($refused);
             $this->errorLine('Deleted subjects cannot be copied: '.implode(', ', $refused).'. Nothing was exported.');
+
+            return self::FAILURE;
+        }
+
+        // Removing a password leaves the hash of a discarded value behind, which looks like any other
+        // hash. The document carries neither that state nor passkeys, so the person would arrive
+        // apparently holding a password that nobody knows.
+        $passwordless = $rows->whereNotNull('password_removed_at')->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
+        if ($passwordless !== []) {
+            $this->errorLine('These accounts have removed their password, which an identity copy cannot carry: '.implode(', ', $passwordless).'. Restore a password for each one first, then export again. Nothing was exported.');
 
             return self::FAILURE;
         }
