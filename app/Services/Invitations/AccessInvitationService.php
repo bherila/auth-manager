@@ -82,6 +82,8 @@ final class AccessInvitationService
         $invitation = $this->serialized(fn (): AccessInvitation => DB::transaction(function () use ($request, $inviter, $application, $email, $normalized, $access, $token, $via): AccessInvitation {
             // Older invitations give up the pending key before this one takes it.
             $superseded = $this->supersede($inviter, $application->key, $normalized, null, $via);
+            // A reviewed send never authorizes replacing a pending invitation.
+            abort_if($request->attributes->has('reviewed_invitation') && $superseded !== [], 409);
             $this->spendInvite($inviter, $application, $superseded, $via);
             $invitation = AccessInvitation::query()->create([
                 'application' => $application->key,
@@ -209,6 +211,17 @@ final class AccessInvitationService
         return new IssuedInvitation($invitation, $this->link($token), $this->deliver($request, null, $invitation, $application, $token));
     }
 
+    private function checkReview(Request $request, User $actor, AccessInvitation $locked): void
+    {
+        $review = $request->attributes->get('reviewed_invitation');
+        if ($review !== null) {
+            abort_unless($locked->isPending() && (int) $locked->inviter_id === $actor->id
+                && $review['application'] === $locked->application && $review['email'] === $locked->email
+                && $review['access'] === $locked->access && $review['send_count'] === $locked->send_count
+                && $review['expires'] === $locked->expires_at->timestamp, 409);
+        }
+    }
+
     /** A new token and expiry for a pending or expired invitation; the old link stops working. */
     public function resend(Request $request, User $actor, AccessInvitation $invitation, RegisteredApplication $application, ?RequestingClient $via = null): IssuedInvitation
     {
@@ -218,6 +231,7 @@ final class AccessInvitationService
         $invitation = $this->serialized(fn (): AccessInvitation => DB::transaction(function () use ($request, $actor, $invitation, $token, $via): AccessInvitation {
             $locked = AccessInvitation::query()->lockForUpdate()->findOrFail($invitation->getKey());
             $this->assertSamePath($locked, $via);
+            $this->checkReview($request, $actor, $locked);
             if (! in_array($locked->status(), [AccessInvitation::STATUS_PENDING, AccessInvitation::STATUS_EXPIRED], true)) {
                 throw $via === null
                     ? ValidationException::withMessages(['invitation' => 'Only a pending or expired invitation can be sent again.'])
@@ -257,6 +271,7 @@ final class AccessInvitationService
         return DB::transaction(function () use ($request, $actor, $invitation, $via): AccessInvitation {
             $locked = AccessInvitation::query()->lockForUpdate()->findOrFail($invitation->getKey());
             $this->assertSamePath($locked, $via);
+            $this->checkReview($request, $actor, $locked);
             if ($locked->accepted_at !== null) {
                 throw $via === null
                     ? ValidationException::withMessages(['invitation' => 'This invitation was already accepted. Change the person\'s access instead.'])

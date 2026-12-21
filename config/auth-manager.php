@@ -159,6 +159,7 @@ return [
         'allowed_domains' => TestLoginAddresses::configuredDomains((string) env('AUTH_MANAGER_TEST_LOGIN_DOMAINS', '')),
         'max_lifetime_hours' => $testLoginHours,
     ],
+    'management_agent' => $signInSetting('AUTH_MANAGER_MANAGEMENT_AGENT_ENABLED', false),
     'sign_in' => [
         'code_after_password' => $signInSetting('AUTH_MANAGER_REQUIRE_CODE_AFTER_PASSWORD', false),
         'code_only' => $signInSetting('AUTH_MANAGER_ALLOW_CODE_ONLY_SIGN_IN', true),

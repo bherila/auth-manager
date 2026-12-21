@@ -53,15 +53,15 @@ a disposable QuickJS WebAssembly runtime. Treat labels as untrusted data.
   authenticated UI can change an allowance or access rule. The agent cannot send mail.
 
 Limits include 8 KiB of source, 12 operation calls, 1 MiB of input, 64 KiB of JSON results,
-16 MiB of guest memory and a bounded instruction budget. The host accepts only the report
+32 MiB of WebAssembly memory and a bounded instruction budget. The host accepts only the report
 operations above over its JSON channel. No Node environment, filesystem or network API is
-exposed to guest programs.
+exposed to guest programs. Node runs under its permission model and can read only the runner file.
 
 ## Runtime checks
 
 The normal build includes `pnpm run build:invitation-agent` and packages
 `bootstrap/invitation-agent/runner.cjs` in both release archives. Build this target before
-running the focused agent tests from source. PHP needs `proc_open` and Node 22 or 24.
+running the focused agent tests from source. PHP needs `proc_open` and Node 24, or Node 22.13 or later.
 When the worker cannot find Node on PATH, set `AUTH_MANAGER_INVITATION_NODE` to an absolute
 executable path in the deployment environment and rebuild the configuration cache. The
 embedded override is `application-invitations.agent_node`.

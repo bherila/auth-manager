@@ -32,6 +32,9 @@
                     </p>
                 </div>
             </div>
+            @if (config('auth-manager.management_agent') && !$person->isTestLogin())
+                <a class="text-sm underline" href="{{ route('auth-manager.management.settings') }}">Manage an agent connection</a>
+            @endif
         </header>
 
         {{-- passkey-management.tsx renders the sign-in-again bar here, for everything on this page that needs it. --}}

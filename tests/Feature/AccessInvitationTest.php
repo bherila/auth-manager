@@ -134,6 +134,35 @@ class AccessInvitationTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_agent_invites_use_the_same_delegated_permissions_and_send_only_on_approval(): void
+    {
+        config(['auth-manager.management_agent' => true]);
+        $this->confirm();
+        $connect = '/settings/management/connect';
+        $this->postJson($connect, ['consent' => true, 'scope' => 'invitations', 'application' => 'other-app'])->assertForbidden();
+        $token = $this->postJson($connect, ['consent' => true, 'scope' => 'invitations', 'application' => 'example-app'])->assertOk()->json('token');
+        $headers = ['Authorization' => 'Bearer '.$token];
+        $url = '/api/management/preview';
+        $this->postJson($url, ['operation' => 'client.create', 'args' => []], $headers)->assertForbidden();
+        $data = ['operation' => 'invitation.send', 'args' => ['email' => 'sample@example.test', 'application_admin' => false,
+            'workspaces' => [['id' => 'workspace-a', 'role' => 'sender']]]];
+        $plan = $this->postJson($url, $data, $headers)->assertOk()->json();
+        Mail::assertNothingSent();
+        $this->post($plan['review'], ['confirm' => $plan['preview_id']])->assertRedirect('/applications/example-app/access')->assertSessionHas('invitation_notice', 'Invitation sent.');
+        $invitation = AccessInvitation::sole();
+        $this->assertSame('sample@example.test', $invitation->email);
+        $duplicate = $this->postJson($url, $data, $headers)->assertOk()->json();
+        $this->postJson($duplicate['review'], ['confirm' => $duplicate['preview_id']])->assertConflict();
+        $this->assertTrue($invitation->fresh()->isPending());
+        $this->assertDatabaseCount('access_invitations', 1);
+        $this->assertFalse($invitation->access['application_admin']);
+        $plan = $this->postJson($url, ['operation' => 'invitation.resend', 'args' => ['id' => $invitation->id]], $headers)->assertOk()->json();
+        $this->post($plan['review'], ['confirm' => $plan['preview_id']])->assertRedirect('/applications/example-app/access');
+        $plan = $this->postJson($url, ['operation' => 'invitation.revoke', 'args' => ['id' => $invitation->id]], $headers)->assertOk()->json();
+        $this->post($plan['review'], ['confirm' => $plan['preview_id']])->assertRedirect('/applications/example-app/access');
+        $this->assertNotNull($invitation->fresh()->revoked_at);
+    }
+
     public function test_inviting_needs_the_invite_permission_as_well_as_manage(): void
     {
         foreach (['user,access-manage:example-app', 'user,access-invite:example-app', 'user,access-view:example-app,access-invite:example-app'] as $roles) {
