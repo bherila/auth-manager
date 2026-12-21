@@ -260,6 +260,32 @@ final class ApiConsentTest extends TestCase
         $this->assertSame([self::CALLBACK => ['mcp:use']], ApiConsent::sole()->redirects);
     }
 
+    public function test_each_issued_code_is_audited_once_and_says_when_no_screen_was_shown(): void
+    {
+        $reasons = static fn (): array => AuthAuditLog::where('auth_method', 'oauth_authorize')->orderBy('id')->pluck('reason')->all();
+        $this->screen()->assertOk();
+        $this->assertSame([], $reasons());
+        $this->approve([]);
+        $this->assertSame([null], $reasons());
+        $this->screen()->assertStatus(303);
+        $this->assertSame([null, ApiConsents::ALREADY_GIVEN], $reasons());
+        $audit = AuthAuditLog::where('reason', ApiConsents::ALREADY_GIVEN)->sole();
+        $this->assertSame(AuthAuditLog::EVENT_LOGIN_SUCCEEDED, $audit->event);
+        $this->assertTrue($audit->succeeded);
+        $this->assertSame((int) $this->owner->id, (int) $audit->user_id);
+        $this->assertSame($this->owner->email, $audit->email);
+        $this->assertSame(['client_id' => $this->client, 'api' => 'records'], $audit->metadata);
+
+        // Showing a screen or refusing issues no code, so neither is recorded.
+        $this->screen(['prompt' => 'consent'])->assertOk();
+        $this->screen(['scope' => 'mcp:use records:read'])->assertOk();
+        $this->screen(['redirect_uri' => self::OTHER_CALLBACK])->assertBadRequest();
+        $this->scopedCatalog(['user_access' => 'granted']);
+        $this->screen()->assertForbidden();
+        $this->assertCount(2, $reasons());
+        $this->assertDatabaseCount('api_grants', 2);
+    }
+
     public function test_a_loopback_client_is_always_asked(): void
     {
         $loopback = 'http://127.0.0.1:5123/callback';

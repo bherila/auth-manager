@@ -25,6 +25,9 @@ final class ApiConsents
 {
     public const REVOKED_EVENT = 'api_consent_revoked';
 
+    /** The audit reason on a code issued without the screen, under an earlier consent. */
+    public const ALREADY_GIVEN = 'consent_already_given';
+
     /**
      * The scopes one request asks for, sorted, or null when this resource cannot give them.
      * An omitted scope asks for what the resource requires, and nothing more.

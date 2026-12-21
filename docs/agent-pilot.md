@@ -59,7 +59,9 @@ request covered by an unrevoked consent skips the screen, unless it sends
 `prompt=consent` or returns to a loopback address. It is covered only when every
 scope it asks for was approved at the exact redirect URI it names: approvals at
 several redirect URIs are kept side by side, and none lends its scopes to another.
-Existing connections keep renewing whichever redirect URI they started from. Changing the text a person approved (the API's name, its
+Existing connections keep renewing whichever redirect URI they started from. A code
+issued without the screen is audited like an approval (a `login_succeeded` event with
+method `oauth_authorize`), with the reason `consent_already_given`. Changing the text a person approved (the API's name, its
 application, or a consented scope's description or flags) asks again. Dynamic
 clients never skip a first consent, whatever `first_party_consent_skip` says.
 
