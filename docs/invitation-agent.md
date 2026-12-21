@@ -8,8 +8,8 @@ grant access.
 
 ## Connect
 
-1. Sign in as a provider administrator. Creating a connection requires sign-in or provider
-   administration confirmation within the last five minutes.
+1. Sign in as a provider administrator. Creating a connection requires a sign-in within the
+   [fresh sign-in window](account-security.md#signing-in-again).
 2. Open the application's invitation tree. Check which member names and relationships the
    client will receive. The client may send this data to its model provider.
 3. Select **Connect for 10 minutes** and confirm. Configure the displayed Streamable HTTP

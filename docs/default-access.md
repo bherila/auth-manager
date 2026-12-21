@@ -14,7 +14,7 @@ administrator say "everyone gets these, except the people I take out".
 1. **Groups are the main way to give access. A person's own entry is an exception.** Leaving a
    group only removes access nothing else on the list still gives, and revokes the person's tokens
    for that application. The People and groups page lists a person's Groups before their
-   Applications, and describes their own entry as an exception for that one person. Test logins
+   Applications, read only, with each entry linking to the access list where it is edited. Test logins
    are matched only by their own entry, because they cannot join groups.
 2. **Default access is a group that new accounts join automatically.** It is not a separate list
    of default grants. Any group can be marked `auto_join`, and an instance can have several. A

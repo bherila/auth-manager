@@ -8,6 +8,8 @@ use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AuthenticationContext;
+use BWH\AuthManager\Support\FreshSignIn;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\DB;
@@ -140,7 +142,7 @@ class ApplicationAccessUiTest extends TestCase
     {
         $unconfirmed = $this->post('/applications/example-app/access/update', $this->update())->assertRedirect();
         $this->assertSame('/applications/example-app/access?subject=subject-example', parse_url($unconfirmed->headers->get('Location'), PHP_URL_PATH).'?'.parse_url($unconfirmed->headers->get('Location'), PHP_URL_QUERY));
-        $this->get($unconfirmed->headers->get('Location'))->assertOk()->assertSee('Confirm your password')->assertDontSee('confirmed the access update');
+        $this->get($unconfirmed->headers->get('Location'))->assertOk()->assertSee('Sign in again to change access')->assertDontSee('confirmed the access update');
         $this->assertCount(0, Http::recorded(fn ($request) => $request['operation'] === 'update'));
         $this->confirm();
         $saved = $this->post('/applications/example-app/access/update', $this->update())->assertRedirect();
@@ -173,29 +175,51 @@ class ApplicationAccessUiTest extends TestCase
         $this->get('/applications/example-app/access')->assertStatus(503)->assertSee('unavailable');
     }
 
-    public function test_confirmation_requires_current_password_and_does_not_flash_it(): void
+    /**
+     * Without a recent sign-in the page offers Sign in again, back to this same page, and disables
+     * its writes; a write sent anyway is refused before it reaches the application. There is no
+     * password form any more.
+     */
+    public function test_a_stale_sign_in_offers_sign_in_again_and_disables_writes(): void
     {
-        $this->from('/applications/example-app/access')
-            ->post('/applications/example-app/access/confirm', ['password' => 'wrong-password'])
-            ->assertRedirect()->assertSessionHasErrors('password')->assertSessionMissing('_old_input.password')
-            ->assertSessionMissing(RequireRecentPasskeyAuthentication::SESSION_KEY);
+        $page = $this->browse(['subject' => 'subject-example'])->assertOk()
+            ->assertSee('data-test="sign-in-again-bar"', false)
+            ->assertSee('Sign in again to change access to Example Application')
+            ->assertDontSee('name="password"', false);
+        $html = $this->mainContent($page);
+        $this->assertMatchesRegularExpression('~<button[^>]*"\s+disabled>Save access</button>~', $html);
+        preg_match('~href="([^"]*/sign-in-again\?[^"]*)"~', $html, $link);
+        parse_str((string) parse_url(html_entity_decode($link[1] ?? ''), PHP_URL_QUERY), $query);
+        $this->assertSame('app_access', $query['purpose'] ?? null);
+        $this->assertSame('/applications/example-app/access?subject=subject-example', $query['return'] ?? null);
+
+        $refused = $this->post('/applications/example-app/access/update', $this->update())->assertRedirect()
+            ->assertSessionHas('access_failure', 'Changing application access needs a recent sign-in. Sign in again to continue.');
+        $this->get($refused->headers->get('Location'))->assertOk()->assertSee('data-test="sign-in-again-bar"', false);
+        $this->assertCount(0, Http::recorded(fn ($request) => $request['operation'] === 'update'));
+        $this->post('/applications/example-app/access/confirm', ['password' => 'current-password-example'])->assertNotFound();
+
         $this->confirm();
-        $this->assertSame((string) $this->actor->id, session(RequireRecentPasskeyAuthentication::SESSION_KEY.'.user_id'));
+        $fresh = $this->browse(['subject' => 'subject-example'])->assertOk()->assertDontSee('data-test="sign-in-again-bar"', false);
+        $this->assertDoesNotMatchRegularExpression('~<button[^>]*"\s+disabled>Save access</button>~', $this->mainContent($fresh));
     }
 
-    public function test_confirmation_and_access_update_are_csrf_protected(): void
+    /** A fresh upstream sign-in counts for access lists, as it does for administration; an old one does not. */
+    public function test_a_fresh_upstream_sign_in_counts_for_access_writes(): void
+    {
+        $context = fn (int $at): array => [AuthenticationContext::SESSION_KEY => ['user_id' => (string) $this->actor->id,
+            'auth_time' => $at, 'amr' => [AuthenticationContext::AMR_FEDERATED], 'acr' => 'single', 'presentation' => 'example-presentation']];
+        $this->withSession($context(now()->subSeconds(FreshSignIn::seconds() + 1)->getTimestamp()));
+        $this->post('/applications/example-app/access/update', $this->update())->assertRedirect()->assertSessionHas('access_failure');
+        $this->withSession($context(now()->getTimestamp()));
+        $this->post('/applications/example-app/access/update', $this->update())->assertRedirect()->assertSessionHas('access_updated', true);
+    }
+
+    public function test_access_update_is_csrf_protected(): void
     {
         $this->app['env'] = 'production';
-        $this->post('/applications/example-app/access/confirm', ['password' => 'current-password-example'])->assertStatus(419);
         $this->post('/applications/example-app/access/update', $this->update())->assertStatus(419);
         Http::assertNothingSent();
-    }
-
-    public function test_confirmation_rechecks_current_database_credentials(): void
-    {
-        User::whereKey($this->actor->id)->update(['password' => Hash::make('replacement-password-example')]);
-        $this->post('/applications/example-app/access/confirm', ['password' => 'current-password-example'])
-            ->assertSessionHasErrors('password')->assertSessionMissing(RequireRecentPasskeyAuthentication::SESSION_KEY);
     }
 
     public function test_browse_cursors_are_forwarded_and_disabled_registry_has_no_management_directory(): void
@@ -208,21 +232,10 @@ class ApplicationAccessUiTest extends TestCase
         $this->get('/applications/manage')->assertNotFound();
     }
 
+    /** A recent sign-in, which application access writes need (docs/account-security.md#signing-in-again). */
     private function confirm(): void
     {
-        $this->post('/applications/example-app/access/confirm', ['password' => 'current-password-example'])
-            ->assertRedirect('/applications/example-app/access');
-    }
-
-    public function test_browse_then_password_typo_returns_to_a_get_page_with_errors(): void
-    {
-        $this->withCookie(config('session.cookie'), session()->getId());
-        $selection = $this->post('/applications/example-app/access/browse', ['subject' => 'subject-example'])->assertRedirect();
-        $url = $selection->headers->get('Location');
-        $this->get($url)->assertOk()->assertSee('Current access');
-        $failure = $this->from($url)->post('/applications/example-app/access/confirm', ['password' => 'wrong-password'])
-            ->assertRedirect($url)->assertSessionHasErrors('password');
-        $this->get($failure->headers->get('Location'))->assertOk()->assertSee('The password could not be confirmed.');
+        $this->withSession([RequireRecentPasskeyAuthentication::SESSION_KEY => ['user_id' => (string) $this->actor->id, 'authenticated_at' => now()->getTimestamp()]]);
     }
 
     public function test_membership_limit_hides_add_and_rejects_combined_overflow_before_transport(): void
@@ -247,10 +260,6 @@ class ApplicationAccessUiTest extends TestCase
         Exceptions::fake();
         config(['delegated-access.applications' => [],
             'delegated-access.applications_environment' => 'example-app|https://app.example.test/access|3,example-app|https://app.example.test/access|3']);
-        // Confirmation itself asks the application for capabilities, so it is refused too.
-        $this->post('/applications/example-app/access/confirm', ['password' => 'current-password-example'])
-            ->assertStatus(503)->assertSee('unavailable');
-
         $manage = $this->get('/applications/manage')->assertOk()
             ->assertSee('No application access integrations are available');
         $this->assertStringNotContainsString('Example Application', $this->mainContent($manage));

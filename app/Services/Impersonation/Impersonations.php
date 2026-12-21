@@ -16,7 +16,7 @@ use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Mail\OutboundMail;
 use BWH\AuthManager\Services\OAuthClientGrantService;
-use BWH\AuthManager\Services\ProviderAdministrators;
+use BWH\AuthManager\Support\FreshSignIn;
 use BWH\AuthManager\Support\StaticApplicationClients;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -51,9 +51,6 @@ final class Impersonations
 
     public const HANDLE_SECONDS = 60;
 
-    /** How recently the actor must have confirmed a password or presented a verified passkey. */
-    public const RECENT_SECONDS = 300;
-
     public const REASON_MIN = 10;
 
     public const REASON_MAX = 500;
@@ -74,7 +71,7 @@ final class Impersonations
         'not_permitted' => 'You do not have permission to view this application as someone else.',
         'actor_inactive' => 'Your account or session changed. Sign in again.',
         'actor_not_granted' => 'You need access to this application yourself before viewing it as someone else.',
-        'recent_authentication_required' => 'Confirm your password, or sign in again with a passkey, before viewing as someone else.',
+        'recent_authentication_required' => 'Viewing as someone else needs a recent sign-in with a passkey. Sign in again to continue.',
         'self' => 'You cannot view an application as yourself this way.',
         'target_inactive' => 'This person cannot sign in, so the application cannot be viewed as them.',
         'target_not_granted' => 'This person has no access to this application.',
@@ -374,28 +371,26 @@ final class Impersonations
     }
 
     /**
-     * A password confirmed on the directory page, or a passkey presented with user verification,
-     * within {@see RECENT_SECONDS}. An emailed code or a remembered session does not count.
+     * A passkey presented with user verification within {@see FreshSignIn::seconds()}. A password,
+     * an emailed code, an upstream sign-in or a remembered session does not count.
      */
     private function recentlyAuthenticated(Request $request, User $actor): bool
     {
-        if (! $request->hasSession()) {
-            return false;
-        }
-        $now = now()->getTimestamp();
-        $fresh = static fn (mixed $at): bool => is_int($at) && $at <= $now && $at >= $now - self::RECENT_SECONDS;
+        return $this->freshUntil($request, $actor) !== null;
+    }
 
-        $confirmed = $request->session()->get(ProviderAdministrators::CONFIRMATION_KEY);
-        if (is_array($confirmed) && ($confirmed['user_id'] ?? null) === (string) $actor->getKey()
-            && ($confirmed['credential_version'] ?? null) === (int) $actor->credential_version
-            && $fresh($confirmed['authenticated_at'] ?? null)) {
-            return true;
+    /** Until when {@see recentlyAuthenticated()} holds for this actor, or null. */
+    public function freshUntil(Request $request, User $actor): ?int
+    {
+        if (! $request->hasSession()) {
+            return null;
         }
 
         $context = AuthenticationContext::for($request, $actor);
+        $passkeyUntil = $context !== null && $context['acr'] === AuthenticationRequirement::ACR_PHISHING_RESISTANT && is_int($context['auth_time'])
+            ? FreshSignIn::until($context['auth_time']) : null;
 
-        return $context !== null && $context['acr'] === AuthenticationRequirement::ACR_PHISHING_RESISTANT
-            && $fresh($context['auth_time']);
+        return $passkeyUntil;
     }
 
     /**

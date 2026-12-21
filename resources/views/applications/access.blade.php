@@ -16,6 +16,9 @@
     @if($saved)<p role="status" class="rounded border p-3">The application confirmed the access update.</p>@endif
     @if(session('access_failure'))<p role="alert" class="rounded border p-3">{{ session('access_failure') }}</p>@endif
     @if(session('access_notice'))<p role="status" class="rounded border p-3">{{ session('access_notice') }}</p>@endif
+    @if($signInAgain)
+        <x-sign-in-again-bar :href="$signInAgain['href']" :upstream="$signInAgain['upstream']" :action="'change access to '.$application->name" />
+    @endif
     @if($errors->any())
         <ul role="alert" class="list-disc rounded border p-3 pl-8">
             @foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach
@@ -126,8 +129,7 @@
                     </select>
                 </label>
                 @endif
-                <button class="rounded border px-4 py-2">Give access</button>
-                <p class="text-sm">Saving requires a credential check within the last five minutes.</p>
+                <button class="rounded border px-4 py-2 disabled:opacity-50" @disabled($signInAgain)>Give access</button>
             </form>
         </section>
     @endif
@@ -193,8 +195,8 @@
                         <input type="hidden" name="subject" value="{{ $subject }}">
                         @if($accountOnly)
                             @include('applications.provision-admin-choice')
-                            <button class="rounded border px-4 py-2">Create account</button>
-                            <p class="text-sm">The application creates this person's account, bound to their sign-in here, with the administrator setting you choose. Saving requires a credential check within the last five minutes.</p>
+                            <button class="rounded border px-4 py-2 disabled:opacity-50" @disabled($signInAgain)>Create account</button>
+                            <p class="text-sm">The application creates this person's account, bound to their sign-in here, with the administrator setting you choose.</p>
                         @else
                         <label class="block">Workspace
                             <select name="new_workspace" required class="rounded border bg-background p-2">
@@ -212,8 +214,8 @@
                                 @endforeach
                             </select>
                         </label>
-                        <button class="rounded border px-4 py-2">Create account and give access</button>
-                        <p class="text-sm">The application creates this person's account, bound to their sign-in here, with the workspace and role you choose. Saving requires a credential check within the last five minutes.</p>
+                        <button class="rounded border px-4 py-2 disabled:opacity-50" @disabled($signInAgain)>Create account and give access</button>
+                        <p class="text-sm">The application creates this person's account, bound to their sign-in here, with the workspace and role you choose.</p>
                         @endif
                     </form>
                     @if($workspaces['next_cursor'])
@@ -316,8 +318,7 @@
                     @if($writes && ($accountOnly
                         ? $state['allowed_edits']['application_admin'] && $capabilities['controls']['application_admin']
                         : $state['allowed_edits']['application_admin'] || $state['allowed_edits']['workspaces']))
-                        <button class="rounded border px-4 py-2">Save access</button>
-                        <p class="text-sm">Saving requires a credential check within the last five minutes.</p>
+                        <button class="rounded border px-4 py-2 disabled:opacity-50" @disabled($signInAgain)>Save access</button>
                     @else
                         <p>Access changes are unavailable for this account or integration.</p>
                     @endif
@@ -335,17 +336,6 @@
                     @include('applications.remove-access')
                 @endif
             @endif
-        </section>
-    @endif
-    @if($writes)
-        <section class="space-y-3 rounded border p-4">
-            <h2 class="text-lg font-semibold">Confirm your identity before editing</h2>
-            <form method="post" action="{{ route('auth-manager.applications.access.confirm', $application->key) }}" class="flex flex-wrap gap-3">
-                @csrf
-                <label>Current password <input type="password" name="password" required autocomplete="current-password" class="rounded border bg-background p-2"></label>
-                <button class="rounded border px-3 py-2">Confirm password</button>
-            </form>
-            <p>For passkey or email-code sign-in, sign out and sign in again, then return here.</p>
         </section>
     @endif
 </main>

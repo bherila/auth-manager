@@ -12,6 +12,7 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Federation\FederationAudit;
 use BWH\AuthManager\Services\Federation\FederationLimits;
 use BWH\AuthManager\Services\Federation\SignInRules;
+use BWH\AuthManager\Support\FreshSignIn;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -84,9 +85,9 @@ class FederationAdminTest extends TestCase
         foreach (['Family instance', 'family-id.example.test', 'family.example.test', 'synthetic-client', 'family-upstream'] as $needle) {
             $this->assertStringNotContainsString($needle, $page);
         }
-        // With a rule enabled the page asks for the address first (FederatedSignInTest, A20); with
-        // the rule disabled it is today's page again: only the per-request token differs.
-        $this->assertStringContainsString('id="email-route-form"', $page);
+        // With a rule enabled the form routes as you type (FederatedSignInTest, A20); with the rule
+        // disabled it is today's page again: only the per-request token differs.
+        $this->assertStringContainsString('data-route-url=', $page);
         SignInRule::query()->update(['enabled' => false]);
         $page = (string) $this->withoutVite()->get('/login')->assertOk()->getContent();
         $strip = static fn (string $html): string => (string) preg_replace('/(name="csrf-token" content="|name="_token" value=")[^"]*"/', '$1"', $html);
@@ -157,7 +158,7 @@ class FederationAdminTest extends TestCase
         $admin = User::factory()->create(['user_role' => 'admin']);
         $stale = fn () => $this->actingAs($admin)->withSession([
             EnsureCredentialVersion::SESSION_KEY => (int) $admin->credential_version,
-            RequireRecentPasskeyAuthentication::SESSION_KEY => ['user_id' => (string) $admin->id, 'authenticated_at' => now()->subSeconds(301)->timestamp],
+            RequireRecentPasskeyAuthentication::SESSION_KEY => ['user_id' => (string) $admin->id, 'authenticated_at' => now()->subSeconds(FreshSignIn::seconds() + 1)->timestamp],
         ]);
         $stale()->postJson('/api/admin/federation/providers', $this->provider())->assertForbidden();
         $this->assertSame(0, IdentityProvider::query()->count());

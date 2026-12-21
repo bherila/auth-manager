@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use BWH\Auth\OAuth\DelegatedAccess\DelegatedContract;
 use BWH\AuthManager\Http\Controllers\ApplicationAccessController;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
+use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
@@ -853,10 +854,10 @@ class ApplicationAccessRolesUiTest extends TestCase
             'created_at' => now(), 'updated_at' => now()]);
     }
 
+    /** A recent sign-in, which application access writes need (docs/account-security.md#signing-in-again). */
     private function confirm(): void
     {
-        $this->post('/applications/example-app/access/confirm', ['password' => 'current-password-example'])
-            ->assertRedirect('/applications/example-app/access');
+        $this->withSession([RequireRecentPasskeyAuthentication::SESSION_KEY => ['user_id' => (string) auth()->id(), 'authenticated_at' => now()->getTimestamp()]]);
     }
 
     /**

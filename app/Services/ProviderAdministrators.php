@@ -8,6 +8,7 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\Federation\EmergencyAccessGuard;
 use BWH\AuthManager\Services\Invitations\RequestingClient;
+use BWH\AuthManager\Support\FreshSignIn;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -48,16 +49,41 @@ final class ProviderAdministrators
             abort_unless($version === (int) $locked->credential_version, 409, 'Your session changed. Reload and sign in again.');
         }
         if ($recent) {
-            $confirmed = $request->hasSession() ? $request->session()->get(self::CONFIRMATION_KEY) : null;
-            $signedIn = $request->hasSession() ? $request->session()->get(RequireRecentPasskeyAuthentication::SESSION_KEY) : null;
-            $now = now()->getTimestamp();
-            $fresh = static fn (mixed $proof): bool => is_array($proof) && ($proof['user_id'] ?? null) === (string) $locked->id
-                && is_int($proof['authenticated_at'] ?? null) && $proof['authenticated_at'] <= $now && $proof['authenticated_at'] >= $now - 300;
-            abort_unless(($fresh($confirmed) && ($confirmed['credential_version'] ?? null) === (int) $locked->credential_version)
-                || $fresh($signedIn), 403, 'Confirm your password or sign in again before changing provider-administrator authority.');
+            if ($this->freshUntil($request, $locked) === null) {
+                FreshSignIn::refuse(FreshSignIn::ADMIN, 'Sign in again before changing provider-administrator authority.');
+            }
         }
 
         return $locked;
+    }
+
+    /**
+     * Until when this session may make changes that need a recent sign-in, or null when it can't
+     * now: a sign-in by this person within {@see FreshSignIn::seconds()}, or an administration
+     * proof recorded for their current credential version (a fresh upstream sign-in for a
+     * federated administrator, docs/federation.md).
+     */
+    public function freshUntil(Request $request, User $person): ?int
+    {
+        if (! $request->hasSession()) {
+            return null;
+        }
+        $confirmed = $request->session()->get(self::CONFIRMATION_KEY);
+        $confirmedUntil = is_array($confirmed) && ($confirmed['user_id'] ?? null) === (string) $person->id
+            && ($confirmed['credential_version'] ?? null) === (int) $person->credential_version
+            ? FreshSignIn::until($confirmed['authenticated_at'] ?? null) : null;
+
+        return FreshSignIn::later($confirmedUntil, RequireRecentPasskeyAuthentication::signedInUntil($request, $person));
+    }
+
+    /** Record the administration proof for this person's current credential version. */
+    public function recordConfirmation(Request $request, User $person, int $authenticatedAt): void
+    {
+        $request->session()->put(self::CONFIRMATION_KEY, [
+            'user_id' => (string) $person->id,
+            'credential_version' => (int) $person->credential_version,
+            'authenticated_at' => $authenticatedAt,
+        ]);
     }
 
     /**

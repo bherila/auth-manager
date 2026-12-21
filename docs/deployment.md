@@ -150,6 +150,7 @@ setting accepts stops the configuration from loading.
 | `AUTH_MANAGER_ALLOW_PASSWORD_RESET` | `false` | When `true`, the login page links to `/forgot-password`, and a person can set a new password from an emailed link. When `false`, the reset pages answer 404. |
 | `AUTH_MANAGER_ALLOW_TRUSTED_DEVICES` | `false` | When `true` and a code is required after the password, a person can choose not to be asked for the code again on a browser they just confirmed with one. When `false`, no device cookie is issued or honored, and the next scheduled prune removes every stored device. |
 | `AUTH_MANAGER_TRUSTED_DEVICE_DAYS` | `30` | How long a trusted browser lasts, from 1 to 365 days. Use doesn't extend it. |
+| `AUTH_MANAGER_FRESH_SIGN_IN_MINUTES` | `15` | How long a sign-in counts as [recent](account-security.md#signing-in-again) for administration, access lists, passkeys and view as. Clamped to 5–30. |
 
 Trusted devices weaken the second factor on purpose: on a trusted browser, the
 password is enough to sign in, and a request for `acr:mfa` or `amr:otp` still gets

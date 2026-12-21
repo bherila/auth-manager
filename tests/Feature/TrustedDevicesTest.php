@@ -533,7 +533,7 @@ final class TrustedDevicesTest extends TestCase
 
         $this->withCookie(TrustedDevices::COOKIE, $token);
         $this->post('/login', $this->credentials($user));
-        // ConfirmApplicationAccessController records this from a password alone.
+        // Every local sign-in, a password alone included, records this proof.
         RequireRecentPasskeyAuthentication::recordCredentialVerification($this->sessionRequest($user));
 
         $this->assertTrue(session()->has(RequireRecentPasskeyAuthentication::SESSION_KEY));
@@ -592,7 +592,7 @@ final class TrustedDevicesTest extends TestCase
         $this->actingAs($user)->get('/settings')->assertOk()
             ->assertSee('Trusted browsers')
             ->assertSee('Chrome on macOS')
-            ->assertSee('(this browser)')
+            ->assertSee('This browser · Chrome on macOS')
             ->assertDontSee('Firefox on Windows')
             ->assertDontSee((string) TrustedDevice::query()->where('user_id', $user->getKey())->value('token_hash'));
     }

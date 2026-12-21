@@ -8,6 +8,7 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\TrustedDevices;
+use BWH\AuthManager\Support\FreshSignIn;
 use BWH\AuthManager\Support\Mount;
 use Closure;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -27,8 +28,6 @@ use Symfony\Component\HttpFoundation\Response;
 final class RequireRecentPasskeyAuthentication
 {
     public const SESSION_KEY = 'passkey_management_authenticated_at';
-
-    private const MAX_AGE_SECONDS = 600;
 
     /**
      * Sign-in methods that are no proof for changing this account's own credentials: a password
@@ -58,8 +57,10 @@ final class RequireRecentPasskeyAuthentication
 
             return new JsonResponse([
                 'message' => TrustedDevices::enabled()
-                    ? 'Managing passkeys needs a sign-in with an emailed code or a passkey. If this browser skips the code, stop trusting it under Account and security, then sign in again.'
+                    ? 'Managing passkeys needs a sign-in with an emailed code or a passkey. Sign in again to continue.'
                     : 'Please sign in again before managing passkeys.',
+                'error' => FreshSignIn::REQUIRED,
+                'purpose' => FreshSignIn::CREDENTIALS,
             ], Response::HTTP_FORBIDDEN, [
                 'Cache-Control' => 'no-store',
                 'Pragma' => 'no-cache',
@@ -125,31 +126,69 @@ final class RequireRecentPasskeyAuthentication
     }
 
     /**
+     * Until when this person may change application access lists: a recent local sign-in
+     * ({@see signedInUntil()}) or a recent upstream sign-in, whose time the authentication
+     * context holds. An upstream sign-in proves the upstream account, so it counts here and for
+     * administration, never for passkeys or view as.
+     */
+    public static function applicationAccessUntil(Request $request, User $person): ?int
+    {
+        $context = $request->hasSession() ? AuthenticationContext::for($request, $person) : null;
+        $federatedUntil = $context !== null && in_array(AuthenticationContext::AMR_FEDERATED, $context['amr'], true)
+            ? FreshSignIn::until($context['auth_time']) : null;
+
+        return FreshSignIn::later(self::signedInUntil($request, $person), $federatedUntil);
+    }
+
+    /**
+     * Until when the account-bound sign-in proof recorded for this person still counts as a recent
+     * sign-in, or null. Provider administration and delegated application access read it.
+     */
+    public static function signedInUntil(Request $request, User $person): ?int
+    {
+        $proof = $request->hasSession() ? $request->session()->get(self::SESSION_KEY) : null;
+
+        return is_array($proof) && ($proof['user_id'] ?? null) === (string) $person->getKey() && is_int($proof['authenticated_at'] ?? null)
+            ? FreshSignIn::until($proof['authenticated_at']) : null;
+    }
+
+    /**
      * Whether this session presented a local credential recently enough to change which identities
      * can sign in as its person: the same proof managing passkeys needs. Interactive linking uses it.
      */
     public static function hasRecentLocalAuthentication(Request $request): bool
     {
-        return (new self)->hasFreshAuthentication($request);
+        return self::recentLocalAuthenticationUntil($request) !== null;
+    }
+
+    /** Until when {@see hasRecentLocalAuthentication()} holds, or null when it doesn't now. */
+    public static function recentLocalAuthenticationUntil(Request $request): ?int
+    {
+        return (new self)->freshAuthenticationUntil($request);
     }
 
     private function hasFreshAuthentication(Request $request): bool
+    {
+        return $this->freshAuthenticationUntil($request) !== null;
+    }
+
+    private function freshAuthenticationUntil(Request $request): ?int
     {
         $authentication = $request->session()->get(self::SESSION_KEY);
         $user = $request->user();
 
         if ($user === null) {
-            return false;
+            return null;
         }
 
         // This also covers older sessions with recorded proof and the
         // authentication context derived from a successful email challenge.
         if ($user instanceof User && $user->isTestLogin()) {
-            return false;
+            return null;
         }
 
         if (TrustedDevices::enabled() && ! $this->presentedMoreThanAPassword($request, $user)) {
-            return false;
+            return null;
         }
 
         // Secret-bearing email-link completion is not necessarily a JSON response.
@@ -159,27 +198,21 @@ final class RequireRecentPasskeyAuthentication
         // enrollment records the proof above itself, and the test-login exemption and
         // a trusted browser deliberately don't.
         $context = $user instanceof User ? AuthenticationContext::for($request, $user) : null;
-        if ($context !== null && array_diff($context['amr'], self::WEAK_METHODS) !== [] && $this->freshTimestamp($context['auth_time'])) {
-            return true;
-        }
+        $contextUntil = $context !== null && array_diff($context['amr'], self::WEAK_METHODS) !== []
+            ? FreshSignIn::until($context['auth_time']) : null;
 
         if (! is_array($authentication)) {
-            return false;
+            return $contextUntil;
         }
 
         $authenticatedUserId = $authentication['user_id'] ?? null;
         $authenticatedAt = $authentication['authenticated_at'] ?? null;
 
-        if ((! is_int($authenticatedAt) && ! (is_string($authenticatedAt) && ctype_digit($authenticatedAt)))
-            || ! is_string($authenticatedUserId)
-            || ! hash_equals((string) $user->getAuthIdentifier(), $authenticatedUserId)) {
-            return false;
+        if (! is_string($authenticatedUserId) || ! hash_equals((string) $user->getAuthIdentifier(), $authenticatedUserId)) {
+            return $contextUntil;
         }
 
-        $now = now()->getTimestamp();
-        $timestamp = (int) $authenticatedAt;
-
-        return $timestamp <= $now && $timestamp >= $now - self::MAX_AGE_SECONDS;
+        return FreshSignIn::later($contextUntil, FreshSignIn::until($authenticatedAt));
     }
 
     /** Enrollment may re-prove the same account; removal retains its existing sign-in proof. */
@@ -207,13 +240,7 @@ final class RequireRecentPasskeyAuthentication
 
     private function freshTimestamp(mixed $timestamp): bool
     {
-        if (! is_int($timestamp) && ! (is_string($timestamp) && ctype_digit($timestamp))) {
-            return false;
-        }
-
-        $now = now()->getTimestamp();
-
-        return (int) $timestamp <= $now && (int) $timestamp >= $now - self::MAX_AGE_SECONDS;
+        return FreshSignIn::fresh($timestamp);
     }
 
     /**

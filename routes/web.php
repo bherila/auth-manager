@@ -10,8 +10,6 @@ use BWH\AuthManager\Http\Controllers\ApplicationIconAdminController;
 use BWH\AuthManager\Http\Controllers\ApplicationRegistryController;
 use BWH\AuthManager\Http\Controllers\ApplicationSignInReturnController;
 use BWH\AuthManager\Http\Controllers\AuditLogController;
-use BWH\AuthManager\Http\Controllers\ConfirmApplicationAccessController;
-use BWH\AuthManager\Http\Controllers\ConfirmProviderAdministrationController;
 use BWH\AuthManager\Http\Controllers\DirectoryAdminController;
 use BWH\AuthManager\Http\Controllers\EmailProofController;
 use BWH\AuthManager\Http\Controllers\EmergencyAccessAdminController;
@@ -29,6 +27,7 @@ use BWH\AuthManager\Http\Controllers\LoginController;
 use BWH\AuthManager\Http\Controllers\MailDeliveryController;
 use BWH\AuthManager\Http\Controllers\OAuthUserController;
 use BWH\AuthManager\Http\Controllers\PasswordResetController;
+use BWH\AuthManager\Http\Controllers\SignInAgainController;
 use BWH\AuthManager\Http\Controllers\SignUpController;
 use BWH\AuthManager\Http\Middleware\ApplicationAccessResponse;
 use BWH\AuthManager\Http\Middleware\Authenticate;
@@ -51,6 +50,7 @@ Route::post('/login/email-code', [LoginController::class, 'requestEmailCode'])->
 // Identity federation's sign-in steps (docs/federation.md, "Signing in"). 404 while federation is off.
 Route::middleware(RequireFederation::class)->group(function (): void {
     Route::post('/login/continue', [FederatedSignInController::class, 'route'])->middleware('throttle:auth-manager.login-route')->name('login.continue');
+    Route::post('/login/route', [FederatedSignInController::class, 'lookup'])->middleware('throttle:auth-manager.login-lookup')->name('login.route');
     Route::post('/login/change-email', [FederatedSignInController::class, 'reset'])->middleware('throttle:30,1,auth-manager.login.change-email')->name('login.change-email');
     Route::post('/login/federation/start', [FederatedSignInController::class, 'start'])->middleware('throttle:20,1,auth-manager.federation.start')->name('login.federation.start');
     Route::get('/login/federation/{provider}/callback', [FederatedSignInController::class, 'callback'])
@@ -87,6 +87,10 @@ Route::middleware([Authenticate::class, RequireActiveUser::class])->group(functi
     Route::put('/settings/password', [AccountSettingsController::class, 'changePassword'])->middleware('throttle:5,1')->name('settings.password');
     Route::delete('/settings/trusted-devices', [AccountSettingsController::class, 'revokeTrustedDevices'])->name('settings.trusted-devices.destroy-all');
     Route::delete('/settings/trusted-devices/{device}', [AccountSettingsController::class, 'revokeTrustedDevice'])->whereNumber('device')->name('settings.trusted-devices.destroy');
+    // Signing in again before an action that needs a recent sign-in (docs/account-security.md).
+    Route::get('/sign-in-again', [SignInAgainController::class, 'start'])->middleware('throttle:20,1,auth-manager.sign-in-again')->name('sign-in-again');
+    Route::get('/sign-in-again/return', [SignInAgainController::class, 'finish'])->middleware('throttle:30,1,auth-manager.sign-in-again.return')->name('sign-in-again.return');
+    Route::get('/api/session/fresh-sign-in', [SignInAgainController::class, 'status'])->middleware('throttle:120,1,auth-manager.fresh-sign-in')->name('session.fresh-sign-in');
 });
 
 // Linking an upstream identity this browser just signed in as (docs/federation.md).
@@ -95,7 +99,7 @@ Route::middleware([Authenticate::class, RequireActiveUser::class, RequireFederat
     Route::post('/settings/linked-identities', [LinkedIdentityController::class, 'store'])->middleware('throttle:10,1,auth-manager.linked-identities.self')->name('settings.linked-identities.store');
 });
 
-Route::view('/settings/passkeys', 'settings.passkeys')
+Route::get('/settings/passkeys', [AccountSettingsController::class, 'passkeys'])
     ->middleware([Authenticate::class, RequireActiveUser::class])
     ->name('settings.passkeys');
 
@@ -109,7 +113,6 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
     Route::get('/admin/audit-log', [AuditLogController::class, 'page'])->name('admin.audit-log');
 
     Route::prefix('/api/admin')->group(function (): void {
-        Route::post('/confirm', ConfirmProviderAdministrationController::class)->middleware('throttle:5,1');
         Route::get('/applications', [ApplicationRegistryController::class, 'index'])->name('admin.applications.index');
         Route::post('/applications', [ApplicationRegistryController::class, 'store'])->name('admin.applications.store');
         Route::put('/applications/{application}', [ApplicationRegistryController::class, 'update'])->name('admin.applications.update');
@@ -223,8 +226,6 @@ Route::middleware([Authenticate::class, RequireActiveUser::class, ApplicationAcc
         Route::post('/remove', [ApplicationAccessController::class, 'remove'])->name('applications.access.remove');
         // Contract version 2 only: create an application account for a grant holder.
         Route::post('/provision', [ApplicationAccessController::class, 'provision'])->name('applications.access.provision');
-        Route::post('/confirm', ConfirmApplicationAccessController::class)
-            ->middleware('throttle:5,1')->name('applications.access.confirm');
         // Invitations by email; off unless AUTH_MANAGER_INVITATIONS_ENABLED.
         Route::post('/invitations', [AccessInvitationController::class, 'store'])->name('applications.access.invitations.store');
         Route::post('/invitations/{invitation}/resend', [AccessInvitationController::class, 'resend'])

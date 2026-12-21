@@ -225,8 +225,8 @@ class DirectoryAdminService
     /**
      * Remove every passkey a person holds, for someone who lost the device or whose passkey may be
      * in someone else's hands. Sessions, remember cookies, trusted devices and OAuth credentials
-     * end with them, since any of those may have been established with the passkey. Needs proof
-     * from a credential presented in the last five minutes. A person's own passkeys are managed
+     * end with them, since any of those may have been established with the passkey. Needs a recent
+     * sign-in (FreshSignIn). A person's own passkeys are managed
      * from their account settings, never here.
      */
     public function removePasskeys(Request $request, User $actor, User $target, ?string $expectedRevision = null): User

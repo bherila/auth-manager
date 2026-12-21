@@ -61,7 +61,7 @@ class DeploymentBrandingTest extends TestCase
             ->assertSee('/branding/favicon.ico')->assertSee('/branding/theme.css')
             ->assertSee('id="password-login-form"', false)->assertSee('name="password"', false);
         $user = User::factory()->create(['user_role' => 'user']);
-        $this->actingAs($user)->get('/settings/passkeys')->assertOk()->assertSee('Example Identity')->assertSee('/branding/logo-light.svg');
+        $this->actingAs($user)->get('/settings')->assertOk()->assertSee('Example Identity')->assertSee('/branding/logo-light.svg');
         $request = Request::create('/oauth/authorize', 'GET', ['state' => 'example-state']);
         $client = new Client(['id' => 'example-client', 'name' => 'Example Application']);
         $html = view('oauth.authorize', ['client' => $client, 'request' => $request, 'authToken' => 'synthetic-token'])->render();

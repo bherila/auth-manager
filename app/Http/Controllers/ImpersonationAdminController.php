@@ -6,6 +6,7 @@ use BWH\AuthManager\Models\ProviderImpersonation;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Impersonation\ImpersonationRefused;
 use BWH\AuthManager\Services\Impersonation\Impersonations;
+use BWH\AuthManager\Support\FreshSignIn;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -60,6 +61,13 @@ final class ImpersonationAdminController extends Controller
         try {
             $launch = $this->impersonations->start($request, $actor, $user, $input['application'], $reason);
         } catch (ImpersonationRefused $refused) {
+            // A missing passkey sign-in is the shared "sign in again" refusal, so the page offers it.
+            if ($refused->refusal === 'recent_authentication_required') {
+                return response()->json(['message' => $refused->getMessage(), 'error' => FreshSignIn::REQUIRED,
+                    'purpose' => FreshSignIn::VIEW_AS, 'refusal' => $refused->refusal], 403)
+                    ->header('Cache-Control', 'private, no-store');
+            }
+
             return response()->json(['message' => $refused->getMessage(), 'error' => $refused->refusal], 403)
                 ->header('Cache-Control', 'private, no-store');
         }
