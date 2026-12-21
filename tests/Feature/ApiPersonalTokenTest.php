@@ -131,7 +131,6 @@ final class ApiPersonalTokenTest extends TestCase
         $this->owner->increment('credential_version');
         $this->introspect($token)->assertExactJson(['active' => false]);
 
-
         // An administrator's revocation of everything the person holds removes the tokens too.
         app(OAuthTokenRevocationService::class)->forSubject((string) $this->owner->id);
         $this->assertDatabaseCount('api_personal_tokens', 0);
