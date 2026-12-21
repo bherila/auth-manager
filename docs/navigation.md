@@ -8,6 +8,14 @@ Every signed-in provider page shares one frame:
   administrators only: People, Groups, Applications, Audit log, Identity lifecycle and Mail delivery.
   On a narrow screen the sidebar opens from the menu button.
 
+Someone who came from an application gets a **Back to {application}** link at the top of the
+sidebar. It opens that application's registered launch URL, and only for an application the person
+may launch. The provider knows where they came from in one of two ways: the application links with
+`?from=<application key>`, or, failing that, the browser's Referer origin matches exactly one such
+application's launch URL. Nothing from the request becomes the destination, so the link cannot be
+turned into an open redirect. It lasts the visit, an hour at most, and a later arrival from another
+application replaces it (`app/Support/ReturnApplication.php`).
+
 The link to applications uses the deployment logo in the top bar. A wordmark carries
 the provider name as alternative text. An icon sits beside the name. Without a usable
 logo, the initial and name remain. Branded pages without navigation keep the centered

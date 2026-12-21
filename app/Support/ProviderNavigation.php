@@ -13,7 +13,7 @@ use Illuminate\Http\Request;
  */
 final class ProviderNavigation
 {
-    public function __construct(private readonly RelyingApplications $applications) {}
+    public function __construct(private readonly RelyingApplications $applications, private readonly ReturnApplication $returnApplication) {}
 
     /**
      * Null for a guest or an account that cannot sign in: those pages keep their plain layout.
@@ -21,6 +21,7 @@ final class ProviderNavigation
      * @return array{
      *     user: array{name: string, email: string},
      *     sections: list<array{label: string, items: list<array{id: string, label: string, href: string, icon: string, active: bool}>}>,
+     *     back: array{name: string, url: string}|null,
      *     switcher: array{providerUrl: string, applications: list<array{key: string, name: string, url: string}>, launcherPath: string, accountPath: string},
      *     icons: array<string, string>,
      *     logout: string
@@ -60,6 +61,9 @@ final class ProviderNavigation
         return [
             'user' => ['name' => (string) $user->name, 'email' => (string) $user->email],
             'sections' => $sections,
+            'back' => $this->returnApplication->for($request, array_map(static fn (array $application): array => [
+                'key' => $application['key'], 'name' => $application['name'], 'url' => $application['url'],
+            ], $applications)),
             'switcher' => [
                 'providerUrl' => url(Mount::path('/')),
                 'applications' => array_map(static fn (array $application): array => [
