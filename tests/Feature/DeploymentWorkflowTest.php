@@ -29,7 +29,7 @@ class DeploymentWorkflowTest extends TestCase
     {
         foreach ([$this->job('  deploy:', '  deploy_resource:'), $this->job('  deploy_resource:')] as $job) {
             $this->assertMatchesRegularExpression(
-                '/^ +uses: bherila\/shared-cpanel-deployment@2093f492aa232b61a305f7fd188192d1c5c6117b # v2\.8\.0$/m',
+                '/^ +uses: bherila\/shared-cpanel-deployment@2c24b93b3056dca98dd78953a487c70b5cbd8971 # v2\.9\.0$/m',
                 $job,
             );
         }
