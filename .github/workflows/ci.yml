@@ -77,7 +77,7 @@ jobs:
     # throwaway database name, so the run cannot be pointed at anything else.
     services:
       mariadb:
-        image: mariadb:10.6
+        image: mariadb:11.4
         env:
           MARIADB_ROOT_PASSWORD: ci-root
           MARIADB_DATABASE: auth_manager_ci
