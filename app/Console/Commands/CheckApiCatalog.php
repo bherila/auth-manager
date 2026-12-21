@@ -51,7 +51,8 @@ final class CheckApiCatalog extends Command
      */
     private function eligibilityErrors(array $apis, DelegatedAccessTransport $transport): array
     {
-        $apis = array_filter($apis, ApplicationEligibility::decides(...));
+        $apis = array_filter($apis, static fn (array $api): bool => $api['enabled'] && ! ($api['legacy'] ?? false)
+            && ApplicationEligibility::decides($api));
         $errors = [];
         foreach ($apis as $key => $api) {
             try {

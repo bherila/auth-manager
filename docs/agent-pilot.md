@@ -54,7 +54,7 @@ the client registered itself, shows where it sends the person back, and lists
 each scope's catalog description, calling out sensitive and connection scopes.
 Approval covers every requested scope; there is no partial approval. A later
 request covered by an unrevoked consent skips the screen, unless it sends
-`prompt=consent`. Changing the text a person approved (the API's name, its
+`prompt=consent` or returns to a loopback address. Changing the text a person approved (the API's name, its
 application, or a consented scope's description or flags) asks again. Dynamic
 clients never skip a first consent, whatever `first_party_consent_skip` says.
 

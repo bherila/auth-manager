@@ -173,6 +173,28 @@ final class ApiConsentTest extends TestCase
         $this->assertSame([(int) $owner->id], ApiConsent::pluck('user_id')->map(fn ($id) => (int) $id)->all());
     }
 
+    public function test_an_approval_is_refused_once_someone_else_owns_the_registration(): void
+    {
+        $nonce = $this->consent();
+        $other = User::factory()->make(['user_role' => 'user']);
+        $other->forceFill(['subject' => 'OpaqueSubjectB'])->save();
+        DB::table('api_agents')->where('id', $this->client)->update(['user_id' => $other->id]);
+        $this->post('/oauth/agents/authorize', ['nonce' => $nonce, 'decision' => 'approve'])->assertForbidden();
+        $this->assertDatabaseCount('api_consents', 0);
+    }
+
+    public function test_a_loopback_client_is_always_asked(): void
+    {
+        $loopback = 'http://127.0.0.1:5123/callback';
+        $this->client = $this->postJson('/oauth/agents/register', ['client_name' => 'My agent', 'redirect_uris' => [$loopback]])
+            ->assertCreated()->json('client_id');
+        foreach ([1, 2] as $attempt) {
+            $nonce = $this->browser()->get($this->authorize(['redirect_uri' => $loopback]))->assertOk()->viewData('nonce');
+            $this->post('/oauth/agents/authorize', ['nonce' => $nonce, 'decision' => 'approve'])->assertStatus(303);
+        }
+        $this->assertDatabaseCount('api_consents', 1);
+    }
+
     public function test_first_party_skip_never_applies_to_a_dynamic_client(): void
     {
         $this->scopedCatalog(['first_party_consent_skip' => true]);

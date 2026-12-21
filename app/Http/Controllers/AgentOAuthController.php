@@ -148,8 +148,10 @@ final class AgentOAuthController
             'resource' => $target['resource'], 'api' => $target['api'], 'policy_hash' => $target['policy_hash'],
         ];
         // An unrevoked consent for the same text covers the request. Dynamic clients never skip
-        // a first consent, whatever the API's first-party policy says.
+        // a first consent, whatever the API's first-party policy says. Any program on the person's
+        // computer can receive a loopback redirect, so those are always asked (RFC 8252, 8.6).
         if ($decision->scopes !== [] && $request->query('prompt') !== 'consent'
+            && ! str_starts_with(strtolower($input['redirect_uri']), 'http:')
             && $consents->covers($user, $client->id, $target['api'], $target['definition'], $decision->scopes)) {
             return $this->respond($input, ['code' => $oauth->authorize($user, $pending, $decision)]);
         }
@@ -200,18 +202,19 @@ final class AgentOAuthController
             return $this->respond($pending['input'], ['error' => 'access_denied']);
         }
         abort_if($pending['refused'] ?? false, 403);
+        // Another person may have connected this registration while the screen was open.
+        $client = DB::table('api_agents')->find($pending['input']['client_id']);
+        abort_unless($client && ($client->user_id === null || (string) $client->user_id === (string) $request->user()->id), 403);
 
         // The screen may be ten minutes old, so the application is asked again about what it showed.
         $decision = $eligibility->fresh($request->user(), $target, $pending['scopes']);
         if (! $decision->answered || $decision->withheld()) {
-            $client = DB::table('api_agents')->where('id', $pending['input']['client_id'])->value('name');
-            abort_unless($client, 403);
             if (! $decision->answered) {
                 // Nothing was decided: the same approval works again once the application answers.
                 $request->session()->put('api_agent_consent', $pending);
             }
 
-            return $this->present($request, [...$pending, 'scopes' => $decision->scopes], $target, $decision, $client);
+            return $this->present($request, [...$pending, 'scopes' => $decision->scopes], $target, $decision, $client->name);
         }
         $consents->record($request->user(), $pending['input']['client_id'], $pending['api'], $target['definition'], $pending['scopes']);
 

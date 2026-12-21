@@ -12,6 +12,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Testing\TestResponse;
 use Tests\Concerns\AnswersEligibility;
 use Tests\Concerns\IssuesAgentTokens;
@@ -358,6 +359,17 @@ final class ApplicationEligibilityTest extends TestCase
         $this->assertSame([], $this->questions());
         // Logged once a minute, with the application's key and what went wrong, never the person.
         Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context): bool => $context === ['application' => 'records', 'outcome' => 'over_the_limit']);
+        $this->travel(61)->seconds();
+        $this->renew($tokens)->assertOk();
+    }
+
+    public function test_one_person_cannot_spend_an_applications_whole_budget(): void
+    {
+        $tokens = $this->connect();
+        RateLimiter::clear($budget = 'api-eligibility:'.hash('sha256', self::ISSUER).':records');
+        RateLimiter::increment($budget.':'.hash('sha256', $this->owner->providerSubject()), 60, 30);
+        $this->unavailable($this->renew($tokens));
+        $this->assertSame(0, RateLimiter::attempts($budget));
         $this->travel(61)->seconds();
         $this->renew($tokens)->assertOk();
     }

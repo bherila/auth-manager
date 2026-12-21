@@ -707,7 +707,8 @@ and, for a dynamic client, is refused unless the instance's `omitted_resource_ap
 section 3), checks
 `user_access` (for `application`, the scopes the application allows become the ceiling, and an
 ineligible person sees no consent; section 3), applies the scope ceiling, and shows consent unless an unrevoked consent
-already covers every requested scope. The screen shows the API's name, its application, the
+already covers every requested scope. A loopback redirect always asks, because any program on
+the person's computer can receive it (RFC 8252 section 8.6). The screen shows the API's name, its application, the
 client's name, the "registered automatically" warning and redirect host for dynamic clients,
 and each scope's catalog description, with `sensitive` and `connection` scopes called out.
 Consent is all-or-nothing in v1; deselecting individual scopes is rejected because clients
@@ -914,7 +915,7 @@ Rules:
   personal-token call and each operation requiring a `sensitive` scope introspects, and each
   refresh under `user_access: application` calls the application. The provider bounds this
   with a rate limit per API introspection credential (and per application for eligibility
-  calls, `AUTH_MANAGER_API_ELIGIBILITY_PER_MINUTE`, 600 by default), kept in a limiter store that
+  calls, `AUTH_MANAGER_API_ELIGIBILITY_PER_MINUTE`, 600 by default, of which 30 for one person), kept in a limiter store that
   is not the cache store, so the bound holds during the outage. An eligibility call beyond it is
   not made and counts as no usable answer. Introspection beyond it gets 429, which the relying side treats as a source that cannot
   answer: sensitive operations and personal-token calls on a busy API are then refused until

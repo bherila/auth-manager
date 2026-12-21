@@ -24,6 +24,9 @@ final readonly class ApplicationEligibility
 {
     private const CACHE_SECONDS = 60;
 
+    /** Questions about one person a minute, so nobody can spend an application's whole budget. */
+    private const PER_PERSON = 30;
+
     public function __construct(private DelegatedAccessTransport $transport) {}
 
     /** @param  array<string, mixed>  $api  the API's catalog entry */
@@ -89,7 +92,8 @@ final readonly class ApplicationEligibility
         $application = $target['definition']['application'];
         try {
             $budget = 'api-eligibility:'.hash('sha256', config('auth-manager.issuer')).':'.$application;
-            if (! RateLimiter::attempt($budget, (int) config('auth-manager.api_eligibility.per_minute', 600), static fn (): bool => true, 60)) {
+            if (! RateLimiter::attempt($budget.':'.hash('sha256', $user->providerSubject()), self::PER_PERSON, static fn (): bool => true, 60)
+                || ! RateLimiter::attempt($budget, (int) config('auth-manager.api_eligibility.per_minute', 600), static fn (): bool => true, 60)) {
                 throw new DelegatedAccessException('over_the_limit');
             }
 
