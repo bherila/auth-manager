@@ -1,6 +1,12 @@
 # Account and security
 
-Signed-in, active people manage their provider credentials at `/settings`. This page shows their name and email as read-only values and links to the existing `/settings/passkeys` page. Provider administrators maintain names and email addresses; application preferences and reports remain in the application that owns them.
+Signed-in, active people manage their provider credentials on one page at `/settings`. Provider administrators maintain names and email addresses; application preferences and reports remain in the application that owns them. The page has, in order:
+
+- **A header** with the person's name, their email address, whether it is confirmed, and that an administrator changes either.
+- **One sign-in-again bar**, shown while the sign-in is too old to add or remove passkeys. The passkey controls are disabled until then; nothing on the page asks for a password in place.
+- **How you sign in**: the number of passkeys, whether a password is set, email codes where code-only sign-in is on, and linked sign-in where federation is on, with a short line on what to do after losing access. Under a required sign-in rule it explains that rule and the recovery methods available now.
+- **Passkeys**, managed in place. The old `/settings/passkeys` address redirects to `/settings#passkeys`.
+- **Password** (change, set or remove), **Linked sign-in**, and **Trusted browsers**. Trusted browsers stay editable without a fresh sign-in, since stopping trust only narrows access.
 
 ## Passwords and recovery
 
@@ -23,7 +29,7 @@ Email-code requests are limited independently to three per normalized email addr
 An instance that requires a code after the password can let people skip it on a browser they've already confirmed; see [Sign-in methods](deployment.md#sign-in-methods). It is off by default. When it's on, the code step offers a choice, unchecked by default, not to be asked again on this browser.
 
 - **What is stored.** The browser keeps a random token in a `__Host-` cookie that is HttpOnly, Secure and SameSite=Strict. The provider stores only its SHA-256 hash, the account's credential version, the user agent and the expiry, so a copy of the table can't be replayed as a cookie.
-- **When it ends.** Expiry is fixed when the browser is confirmed, and use doesn't extend it. Anything that advances the credential version ends every trusted browser on the account: a password change, a completed reset, an administrator reset, or disabling the account. People can see and remove their browsers under Account and security. Removing one doesn't sign that browser out. A person keeps at most ten; confirming another forgets the oldest.
+- **When it ends.** Expiry is fixed when the browser is confirmed, and use doesn't extend it. Anything that advances the credential version ends every trusted browser on the account: a password change, a completed reset, an administrator reset, or disabling the account. People can see their browsers under Account and security and stop trusting one or all of them. Stopping trust doesn't sign that browser out. A person keeps at most ten; confirming another forgets the oldest.
 - **What it counts for.** The cookie only skips the code after a correct password, and only for the account that confirmed it. The sign-in reports `amr: ["pwd"]` and the `single` rung, never `mfa`. An application asking for `acr:mfa` or `amr:otp` still gets the code, and `prompt=login` or `max_age` alone accept the password. An application that needs a second factor on a fresh sign-in must ask for one.
 - **Passkeys.** Where this setting is on, enrolling or removing a passkey needs a session that presented a code or a passkey, because an enrolled passkey reaches the `mfa` rung. Someone who signed in by skipping the code must remove that browser and sign in again.
 

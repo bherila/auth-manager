@@ -98,7 +98,7 @@ Route::middleware([Authenticate::class, RequireActiveUser::class, RequireFederat
     Route::post('/settings/linked-identities', [LinkedIdentityController::class, 'store'])->middleware('throttle:10,1,auth-manager.linked-identities.self')->name('settings.linked-identities.store');
 });
 
-Route::view('/settings/passkeys', 'settings.passkeys')
+Route::get('/settings/passkeys', [AccountSettingsController::class, 'passkeys'])
     ->middleware([Authenticate::class, RequireActiveUser::class])
     ->name('settings.passkeys');
 

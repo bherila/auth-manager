@@ -22,11 +22,16 @@ class PasskeyManagementTest extends TestCase
         $this->get('/settings/passkeys')->assertRedirect('/login');
 
         $activeUser = User::factory()->create(['user_role' => 'user']);
+        // Passkeys are managed on the account page; the old address goes there.
         $this->actingAs($activeUser)
             ->get('/settings/passkeys')
+            ->assertRedirect(route('auth-manager.settings.account').'#passkeys');
+        $this->actingAs($activeUser)
+            ->get('/settings')
             ->assertOk()
-            ->assertSee('Manage passkeys')
-            ->assertSee('passkey-management-mount', false);
+            ->assertSee('id="passkeys"', false)
+            ->assertSee('passkey-management-mount', false)
+            ->assertSee('sign-in-again-mount', false);
 
         $disabledUser = User::factory()->create([
             'user_role' => 'user',
