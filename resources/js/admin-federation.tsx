@@ -176,7 +176,7 @@ function Federation({ initial }: { initial: Configuration }) {
           <form ref={form} key={editor.kind === 'providers' ? 'provider-' + editor.item?.key : 'rule-' + editor.item?.id} className={card} onChange={() => setDirty(true)} onSubmit={(event) => void save(event)}>
             <h2 className="text-lg font-semibold">{editor.item ? 'Edit' : 'Add'} {editor.kind === 'providers' ? 'identity provider' : 'sign-in rule'}</h2>
             <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
-              {editor.kind === 'providers' ? <ProviderFields deployment={config.deployment} provider={editor.item} draft={draft} /> :
+              {editor.kind === 'providers' ? <ProviderFields config={config} provider={editor.item} draft={draft} /> :
                 <RuleFields config={config} rule={editor.item} hasEmergency={hasEmergency} draft={draft} />}
             </fieldset>
             <div className="flex gap-2">

@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Services\DirectoryCopy;
 
 use BWH\AuthManager\Models\ApplicationAccessEntry;
+use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessGroupHierarchy;
 use BWH\AuthManager\Services\AccessLists\DelegatedRolesUpgrade;
@@ -92,6 +93,13 @@ final class DirectoryTransfer
                     $flag = $name === 'sign_in_rule_domains' ? 'alias' : 'enabled';
                     foreach ($rows as &$row) {
                         $row[$flag] = (bool) $row[$flag] ? '1' : '0';
+                    }
+                    unset($row);
+                }
+                if ($name === 'sign_in_rules') {
+                    foreach ($rows as &$row) {
+                        // The previous release may still have stored `optional` after the migration.
+                        $row['mode'] = SignInRule::currentMode((string) $row['mode']);
                     }
                     unset($row);
                 }

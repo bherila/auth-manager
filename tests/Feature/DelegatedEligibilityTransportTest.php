@@ -5,8 +5,6 @@ namespace Tests\Feature;
 use BWH\Auth\OAuth\DelegatedAccess\DelegatedAccessException;
 use BWH\AuthManager\Services\DelegatedAccess\DelegatedAccessTransport;
 use BWH\AuthManager\Services\DelegatedAccess\TransportClock;
-use GuzzleHttp\Psr7\FnStream;
-use GuzzleHttp\Psr7\Utils;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
@@ -117,13 +115,9 @@ final class DelegatedEligibilityTransportTest extends TestCase
             };
             $this->app->instance(TransportClock::class, $clock);
             $this->respond = static function (array $answer) use ($clock, $seconds) {
-                $body = Utils::streamFor(json_encode($answer, JSON_THROW_ON_ERROR));
+                $clock->elapsed = (float) $seconds;
 
-                return Http::response(FnStream::decorate($body, ['read' => static function (int $length) use ($body, $clock, $seconds): string {
-                    $clock->elapsed = (float) $seconds;
-
-                    return $body->read($length);
-                }]));
+                return Http::response($answer);
             };
             $usable ? $this->assertNull($this->ask()['reason']) : $this->unusable('invalid_response');
         }

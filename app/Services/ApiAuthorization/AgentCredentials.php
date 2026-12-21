@@ -134,6 +134,8 @@ final readonly class AgentCredentials
             $this->consents->used($grant);
             DB::table('api_agents')->where('id', $client->id)->update(['user_id' => $user->id, 'updated_at' => now()]);
 
+            $grant->policy_hash = $target['policy_hash'];
+
             return $this->issue($grant, $user->providerSubject(), $target['definition']['lifetimes']);
         }, 3);
     }
@@ -191,7 +193,9 @@ final readonly class AgentCredentials
         $unrecorded = $grant->scopes === null
             && ! ApiConsent::where('user_id', $user->id)->where('client_id', $client->id)->where('api', $grant->api)->exists();
 
-        if (! hash_equals($grant->policy_hash, $target['policy_hash'])
+        if (! AgentAccess::policyHolds($grant->policy_hash, $grant->api, $target['definition'], $grant->resource)
+            // The API's absolute limit may have been shortened since the last renewal.
+            || $grant->created_at->copy()->addSeconds($target['definition']['lifetimes']['absolute'])->isPast()
             || $grant->credential_version !== (int) $user->credential_version
             || $grant->recovery_epoch !== $this->recovery->epoch()
             || array_diff($grant->grantedScopes(), $target['scopes'])

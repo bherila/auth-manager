@@ -40,6 +40,26 @@ The reference resolves only to a secret deployment configuration declares, as ab
 to nothing. No API response, page or audit row contains a secret value. The administrator response
 shows the reference and whether deployment configuration holds it (`client_secret_configured`).
 
+### Provider types
+
+`type` says what kind of upstream a provider is, and an adapter per type
+(`app/Services/Federation/ProviderTypes/`) answers everything that differs between kinds:
+
+- the scopes, where the identity comes from and how a forced sign-in is asked for
+- extra authorization request parameters, which are hints only
+- which claim is the stable subject, which subjects are valid, and whether the address was proved
+- why a validated identity is still refused, as the audit log records it
+- the settings of its own an administrator fills in, stored in `type_settings`
+
+The flow, `state`, PKCE, issuer comparison, linking, rules and audit are the same for every type.
+`auth_manager` is the only type in this release and has no settings of its own. Its adapter keeps the
+one-hop limit: an upstream session that was itself federated (`amr` `fed`) is refused.
+
+A provider's type is permanent. A type this release does not support is refused when saved, and a
+stored provider whose type or settings are not usable starts no sign-in. `type_settings` is never a
+place for a secret: it appears in the administrator's responses. Changing it needs a new test
+sign-in, like any other connection setting.
+
 Automatic account linking is not in this release, so there is no deployment setting for it and the
 rule endpoints refuse an `automatic_linking` field.
 
@@ -47,8 +67,8 @@ rule endpoints refuse an `automatic_linking` field.
 
 | Table | Holds |
 | --- | --- |
-| `identity_providers` | One upstream: a stable `key`, `display_name`, `type` (`auth_manager`), the exact `issuer`, `client_id`, `client_secret_reference`, `enabled`, and `callback_issuer_policy` for the RFC 9207 `iss` on its authorization response (`required`, `advertised` or `when_present`). Key and issuer are unique. |
-| `sign_in_rules` | Routing for one domain and its aliases: its provider, `enabled`, `mode` (`optional`, `preferred` or `required`), `upstream_prompt` (`redirect` straight after the address, or `confirm` first), `fallback_mode` (`always`, `provider_disabled` or `never`) with `fallback_methods` (`passkey`, `email_code`), and `refresh_window_days` (default 7, at most 90). A rule's provider cannot be deleted while the rule exists. |
+| `identity_providers` | One upstream: a stable `key`, `display_name`, `type` (`auth_manager`), the exact `issuer`, `client_id`, `client_secret_reference`, `enabled`, `callback_issuer_policy` for the RFC 9207 `iss` on its authorization response (`required`, `advertised` or `when_present`), and `type_settings`, the values its [type](#provider-types) declares. Key and issuer are unique. |
+| `sign_in_rules` | Routing for one domain and its aliases: its provider, `enabled`, `mode` (`preferred` or `required`; the former `optional` always behaved as `preferred` and is now stored as it), `upstream_prompt` (`redirect` straight after the address, or `confirm` first), `fallback_mode` (`always`, `provider_disabled` or `never`) with `fallback_methods` (`passkey`, `email_code`), and `refresh_window_days` (default 7, at most 90). A rule's provider cannot be deleted while the rule exists. |
 | `sign_in_rule_domains` | Every domain a rule claims, its own (`alias` false) and its aliases, normalized. `domain` is unique across all rules. |
 | `linked_identities` | An upstream identity linked to a local account: `user_id`, `identity_provider_id`, `issuer`, `upstream_subject`, `linked_by` (`self` or `admin`), `linked_at`, `last_authenticated_at`, `window_renewed_at`, the verification evidence (`verification_source`, `verified_email`), and `retired_at`/`retired_reason`/`former_user_id`. |
 | `emergency_access_designations` | The accounts designated for emergency access, with who designated them and when. |
@@ -132,7 +152,7 @@ While federation is enabled and at least one rule is, `/login` is one form that 
 2. **The server decides on every submit.** `POST /login/continue` resolves the rule on the server,
    by domain only. An address that matches no rule continues to the existing local methods with the
    address filled in. One that matches shows **Continue with *provider*** above the local methods,
-   for optional and preferred rules. Required rules show only configured fallback methods when available. A rule whose `upstream_prompt` is `redirect`, or a submit carrying `start`, skips this step and
+   for preferred rules. Required rules show only configured fallback methods when available. A rule whose `upstream_prompt` is `redirect`, or a submit carrying `start`, skips this step and
    goes upstream at once; cancelling there returns to it. **Change email**
    (`POST /login/change-email`) returns to the first step and forgets every pending upstream flow.
    A password posted to `POST /login` for a domain with a **required** rule (a form without
@@ -308,7 +328,7 @@ Ordinary expiry, revocation, account disablement and local access checks still a
 Disable the local account promptly for offboarding. There is no background upstream
 account synchronization or upstream logout.
 
-See [portable directories](portable-directory.md) for archive version 8 and
+See [portable directories](portable-directory.md) for the archive versions and
 [recovery](recovery.md) for replaying unlinks and raising the epoch after restore.
 
 ## Audit

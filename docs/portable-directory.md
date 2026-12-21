@@ -46,7 +46,13 @@ first-party. `historical_client_owners` reports these preserved references.
 
 ## Protect the material
 
-Archive version 8 carries [federation](federation.md) and preserves both active and retired
+Archive version 9 carries each identity provider's
+[type settings](federation.md#provider-types). Import refuses a type, or settings for it, that the
+target release does not support. A version 8 archive still imports: its providers have no type
+settings, and its `optional` sign-in rules become `preferred`. A release that reads up to version 8
+refuses a version 9 archive.
+
+Version 8 carries [federation](federation.md) and preserves both active and retired
 issuer and subject pairs. A retired pair stays claimed even after its account or provider was
 purged. Import refuses duplicate pairs, active links to a missing or deleted account, mismatched
 issuers, and conflicting rule domains. Configure the target issuer allowlist and client secret
@@ -55,7 +61,7 @@ local emergency administrator. Check emergency access and test the upstream on t
 before opening traffic. A copied `last_authenticated_at` records history only. The target
 requires a new renewal before a required rule permits refresh.
 A version 7 archive still imports with empty federation tables. If the source had links that
-version 7 omitted, make a new export with version 8 before moving the directory.
+version 7 omitted, make a new export with version 8 or later before moving the directory.
 
 Archive version 7 carries [nested groups](access-groups.md#groups-inside-groups): which group is
 inside which. Import refuses a group inside itself or a loop of groups. A version 6 archive still

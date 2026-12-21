@@ -2,6 +2,7 @@
 
 namespace Tests\Concerns;
 
+use BWH\Auth\OAuth\Api\ApiCatalogFragment;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\ApiAuthorization\ApiCatalog;
@@ -108,14 +109,15 @@ trait IssuesAgentTokens
     /** @return array<string, mixed> */
     private function connectionApi(string $application, string $resource): array
     {
-        return [
+        $api = [
             'application' => $application, 'name' => ucfirst($application), 'enabled' => true,
             'default_resource' => 'mcp',
             'resources' => ['mcp' => ['identifier' => $resource, 'scopes' => ['mcp:use'], 'requires' => ['mcp:use']]],
             'scopes' => ['mcp:use' => ['description' => 'Read file metadata', 'connection' => true]],
             'policy' => ['user_access' => 'open', 'dynamic_registration' => true, 'first_party_consent_skip' => false],
-            'fragment' => ['sha256' => str_repeat('b', 64)],
         ];
+
+        return [...$api, 'fragment' => ['sha256' => ApiCatalogFragment::digest($api)]];
     }
 
     protected function tearDown(): void

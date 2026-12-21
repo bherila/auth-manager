@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use BWH\Auth\Models\AuthAuditLog;
+use BWH\Auth\OAuth\Api\ApiCatalogFragment;
 use BWH\AuthManager\Models\ApiConsent;
 use BWH\AuthManager\Models\ApiGrant;
 use BWH\AuthManager\Models\ApiPersonalToken;
@@ -38,6 +39,7 @@ final class ApiKillSwitchTest extends TestCase
         $records['resources']['rest'] = ['identifier' => 'https://app.example.test/api', 'scopes' => ['records:read']];
         $records['scopes'] += ['records:read' => ['description' => 'Read records'], 'records:write' => ['description' => 'Change records']];
         $records['policy']['personal_tokens'] = ['enabled' => true, 'resource' => 'rest', 'lifetimes' => ['P30D']];
+        $records['fragment'] = ['sha256' => ApiCatalogFragment::digest($records)];
 
         return $this->agentCatalog(['records' => $records, 'billing' => $this->connectionApi('billing', self::BILLING)]);
     }

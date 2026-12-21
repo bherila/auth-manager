@@ -81,8 +81,10 @@ withdrawn access answers `invalid_grant` but leaves the refresh token usable,
 so the client can renew with it once the condition clears. Under `application`,
 each refresh also asks the application: a refusal ends the connection and is
 audited as `api_eligibility_revoked`, a partial answer narrows it for good, and
-no usable answer is a 503 that leaves the refresh token usable. Catalog
-changes to an API require a new consent for that API. An operator can pause
+no usable answer is a 503 that leaves the refresh token usable. A
+catalog change ends a connection only when it touches what the connection stands on:
+the text the person approved, a scope it carries, the scopes the resource requires,
+the application, or `user_access`. An operator can pause
 an API by [switching it off](#switching-an-api-off). Requests to renew then return 503.
 
 People can see and disconnect connections at the issuer's
@@ -114,8 +116,8 @@ its own credential:
 
 A token is active only while its connection exists and is unexpired, its
 client is still bound to the same person, the account can sign in, the
-credential generation and recovery epoch match, and the API's catalog entry is
-unchanged. A credential learns nothing about another API's tokens: those answer
+credential generation and recovery epoch match, and the catalog still offers
+what the connection stands on. A credential learns nothing about another API's tokens: those answer
 `active: false`. Introspection never calls the application back for its
 eligibility; the application checks its own on the operations that introspect.
 A disabled API answers 503 with `Retry-After`. Each credential may make

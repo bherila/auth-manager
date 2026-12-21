@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use BWH\Auth\Models\AuthAuditLog;
+use BWH\Auth\OAuth\Api\ApiCatalogFragment;
 use BWH\AuthManager\Models\ApiConsent;
 use BWH\AuthManager\Models\ApiGrant;
 use BWH\AuthManager\Models\ApiPersonalToken;
@@ -42,6 +43,7 @@ final class ApplicationEligibilityTest extends TestCase
         ];
         $api['policy'] = [...$api['policy'], 'user_access' => 'application',
             'personal_tokens' => ['enabled' => true, 'resource' => 'rest', 'lifetimes' => ['P30D']]];
+        $api['fragment'] = ['sha256' => ApiCatalogFragment::digest($api)];
         config(['auth-manager.api_catalog' => $this->agentCatalog(['records' => $api])]);
         $this->introspectionCredentials(['records']);
     }

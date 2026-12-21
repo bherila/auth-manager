@@ -4,7 +4,7 @@ This is the disabled-by-default transport foundation for application-owned acces
 
 `BWH\AuthManager\Services\DelegatedAccess\DelegatedAccessTransport::send(Request $request, string $application, array $operation, ?array $capabilities = null): array` obtains the actor from an active provider session, checks its credential generation, and requires an enabled registry application plus a current grant to a mapped static OAuth client. Provider administration never grants application administration. Browser controllers must enforce CSRF before calling this service.
 
-Operations are `capabilities`, `subjects`, `workspaces`, `read`, `update`, `remove` and `receipt`. Discovery accepts `cursor`, `limit` (1–50) and a search `query`; read requires `subject`; update requires `subject`, `expected_revision`, the complete `access` value and an `operation_id`. The service injects `application` and `contract_version` 3 (see [contract version 3](#contract-version-3)); callers cannot supply an actor. Subjects are bounded to 191 bytes, revisions to 128, and memberships to 100. Requests are limited to 64 KiB and streamed responses to 256 KiB.
+Operations are `capabilities`, `subjects`, `workspaces`, `read`, `update`, `remove` and `receipt`. Discovery accepts `cursor`, `limit` (1–50) and a search `query`; read requires `subject`; update requires `subject`, `expected_revision`, the complete `access` value and an `operation_id`. The service injects `application` and `contract_version` 3 (see [contract version 3](#contract-version-3)); callers cannot supply an actor. Subjects are bounded to 191 bytes, revisions to 128, and memberships to 100. Requests are limited to 64 KiB and responses to 256 KiB.
 
 Responses echo version, application, and operation. Read, update and remove must also echo the exact requested subject and return `provisioned`, `revision`, `access`, and `allowed_edits` (`application_admin`, `workspaces`, `provision`, `remove`). Unprovisioned users have null revision/access and no editable controls. Capabilities return `controls.application_admin`, `workspace_roles` and `provisioning`. Discovery returns `subjects: [{subject,label}]` or `workspaces: [{id,label}]`, plus nullable `next_cursor`. Workspace discovery must include only workspaces the actor may manage.
 
@@ -40,15 +40,17 @@ catalog policy is `user_access: application`
 - **Answer.** `{allowed_scopes, reason}`, accepted only from a 200 that repeats the subject, API and nonce
   (the assertion's `jti`). `reason` is a code, never text. Everything else raises `DelegatedAccessException`
   and refuses nobody.
-- **Two seconds in all**, connection included. The response is buffered through curl, which bounds the exchange as a
-  whole. It is sent once, follows no redirect and is not audited; what it leads to is.
+- **Two seconds in all**, connection included, where every other operation has ten
+  ([failure handling](#failure-handling)). It is sent once, follows no redirect and is not audited; what it leads to is.
 
 Issuers never call it directly: `ApplicationEligibility` adds the per-application limit and the refresh
 cache, and `AgentCredentials` creates no grant without its decision.
 
 ## Failure handling
 
-`DelegatedAccessException` exposes readonly `outcome` and HTTP `status`. Configuration, signing, and integration failures fail closed without logging assertions or credentials. Explicit consumer 403/404/409/422 responses become typed refusals. A write timeout, unexpected status, oversized response, or malformed success is uncertain: after one receipt check it is `outcome_still_unknown` unless the receipt settles it (a result that cannot be recorded is `unknown_outcome`); do not retry or claim success. Re-read canonical state and reconcile before a new intentional write. Transport never retries or follows redirects. A monotonic ten-second deadline (two for `eligibility`) spans the HTTP request and every streamed body read; individual reads time out after one second, bounding deadline overshoot. Response streams close on success, refusal, and deadline failure.
+`DelegatedAccessException` exposes readonly `outcome` and HTTP `status`. Configuration, signing, and integration failures fail closed without logging assertions or credentials. Explicit consumer 403/404/409/422 responses become typed refusals. A write timeout, unexpected status, oversized response, or malformed success is uncertain: after one receipt check it is `outcome_still_unknown` unless the receipt settles it (a result that cannot be recorded is `unknown_outcome`); do not retry or claim success. Re-read canonical state and reconcile before a new intentional write. Transport never retries or follows redirects.
+
+Every operation has ten seconds (two for `eligibility`) for its whole exchange: connection, headers and body. The response is buffered through curl, which stops the exchange at the limit however slowly the bytes arrive, and aborts one that passes 256 KiB. The host needs PHP's curl extension for that: without it Guzzle's stream handler bounds each step only, and an answer that arrives late is discarded rather than cut off. A receipt check is an exchange of its own, so an uncertain write can take twenty seconds. A status counts only once its body has arrived, so a write refused in an answer that never finishes is uncertain too. The request asks for an unencoded response (`Accept-Encoding: identity`), and an encoded one is malformed.
 
 Provider identity and application authorization remain separate. Consumer adapters own permission semantics, display-name/alias conversion, account provisioning, and domain models. This foundation does not copy credentials, WebAuthn records, or application tables into the provider.
 

@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Console\Commands;
 
+use BWH\Auth\OAuth\Api\ApiCatalogFragment;
 use BWH\Auth\OAuth\DelegatedAccess\DelegatedAccessException;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Services\ApiAuthorization\ApiCatalog;
@@ -23,6 +24,7 @@ final class CheckApiCatalog extends Command
         $registered = $schema->hasTable($application->getTable())
             ? $application->newQuery()->pluck('key')->all() : null;
         $errors = ApiCatalog::releaseErrors($catalog, $registered, now('UTC')->toDateString());
+        $errors = [...$errors, ...$this->fragmentErrors($catalog['apis'])];
         $credentials = config('auth-manager.api_introspection.credentials');
         $errors = [...$errors, ...$credentials['errors']];
         foreach ($credentials['clients'] as $client) {
@@ -43,6 +45,31 @@ final class CheckApiCatalog extends Command
         $this->info(count($catalog['apis']).' APIs configured.');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Entries whose name, resources or scopes are not those their application generated.
+     *
+     * The digest covers only the fragment's fields. The instance adds the rest (application, switch,
+     * policy and aliases), and a generated fragment never holds an alias.
+     *
+     * @param  array<string, array<string, mixed>>  $apis
+     * @return list<string>
+     */
+    private function fragmentErrors(array $apis): array
+    {
+        $errors = [];
+        foreach ($apis as $key => $api) {
+            if ($api['legacy'] ?? false) {
+                continue;
+            }
+            $api['resources'] = array_filter($api['resources'], static fn (array $resource): bool => ! isset($resource['scopes_from']));
+            if (! hash_equals($api['fragment']['sha256'], ApiCatalogFragment::digest($api))) {
+                $errors[] = $key.': its name, resources or scopes do not match the fragment digest; copy the generated fragment again';
+            }
+        }
+
+        return $errors;
     }
 
     /**

@@ -10,30 +10,31 @@ use BWH\AuthManager\Services\Federation\EmailDomains;
 use BWH\AuthManager\Services\Federation\EmergencyAccessGuard;
 use BWH\AuthManager\Services\Federation\FederationLimits;
 use BWH\AuthManager\Services\Federation\LinkedIdentities;
+use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderTypes;
 use InvalidArgumentException;
 
 /** Only durable configuration and evidence cross installations. A test sign-in or renewal never does. */
 final class FederationArchive
 {
     public const COLUMNS = [
-        'identity_providers' => ['id', 'key', 'display_name', 'type', 'issuer', 'client_id', 'client_secret_reference', 'enabled', 'callback_issuer_policy', 'created_at', 'updated_at'],
+        'identity_providers' => ['id', 'key', 'display_name', 'type', 'issuer', 'client_id', 'client_secret_reference', 'enabled', 'callback_issuer_policy', 'type_settings', 'created_at', 'updated_at'],
         'sign_in_rules' => ['id', 'identity_provider_id', 'enabled', 'mode', 'upstream_prompt', 'fallback_mode', 'fallback_methods', 'refresh_window_days', 'created_at', 'updated_at'],
         'sign_in_rule_domains' => ['id', 'sign_in_rule_id', 'domain', 'alias'],
         'linked_identities' => ['id', 'user_id', 'former_user_id', 'identity_provider_id', 'issuer', 'upstream_subject', 'linked_by', 'linked_at', 'last_authenticated_at', 'verification_source', 'verified_email', 'retired_at', 'retired_reason', 'created_at', 'updated_at'],
         'emergency_access_designations' => ['id', 'user_id', 'designated_by', 'designated_at', 'created_at', 'updated_at'],
     ];
 
-    public function __construct(private readonly FederationLimits $limits) {}
+    public function __construct(private readonly FederationLimits $limits, private readonly ProviderTypes $types) {}
 
     /** @param array<string, list<array<string, string|null>>> $tables */
     public function validate(array $tables): void
     {
-        $providers = $issuers = $keys = [];
+        $providers = $types = $issuers = $keys = [];
         foreach ($tables['identity_providers'] as $provider) {
             $issuer = (string) $provider['issuer'];
             $key = (string) $provider['key'];
             if (isset($issuers[$issuer]) || isset($keys[$key]) || ! preg_match(IdentityProvider::KEY_PATTERN, $key)
-                || ! in_array($provider['type'], IdentityProvider::TYPES, true)
+                || ! $this->types->accepts((string) $provider['type'], $provider['type_settings'] === null ? null : (json_decode($provider['type_settings'], true) ?? false))
                 || ! in_array($provider['callback_issuer_policy'], IdentityProvider::CALLBACK_ISSUER_POLICIES, true)
                 || ! in_array($provider['enabled'], ['0', '1'], true)
                 || $this->limits->issuerRefusal($issuer) !== null
@@ -41,6 +42,7 @@ final class FederationArchive
                 throw new InvalidArgumentException('Directory archive has a repeated or unsupported identity provider. Check the issuer allowlist and secret references.');
             }
             $providers[$provider['id']] = $issuer;
+            $types[$provider['id']] = (string) $provider['type'];
             $issuers[$issuer] = $keys[$key] = true;
         }
 
@@ -53,7 +55,7 @@ final class FederationArchive
             $account = $link['user_id'];
             // Retired pairs remain claimed even after the provider or account has been purged.
             if ($issuer === '' || isset($subjects[$issuer][$subject])
-                || ! LinkedIdentities::validSubject(IdentityProvider::TYPE_AUTH_MANAGER, $subject)
+                || ! $this->validSubject($provider === null ? null : $types[$provider], $subject)
                 || ($provider !== null && $providers[$provider] !== $issuer)
                 || ! in_array($link['linked_by'], [LinkedIdentity::LINKED_BY_SELF, LinkedIdentity::LINKED_BY_ADMIN], true)
                 || ! in_array($link['verification_source'], [LinkedIdentity::VERIFIED_BY_ADMINISTRATOR, LinkedIdentity::VERIFIED_BY_UPSTREAM_SIGN_IN], true)) {
@@ -89,6 +91,18 @@ final class FederationArchive
             $localAdmin = $localAdmin || EmergencyAccessGuard::eligible($user);
         }
         $this->rules($tables['sign_in_rules'], $tables['sign_in_rule_domains'], $localAdmin);
+    }
+
+    /** A retired pair whose provider was deleted no longer says its type: some supported type must fit it. */
+    private function validSubject(?string $type, string $subject): bool
+    {
+        foreach ($type === null ? $this->types->keys() : [$type] as $key) {
+            if (LinkedIdentities::validSubject($key, $subject)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -9,6 +9,8 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\FederationLimits;
 use BWH\AuthManager\Services\Federation\IdentityProviders;
+use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderField;
+use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderTypes;
 use BWH\AuthManager\Services\Federation\SignInRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,6 +29,7 @@ final class FederationAdminController extends Controller
         private readonly FederationLimits $limits,
         private readonly IdentityProviders $providers,
         private readonly SignInRules $rules,
+        private readonly ProviderTypes $types,
     ) {}
 
     public function page(): Response
@@ -49,6 +52,7 @@ final class FederationAdminController extends Controller
                 'website_recovery' => (bool) config('auth-manager.federation.website_recovery', false),
                 'code_only' => (bool) config('auth-manager.sign_in.code_only'),
             ],
+            'provider_types' => $this->types->payload(),
             'providers' => IdentityProvider::query()->orderBy('key')->get()
                 ->map(fn (IdentityProvider $provider): array => $this->providerPayload($provider))->values(),
             'rules' => SignInRule::query()->with(['provider', 'domains'])->orderBy('id')->get()
@@ -61,7 +65,9 @@ final class FederationAdminController extends Controller
         $input = $request->validate([
             'key' => ['required', 'string', 'max:64', 'regex:'.IdentityProvider::KEY_PATTERN],
             'display_name' => ['required', 'string', 'max:120'],
-            'type' => ['required', 'string', Rule::in(IdentityProvider::TYPES)],
+            'type' => ['required', 'string', Rule::in($this->types->keys())],
+            // Which names and values are allowed is the type's to say (ProviderTypes::settings()).
+            'type_settings' => ['sometimes', 'nullable', 'array', 'max:20'],
             'issuer' => ['required', 'string', 'max:255'],
             'client_id' => ['required', 'string', 'max:191'],
             'client_secret_reference' => ['present', 'nullable', 'string', 'max:64'],
@@ -77,6 +83,7 @@ final class FederationAdminController extends Controller
             'client_secret_reference' => $input['client_secret_reference'],
             'enabled' => (bool) $input['enabled'],
             'callback_issuer_policy' => $input['callback_issuer_policy'],
+            'type_settings' => $input['type_settings'] ?? null,
         ]);
 
         return response()->json(['provider' => $this->providerPayload($provider)], 201);
@@ -87,6 +94,7 @@ final class FederationAdminController extends Controller
         $input = $request->validate([
             'key' => ['prohibited'],
             'type' => ['prohibited'],
+            'type_settings' => ['sometimes', 'nullable', 'array', 'max:20'],
             'display_name' => ['sometimes', 'string', 'max:120'],
             'issuer' => ['sometimes', 'string', 'max:255'],
             'client_id' => ['sometimes', 'string', 'max:191'],
@@ -180,6 +188,16 @@ final class FederationAdminController extends Controller
         return $provider;
     }
 
+    /** @return array<string, string> the stored settings the provider's type declares, in its order */
+    private function typeSettings(IdentityProvider $provider): array
+    {
+        $names = array_map(static fn (ProviderField $field): string => $field->name, $this->types->find($provider->type)?->fields() ?? []);
+        $stored = $provider->type_settings ?? [];
+
+        return array_filter(array_combine($names, array_map(static fn (string $name): ?string => $stored[$name] ?? null, $names)),
+            static fn (?string $value): bool => $value !== null);
+    }
+
     /** @return array<string, mixed> Never the secret itself: only its reference and whether deployment configuration holds it. */
     private function providerPayload(IdentityProvider $provider): array
     {
@@ -187,6 +205,7 @@ final class FederationAdminController extends Controller
             'key' => $provider->key,
             'display_name' => $provider->display_name,
             'type' => $provider->type,
+            'type_settings' => (object) $this->typeSettings($provider),
             'issuer' => $provider->issuer,
             'client_id' => $provider->client_id,
             'client_secret_reference' => $provider->client_secret_reference,

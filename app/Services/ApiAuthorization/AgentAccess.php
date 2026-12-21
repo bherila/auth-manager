@@ -49,7 +49,7 @@ final readonly class AgentAccess
             foreach ($api['resources'] as $resource) {
                 if ($resource['identifier'] === $id && self::connection($resource)) {
                     return [
-                        'api' => $key, 'resource' => $id, 'definition' => $api, 'policy_hash' => self::policyHash($key, $api),
+                        'api' => $key, 'resource' => $id, 'definition' => $api, 'policy_hash' => self::policyHash($key, $api, $id),
                         'scopes' => $resource['scopes'], 'requires' => $resource['requires'],
                     ];
                 }
@@ -93,8 +93,34 @@ final readonly class AgentAccess
         return isset($resource['scopes']) && in_array('mcp:use', $resource['requires'] ?? [], true);
     }
 
-    /** Any change to an API's catalog entry ends the grants made under it. */
-    public static function policyHash(string $key, array $api): string
+    /**
+     * What a grant stands on: changing any of it ends the grants made for this resource.
+     *
+     * Everything else in the catalog entry may change under a live connection, because it is checked
+     * or applied by itself: scopes and lifetimes at each renewal, and the approved text by the consent.
+     */
+    public static function policyHash(string $key, array $api, string $resource): string
+    {
+        $requires = [];
+        foreach ($api['resources'] as $entry) {
+            if ($entry['identifier'] === $resource) {
+                $requires = $entry['requires'] ?? [];
+            }
+        }
+        sort($requires);
+
+        return hash('sha256', json_encode([config('auth-manager.issuer'), $key, $api['application'], $api['policy']['user_access'],
+            $resource, $requires], JSON_THROW_ON_ERROR));
+    }
+
+    /** Whether a grant's policy still holds. Earlier releases hashed the whole entry; a renewal replaces that. */
+    public static function policyHolds(string $hash, string $key, array $api, string $resource): bool
+    {
+        return hash_equals($hash, self::policyHash($key, $api, $resource)) || hash_equals($hash, self::entryHash($key, $api));
+    }
+
+    /** The whole catalog entry, for a screen that must still say what it said when it was shown. */
+    public static function entryHash(string $key, array $api): string
     {
         return hash('sha256', serialize([config('auth-manager.issuer'), $key, $api]));
     }

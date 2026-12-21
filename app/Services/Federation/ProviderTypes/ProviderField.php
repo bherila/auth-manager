@@ -1,0 +1,33 @@
+<?php
+
+namespace BWH\AuthManager\Services\Federation\ProviderTypes;
+
+/** One value a provider type needs from an administrator, kept in `identity_providers.type_settings`. */
+final readonly class ProviderField
+{
+    /**
+     * @param  list<mixed>  $rules  validation beyond a bounded string; never a rule that reads the network
+     */
+    public function __construct(
+        public string $name,
+        public string $label,
+        public string $help = '',
+        public bool $required = true,
+        public int $maxLength = 191,
+        public string $placeholder = '',
+        public array $rules = [],
+    ) {}
+
+    /** @return array{name: string, label: string, help: string, required: bool, max_length: int, placeholder: string} */
+    public function payload(): array
+    {
+        return [
+            'name' => $this->name,
+            'label' => $this->label,
+            'help' => $this->help,
+            'required' => $this->required,
+            'max_length' => $this->maxLength,
+            'placeholder' => $this->placeholder,
+        ];
+    }
+}
