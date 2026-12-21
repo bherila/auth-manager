@@ -17,6 +17,7 @@ use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\Concerns\DelegatesAdministration;
@@ -50,6 +51,8 @@ class DelegatedAccessTransportV3Test extends TestCase
     private Request $request;
 
     private string $operationId;
+
+    private string $servedLog;
 
     protected function setUp(): void
     {
@@ -282,6 +285,91 @@ class DelegatedAccessTransportV3Test extends TestCase
 
         $this->refused(fn () => app(DelegatedAccessTransport::class)->send($this->request, 'example-app', $this->remove()), DelegatedAccessTransport::STILL_UNKNOWN, 503);
         $this->assertSame(['remove', 'receipt'], $this->sentOperations());
+    }
+
+    /** Over a real connection: each byte arrives in time, the answer never does. */
+    public function test_a_trickled_answer_cannot_outlast_the_deadline(): void
+    {
+        $this->serve(['read' => 'trickle_headers', 'subjects' => 'trickle_body', 'update' => 'trickle_body', 'receipt' => 'trickle_headers']);
+        $transport = $this->app->make(DelegatedAccessTransport::class, ['seconds' => 1]);
+        foreach ([['operation' => 'read', 'subject' => 'subject-example'], ['operation' => 'subjects']] as $operation) {
+            $this->assertTakes(1, fn () => $this->refused(fn () => $transport->send($this->request, 'example-app', $operation), 'unavailable', 503));
+        }
+        // The write and its one receipt check have a deadline each.
+        $this->assertTakes(2, fn () => $this->refused(fn () => $transport->send($this->request, 'example-app', $this->update()), DelegatedAccessTransport::STILL_UNKNOWN, 503));
+        $this->assertSame(['read', 'subjects', 'update', 'receipt'], $this->served());
+        $this->assertSame([
+            ['delegated_access_update_attempt', 'attempt', false],
+            ['delegated_access_receipt_check', 'unknown', false],
+            ['delegated_access_update_result', DelegatedAccessTransport::STILL_UNKNOWN, false],
+        ], $this->audits());
+    }
+
+    public function test_a_write_that_times_out_is_settled_by_its_receipt(): void
+    {
+        $this->serve(['remove' => 'trickle_body', 'receipt' => json_encode($this->v3Envelope('receipt', [
+            'operation_id' => $this->operationId, 'status' => 'known', 'response_status' => 200,
+            'response' => $this->v3Envelope('remove', $this->v3UpdatedState('subject-example', [])),
+        ]), JSON_THROW_ON_ERROR)]);
+        $state = $this->app->make(DelegatedAccessTransport::class, ['seconds' => 1])->send($this->request, 'example-app', $this->remove());
+        $this->assertSame('revision-removed', $state['revision']);
+        $this->assertSame(['remove', 'receipt'], $this->served());
+    }
+
+    public function test_an_endless_answer_is_cut_off_and_an_untrusted_certificate_is_sent_nothing(): void
+    {
+        $this->serve(['capabilities' => 'flood']);
+        $ask = fn () => $this->refused(fn () => app(DelegatedAccessTransport::class)->send($this->request, 'example-app', ['operation' => 'capabilities']), 'unavailable', 503);
+        $this->assertTakes(0, $ask);
+        $this->assertSame(['capabilities'], $this->served());
+
+        Http::swap(new Factory);
+        $ask();
+        $this->assertSame(['capabilities'], $this->served());
+    }
+
+    /**
+     * Point the application at a local HTTPS server that this test trusts.
+     *
+     * @param  array<string, string>  $answers  see tests/Fixtures/slow-application.php
+     */
+    private function serve(array $answers): void
+    {
+        $directory = sys_get_temp_dir().'/synthetic-application-'.Str::random(16);
+        File::makeDirectory($directory, 0700);
+        file_put_contents($directory.'/openssl.cnf', "[req]\ndistinguished_name=dn\n[dn]\n[san]\nsubjectAltName=IP:127.0.0.1\n");
+        $options = ['config' => $directory.'/openssl.cnf', 'x509_extensions' => 'san', 'digest_alg' => 'sha256', 'private_key_bits' => 2048];
+        $key = openssl_pkey_new($options);
+        openssl_x509_export(openssl_csr_sign(openssl_csr_new(['commonName' => 'app.example.test'], $key, $options), null, $key, 1, $options), $certificate);
+        openssl_pkey_export($key, $private, null, $options);
+        file_put_contents($directory.'/ca.pem', $certificate);
+        file_put_contents($directory.'/server.pem', $certificate.$private);
+        $this->servedLog = $directory.'/operations';
+        $server = proc_open([PHP_BINARY, dirname(__DIR__).'/Fixtures/slow-application.php', $directory.'/server.pem', $this->servedLog, json_encode($answers, JSON_THROW_ON_ERROR)],
+            [1 => ['pipe', 'w']], $pipes);
+        $this->beforeApplicationDestroyed(function () use ($server, $directory): void {
+            proc_terminate($server, 9);
+            proc_close($server);
+            File::deleteDirectory($directory);
+        });
+        $port = (int) fgets($pipes[1]);
+        config(['delegated-access.applications.example-app.endpoint' => "https://127.0.0.1:{$port}/access"]);
+        Http::swap((new Factory)->globalOptions(['verify' => $directory.'/ca.pem']));
+    }
+
+    /** @return list<string> the operations the local server received */
+    private function served(): array
+    {
+        return file($this->servedLog, FILE_IGNORE_NEW_LINES);
+    }
+
+    private function assertTakes(int $seconds, callable $action): void
+    {
+        $started = hrtime(true);
+        $action();
+        $elapsed = (hrtime(true) - $started) / 1_000_000_000;
+        $this->assertGreaterThan($seconds - 0.1, $elapsed);
+        $this->assertLessThan($seconds + 0.9, $elapsed);
     }
 
     private function resetFake(): void

@@ -35,13 +35,11 @@ final class DelegatedAccessTransport
     /** The whole eligibility exchange, connection included: it sits on the token endpoint. */
     public const ELIGIBILITY_SECONDS = 2;
 
-    /**
-     * Curl bounds a buffered exchange as a whole; the stream handler bounds each step, so one could
-     * last several times its timeout. Undecoded, so the size bound holds for what is buffered.
-     */
-    private const BUFFERED = ['stream' => false, 'decode_content' => false];
+    /** The whole exchange of every other operation, connection included. */
+    public const OPERATION_SECONDS = 10;
 
-    public function __construct(private readonly ActorAssertion $assertions, private readonly DelegatedContract $contract, private readonly TransportClock $clock) {}
+    /** @param  int  $seconds  the limit for every operation but eligibility; only tests shorten it */
+    public function __construct(private readonly ActorAssertion $assertions, private readonly DelegatedContract $contract, private readonly TransportClock $clock, private readonly int $seconds = self::OPERATION_SECONDS) {}
 
     /**
      * @param  array<string, mixed>|null  $capabilities  for a write: the validated capabilities the caller
@@ -382,22 +380,21 @@ final class DelegatedAccessTransport
     }
 
     /**
-     * Guzzle options that bound the response under either of its handlers.
+     * Guzzle options that bound the response, in time and in size.
      *
-     * The stream handler (selected when allow_url_fopen is on) streams lazily, so the bounded read
-     * in exchange() applies. Curl buffers the body first, so a declared oversize body is refused
-     * from its headers, and the progress callback aborts a transfer the moment it passes the bound,
-     * declared or not. No handler-specific option is sent: current Guzzle refuses
-     * CURLOPT_MAXFILESIZE in `curl`, which failed every exchange on hosts without allow_url_fopen
-     * before it reached the network.
+     * Buffered, so Guzzle uses curl, which bounds the exchange as a whole; its stream handler bounds
+     * each step, so a server that trickles its answer could outlast the timeout. A declared oversize
+     * body is refused from its headers, and the progress callback aborts a transfer once it passes
+     * the bound, declared or not. Undecoded, so that bound holds for what is buffered. No
+     * handler-specific option is sent: current Guzzle refuses CURLOPT_MAXFILESIZE in `curl`.
      *
      * @return array<string, mixed>
      */
     public static function requestOptions(): array
     {
         return [
-            'stream' => true,
-            'read_timeout' => 1,
+            'stream' => false,
+            'decode_content' => false,
             'on_headers' => static function (ResponseInterface $headers): void {
                 $declared = $headers->getHeaderLine('Content-Length');
                 if ($declared !== '' && (! ctype_digit($declared) || (int) $declared > DelegatedContract::MAX_RESPONSE_BYTES)) {
@@ -415,54 +412,41 @@ final class DelegatedAccessTransport
     private function exchange(string $endpoint, #[\SensitiveParameter] string $assertion, string $body, string $application, array $payload, bool $write): array
     {
         $eligibility = $payload['operation'] === DelegatedContract::ELIGIBILITY;
-        $seconds = $eligibility ? self::ELIGIBILITY_SECONDS : 10;
+        $seconds = $eligibility ? self::ELIGIBILITY_SECONDS : $this->seconds;
         $deadline = $this->clock->now() + $seconds;
         try {
-            // Never retry writes or follow redirects. Read at most the contract bound.
+            // Never retry writes or follow redirects. The answer is not decoded, so ask for it plain.
             $response = Http::connectTimeout(min(3, $seconds))->timeout($seconds)->withoutRedirecting()
-                ->withOptions([...self::requestOptions(), ...($eligibility ? self::BUFFERED : [])])
-                ->withHeaders(['Authorization' => 'Bearer '.$assertion, 'Accept' => 'application/json'])
+                ->withOptions(self::requestOptions())
+                ->withHeaders(['Authorization' => 'Bearer '.$assertion, 'Accept' => 'application/json', 'Accept-Encoding' => 'identity'])
                 ->withBody($body, 'application/json')->post($endpoint);
         } catch (Throwable) {
             throw new DelegatedAccessException($write ? 'unknown_outcome' : 'unavailable');
         }
-        $stream = $response->toPsrResponse()->getBody();
+        // Without curl, Guzzle falls back to its stream handler, which can overrun the timeout.
+        if ($this->clock->now() >= $deadline) {
+            throw new DelegatedAccessException($write ? 'unknown_outcome' : 'invalid_response');
+        }
+        if (in_array($response->status(), [403, 404, 409, 422], true)) {
+            throw new DelegatedAccessException(match ($response->status()) {
+                403, 404 => 'not_authorized',
+                409 => 'revision_conflict',
+                422 => 'invalid_request',
+            }, $response->status());
+        }
+        if (! $response->successful() || ($eligibility && $response->status() !== 200)) {
+            throw new DelegatedAccessException($write ? 'unknown_outcome' : 'unavailable');
+        }
         try {
-            if ($this->clock->now() >= $deadline) {
-                throw new DelegatedAccessException($write ? 'unknown_outcome' : 'invalid_response');
+            $bytes = $response->body();
+            // The progress callback may not see the last bytes of a transfer.
+            if (strlen($bytes) > DelegatedContract::MAX_RESPONSE_BYTES) {
+                throw new DelegatedAccessException('invalid_response');
             }
-            if (in_array($response->status(), [403, 404, 409, 422], true)) {
-                throw new DelegatedAccessException(match ($response->status()) {
-                    403, 404 => 'not_authorized',
-                    409 => 'revision_conflict',
-                    422 => 'invalid_request',
-                }, $response->status());
-            }
-            if (! $response->successful() || ($eligibility && $response->status() !== 200)) {
-                throw new DelegatedAccessException($write ? 'unknown_outcome' : 'unavailable');
-            }
-            try {
-                $bytes = '';
-                while (! $stream->eof() && strlen($bytes) <= DelegatedContract::MAX_RESPONSE_BYTES) {
-                    if ($this->clock->now() >= $deadline) {
-                        throw new DelegatedAccessException('invalid_response');
-                    }
-                    $chunk = $stream->read(min(8192, DelegatedContract::MAX_RESPONSE_BYTES + 1 - strlen($bytes)));
-                    if ($this->clock->now() >= $deadline || ($chunk === '' && ! $stream->eof())) {
-                        throw new DelegatedAccessException('invalid_response');
-                    }
-                    $bytes .= $chunk;
-                }
-                if ($this->clock->now() >= $deadline || strlen($bytes) > DelegatedContract::MAX_RESPONSE_BYTES) {
-                    throw new DelegatedAccessException('invalid_response');
-                }
 
-                return $this->contract->response(json_decode($bytes, true, 64, JSON_THROW_ON_ERROR), $application, $payload['operation'], $payload['subject'] ?? null, DelegatedContract::VERSION_3);
-            } catch (Throwable) {
-                throw new DelegatedAccessException($write ? 'unknown_outcome' : 'invalid_response');
-            }
-        } finally {
-            $stream->close();
+            return $this->contract->response(json_decode($bytes, true, 64, JSON_THROW_ON_ERROR), $application, $payload['operation'], $payload['subject'] ?? null, DelegatedContract::VERSION_3);
+        } catch (Throwable) {
+            throw new DelegatedAccessException($write ? 'unknown_outcome' : 'invalid_response');
         }
     }
 
