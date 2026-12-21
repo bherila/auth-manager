@@ -26,7 +26,7 @@
                 <div><dt class="text-muted-foreground">Code-only sign-in</dt><dd>{{ $deployment['code_only'] ? 'Enabled' : 'Disabled' }}</dd></div>
             </dl>
         </section>
-        <script type="application/json" id="federation-data">{!! \Illuminate\Support\Js::encode(compact('deployment', 'providers', 'rules')) !!}</script>
+        <script type="application/json" id="federation-data">{!! \Illuminate\Support\Js::encode(compact('deployment', 'provider_types', 'providers', 'rules')) !!}</script>
         <div id="admin-federation-mount">
             <noscript>Enable JavaScript to review identity providers and sign-in rules.</noscript>
         </div>
