@@ -61,8 +61,14 @@ token, serialize refresh calls and retain their existing token on a 503.
 Reusing a spent refresh token ends that connection.
 
 The default access lifetime is five minutes. Renewal ends after 30 idle days
-or 90 days from consent. Each refresh checks current account status,
-credential generation, recovery epoch and application eligibility. Catalog
+or 90 days from the authorization (the API's `refresh_idle` and
+`refresh_absolute`). Each refresh checks current account status, credential
+generation, recovery epoch, consent and application eligibility. A changed
+generation or recovery epoch, a revoked consent or a replayed code or refresh
+token ends the connection; a replay is audited as `api_grant_reuse_revoked`. A
+suspended account, an expired federation window, a disabled application or
+withdrawn access answers `invalid_grant` but leaves the refresh token usable,
+so the client can renew with it once the condition clears. Catalog
 changes to an API require a new consent for that API. An operator can pause
 an API by disabling its catalog entry. Requests to renew then return 503.
 

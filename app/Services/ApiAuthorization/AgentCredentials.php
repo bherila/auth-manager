@@ -2,7 +2,9 @@
 
 namespace BWH\AuthManager\Services\ApiAuthorization;
 
+use BWH\Auth\Models\AuthAuditLog;
 use BWH\Auth\OAuth\Server\OAuthResourceIndicator;
+use BWH\Auth\Support\ClientIp;
 use BWH\AuthManager\Models\ApiConsent;
 use BWH\AuthManager\Models\ApiGrant;
 use BWH\AuthManager\Models\User;
@@ -14,6 +16,8 @@ use Throwable;
 
 final readonly class AgentCredentials
 {
+    public const REUSE_EVENT = 'api_grant_reuse_revoked';
+
     public function __construct(
         private AgentAccess $access,
         private ApiSigningKeys $keys,
@@ -84,16 +88,26 @@ final readonly class AgentCredentials
             $unrecorded = $grant->scopes === null
                 && ! ApiConsent::where('user_id', $user->id)->where('client_id', $client->id)->where('api', $grant->api)->exists();
 
-            // A spent token revokes the whole grant. Return normally so the deletion commits.
-            if (($refresh ? $grant->refresh_hash !== $digest : $grant->access_hash !== null)
-                || ! hash_equals($grant->policy_hash, $target['policy_hash'])
+            // A grant is one lineage: the code, and every refresh token rotated from it. A spent
+            // code or refresh token presented again revokes the whole lineage (RFC 9700, 4.14).
+            // Return normally so the deletion commits.
+            $reused = $refresh ? $grant->refresh_hash !== $digest : $grant->access_hash !== null;
+            if ($reused || ! hash_equals($grant->policy_hash, $target['policy_hash'])
                 || $grant->credential_version !== (int) $user->credential_version
                 || $grant->recovery_epoch !== $this->recovery->epoch()
                 || array_diff($grant->grantedScopes(), $target['scopes'])
-                || ! ($unrecorded || $this->consents->covers($user, $client->id, $grant->api, $target['definition'], $grant->grantedScopes()))
-                || ! $this->access->eligible($user, $target)) {
+                || ! ($unrecorded || $this->consents->covers($user, $client->id, $grant->api, $target['definition'], $grant->grantedScopes()))) {
                 $grant->delete();
+                if ($reused) {
+                    $this->reused($request, $user, $grant, $refresh);
+                }
 
+                return null;
+            }
+            // Refused without consuming the token: a suspended account, an expired federation
+            // window, a paused application or withdrawn access can come back, and the same
+            // refresh token then works again until the lineage's idle or absolute limit.
+            if (! $this->access->eligible($user, $target)) {
                 return null;
             }
 
@@ -113,6 +127,16 @@ final readonly class AgentCredentials
 
             return $this->issue($grant, $user->providerSubject(), $target['definition']['lifetimes']);
         }, 3);
+    }
+
+    private function reused(Request $request, User $user, ApiGrant $grant, bool $refresh): void
+    {
+        AuthAuditLog::create([
+            'user_id' => $user->getKey(), 'email' => $user->email,
+            'event' => self::REUSE_EVENT, 'succeeded' => false, 'reason' => $refresh ? 'refresh_token' : 'authorization_code',
+            'ip_address' => ClientIp::resolve($request), 'user_agent' => $request->userAgent(),
+            'metadata' => ['client_id' => $grant->client_id, 'api' => $grant->api],
+        ]);
     }
 
     private function issue(ApiGrant $grant, string $subject, array $limits): array

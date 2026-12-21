@@ -2,7 +2,7 @@
 
 **Status: Approved (owner, 2026-10-27)**, after an independent adversarial review (see Review dispositions). The sign-in authentication
 context (P2, except catalog requirements) and the catalog loader, checker and
-public metadata (P1), the API signing key set (P3), consent records (P5), per-API introspection (P8) and personal tokens (P9) are implemented.
+public metadata (P1), the API signing key set (P3), consent records (P5), refresh lineages (P6), per-API introspection (P8) and personal tokens (P9) are implemented.
 An opt-in pilot issues tokens for MCP resources under `open` or `granted` user access; P5's
 first-party skip waits for static API clients, which no flow issues yet.
 The wider catalog rollout below remains planned. This replaces the direction of #68
@@ -329,6 +329,19 @@ federation window suspends refresh without consuming the token.
   the consent still covers the scopes, the person still satisfies the API's `user_access`
   policy (for `application`, by asking the application; section 3), and the API is enabled. The refreshed token keeps the original `auth_time`, `amr`
   and `acr`: refreshing is not re-authenticating.
+- **Which refusals end the lineage.** Reuse, a changed credential generation or recovery
+  epoch, a changed catalog entry and a revoked or no longer covering consent delete it. A
+  suspended account, an expired federation window, a paused application or withdrawn
+  `granted` access refuse with `invalid_grant` without consuming the token, so the same
+  refresh token works again once the condition clears, until the idle or absolute limit.
+  Reuse is audited (`api_grant_reuse_revoked`, with whether a code or a refresh token was
+  replayed).
+- **Lineage cutover (decided).** Every API grant has been a lineage since the pilot's first
+  release: the grant row is the lineage and each rotated refresh digest stays recorded
+  against it until the grant ends. No earlier refresh token is adopted. Passport refresh
+  tokens, including the synthesized legacy API's, are retired: the API token endpoint refuses
+  their format, and moving such an API to RFC 9068 tokens is a release with a reconnect
+  (section 6).
 - When the provider cannot decide (the application's eligibility answer is unavailable, the
   API is disabled by a catalog error), the token endpoint answers HTTP 503 with `Retry-After`
   rather than an OAuth error code, and the refresh token is not consumed. Clients are expected
