@@ -9,7 +9,7 @@ Route::post('/api/test-login-tickets', [TestLoginTicketController::class, 'issue
     ->middleware([Mount::apiMiddleware(), 'throttle:auth-manager.registration-ip', AuthenticateReconciliationClient::class])
     ->name('test-logins.issue');
 
-Route::middleware([Mount::webMiddleware(), 'throttle:30,1'])->group(function (): void {
+Route::middleware([Mount::webMiddleware(), 'throttle:30,1,auth-manager.test-logins'])->group(function (): void {
     Route::get('/test-logins/confirm', static function () {
         abort_if(config('auth-manager.test_logins.ticket_clients', []) === [], 404);
 
