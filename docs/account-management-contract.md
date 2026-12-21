@@ -98,7 +98,15 @@ they manage their own passkeys from account settings.
   password. The reset broker's per-person throttle applies. Elsewhere, set a
   temporary password instead.
 
-Both actions are audited with the acting administrator. `GET /api/admin/users`
+Changing a person's address (`PATCH /api/admin/users/{user}/email`) signs them out
+everywhere too, so that nothing opened under the former address outlives it once
+the address belongs to someone else. It advances the credential generation and
+ends the same sessions and credentials as removing passkeys. An application ends
+its own session at its next [identity status](identity-status.md) check, and a
+connected assistant has to be connected again. Changing only the capitalization
+ends nothing. An administrator who changes their own address signs in again.
+
+These actions are audited with the acting administrator. `GET /api/admin/users`
 reports each person's `subject`, `passkey_count` and `email_verified`, and
 `password_reset_available` for the instance.
 

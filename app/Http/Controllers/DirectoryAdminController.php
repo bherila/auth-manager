@@ -185,14 +185,11 @@ class DirectoryAdminController extends Controller
             ],
         ]);
 
-        $updated = $this->directory->changeEmail(
-            $request,
-            $this->actor($request),
-            $user,
-            $validated['email'],
-        );
+        $actor = $this->actor($request);
+        $updated = $this->directory->changeEmail($request, $actor, $user, $validated['email']);
+        $redirect = $this->signOutIfEnded($request, $actor, $updated);
 
-        return response()->json(['user' => $this->userPayload($updated)]);
+        return response()->json(['user' => $this->userPayload($updated), 'redirect' => $redirect]);
     }
 
     public function disable(Request $request, User $user): JsonResponse
@@ -210,15 +207,22 @@ class DirectoryAdminController extends Controller
         ]);
         $actor = $this->actor($request);
         $updated = $this->directory->changeAdministrator($request, $actor, $user, $input['administrator'], $input['expected_revision']);
-        $redirect = null;
-        if ($updated->id === $actor->id && (int) $updated->credential_version !== (int) $actor->credential_version) {
-            Auth::logout();
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
-            $redirect = route('auth-manager.login');
-        }
+        $redirect = $this->signOutIfEnded($request, $actor, $updated);
 
         return response()->json(['user' => $this->userPayload($updated), 'redirect' => $redirect]);
+    }
+
+    /** Where to send an administrator whose change to their own account ended this session, or null. */
+    private function signOutIfEnded(Request $request, User $actor, User $updated): ?string
+    {
+        if ($updated->id !== $actor->id || (int) $updated->credential_version === (int) $actor->credential_version) {
+            return null;
+        }
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return route('auth-manager.login');
     }
 
     public function enable(Request $request, User $user): JsonResponse
