@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 
 import { errorText } from '@/admin-directory/types';
@@ -10,8 +11,28 @@ import { Button } from '@/components/ui/button';
 import { useConfirmDiscard, useUnsavedChanges } from '@/components/use-unsaved-changes';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
+import { type DraftValues, saveDraft, takeDraft } from '@/lib/form-draft';
 
 type Editor = { kind: 'providers'; item?: Provider } | { kind: 'rules'; item?: Rule };
+type DraftMeta = { kind: Editor['kind']; item: string | number | null };
+
+const DRAFT_KEY = 'auth-manager.federation.draft';
+
+/** The editor a staged draft belongs to, if its provider or rule still exists. */
+function restoredEditor(config: Configuration): { editor: Editor; values: DraftValues } | null {
+  const draft = takeDraft<DraftMeta>(DRAFT_KEY);
+  if (!draft) return null;
+  const { kind, item } = draft.meta;
+  if (kind === 'providers') {
+    const provider = item === null ? undefined : config.providers.find((entry) => entry.key === item);
+    return item !== null && !provider ? null : { editor: { kind, item: provider }, values: draft.values };
+  }
+  if (kind === 'rules') {
+    const rule = item === null ? undefined : config.rules.find((entry) => entry.id === item);
+    return item !== null && !rule ? null : { editor: { kind, item: rule }, values: draft.values };
+  }
+  return null;
+}
 
 const api = appPath('/api/admin/federation');
 const card = 'bg-card border-border rounded-xl border p-5 space-y-4 text-sm';
@@ -19,14 +40,18 @@ const row = 'border-border flex flex-wrap items-start justify-between gap-3 bord
 const note = 'text-muted-foreground text-sm';
 
 function Federation({ initial }: { initial: Configuration }) {
+  // Edits staged before a sign-in again come back once, into the same editor.
+  const [restored] = useState(() => restoredEditor(initial));
   const [config, setConfig] = useState(initial);
   const [emergency, setEmergency] = useState<EmergencyAccess>();
-  const [editor, setEditor] = useState<Editor>();
-  const [dirty, setDirty] = useState(false);
+  const [editor, setEditor] = useState<Editor | undefined>(restored?.editor);
+  const [draft, setDraft] = useState<DraftValues | undefined>(restored?.values);
+  const [dirty, setDirty] = useState(!!restored);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(restored ? 'Your unsaved changes were kept while you signed in again. Review them, then save.' : '');
   const panel = useRef<HTMLDivElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   const confirm = useConfirm();
   const discard = useConfirmDiscard();
   useUnsavedChanges(Number(dirty));
@@ -44,8 +69,18 @@ function Federation({ initial }: { initial: Configuration }) {
     if (editor || error || message) panel.current?.focus();
   }, [editor, error, message]);
 
+  /** Keep the open editor's edits in this tab while the person signs in again. */
+  function stageDraft(): void {
+    if (!editor || !dirty || !form.current) return;
+    const item = editor.kind === 'providers' ? (editor.item?.key ?? null) : (editor.item?.id ?? null);
+    saveDraft<DraftMeta>(DRAFT_KEY, form.current, { kind: editor.kind, item });
+    // Staged, so leaving is safe: drop the unsaved-changes prompt before the browser navigates.
+    flushSync(() => setDirty(false));
+  }
+
   async function changeEditor(next?: Editor) {
     if (!await discard()) return;
+    setDraft(undefined);
     setEditor(next);
     setDirty(false);
     setMessage('');
@@ -59,6 +94,7 @@ function Federation({ initial }: { initial: Configuration }) {
     try {
       await action();
       setDirty(false);
+      setDraft(undefined);
       setEditor(undefined);
       setMessage(success);
       setConfig(await fetchWrapper.get(api));
@@ -119,7 +155,8 @@ function Federation({ initial }: { initial: Configuration }) {
 
   return (
     <div className="space-y-5">
-      {config.deployment.enabled && <SignInAgainBar state={fresh} action="change federation" />}
+      {config.deployment.enabled && <SignInAgainBar state={fresh} action="change federation" onNavigate={stageDraft}
+        detail={editor && dirty ? 'It needs a recent sign-in. Your unsaved changes are kept in this tab, and you will come straight back here.' : undefined} />}
       <section className={card}>
         <h2 className="text-lg font-semibold">Emergency access</h2>
         {emergency ? (
@@ -136,14 +173,14 @@ function Federation({ initial }: { initial: Configuration }) {
         {message && <p role="status" className="bg-muted rounded-md p-3 text-sm">{message}</p>}
         {error && <p role="alert" className="text-destructive bg-destructive/10 rounded-md p-3 text-sm">{error}</p>}
         {editor && config.deployment.enabled && (
-          <form key={editor.kind === 'providers' ? 'provider-' + editor.item?.key : 'rule-' + editor.item?.id} className={card} onChange={() => setDirty(true)} onSubmit={(event) => void save(event)}>
+          <form ref={form} key={editor.kind === 'providers' ? 'provider-' + editor.item?.key : 'rule-' + editor.item?.id} className={card} onChange={() => setDirty(true)} onSubmit={(event) => void save(event)}>
             <h2 className="text-lg font-semibold">{editor.item ? 'Edit' : 'Add'} {editor.kind === 'providers' ? 'identity provider' : 'sign-in rule'}</h2>
             <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
-              {editor.kind === 'providers' ? <ProviderFields deployment={config.deployment} provider={editor.item} /> :
-                <RuleFields config={config} rule={editor.item} hasEmergency={hasEmergency} />}
+              {editor.kind === 'providers' ? <ProviderFields deployment={config.deployment} provider={editor.item} draft={draft} /> :
+                <RuleFields config={config} rule={editor.item} hasEmergency={hasEmergency} draft={draft} />}
             </fieldset>
             <div className="flex gap-2">
-              <Button type="submit" disabled={busy}>Save {editor.kind === 'providers' ? 'provider' : 'rule'}</Button>
+              <Button type="submit" disabled={busy || !writable}>Save {editor.kind === 'providers' ? 'provider' : 'rule'}</Button>
               <Button type="button" variant="outline" disabled={busy} onClick={() => void changeEditor()}>Cancel</Button>
             </div>
           </form>
