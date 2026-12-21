@@ -328,6 +328,9 @@ class FederationAdminTest extends TestCase
                 continue;
             }
             $throttles = array_values(array_filter($route->gatherMiddleware(), static fn (mixed $middleware): bool => is_string($middleware) && str_starts_with($middleware, 'throttle:')));
+            // The administrator API's default write budget, and one of the route's own.
+            $this->assertContains('throttle:auth-manager.admin-writes', $throttles, $uri);
+            $throttles = array_values(array_diff($throttles, ['throttle:auth-manager.admin-writes']));
             $this->assertCount(1, $throttles, "{$uri} has no throttle");
             $parts = explode(',', substr($throttles[0], strlen('throttle:')));
             $this->assertCount(3, $parts, "{$uri} needs a prefixed bucket");

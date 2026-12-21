@@ -67,6 +67,42 @@ class IdentityCopyTest extends TestCase
         $this->assertSame(2, Artisan::call('identity:export', ['--subject' => ['one']]));
     }
 
+    public function test_export_refuses_the_whole_selection_when_any_account_has_removed_its_password(): void
+    {
+        $this->person(1, 'one@example.test');
+        $this->person(2, 'two@example.test');
+        $this->person(3, 'three@example.test', disabledAt: '2026-01-02 03:04:05');
+        DB::table('users')->whereIn('id', [2, 3])->update(['password_removed_at' => '2026-02-03 04:05:06']);
+
+        // The refusal is the whole output: no part of the document, and nothing about the accounts
+        // beyond the subjects the operator named.
+        foreach ([[['1', '2', '3'], '2, 3'], [['1', '2'], '2'], [['3'], '3']] as [$selection, $named]) {
+            $this->assertSame(1, Artisan::call('identity:export', ['--subject' => $selection]));
+            $this->assertSame(
+                "These accounts have removed their password, which an identity copy cannot carry: {$named}. Restore a password for each one first, then export again. Nothing was exported.",
+                trim(Artisan::output()),
+            );
+        }
+
+        // Only the selection matters: someone else's removed password blocks nobody.
+        $this->assertSame([1], array_column($this->export(['1'])['users'], 'id'));
+    }
+
+    public function test_export_accepts_an_account_whose_password_was_restored(): void
+    {
+        $this->person(1, 'one@example.test');
+        $this->person(2, 'two@example.test');
+        DB::table('users')->where('id', 2)->update(['password_removed_at' => now()]);
+        $this->assertSame(1, Artisan::call('identity:export', ['--subject' => ['1', '2']]));
+
+        User::findOrFail(2)->update(['password' => 'restored-example-password']);
+
+        $document = $this->export(['1', '2']);
+        $this->assertSame([1, 2], array_column($document['users'], 'id'));
+        $this->assertTrue(Hash::check('restored-example-password', $document['users'][1]['password']));
+        $this->assertSame(IdentityCopyDocument::COLUMNS, array_keys($document['users'][1]));
+    }
+
     public function test_selected_import_cannot_adopt_an_existing_managed_test_login(): void
     {
         $user = User::factory()->make(['id' => 7, 'email' => 'synthetic@example.test', 'user_role' => 'user']);

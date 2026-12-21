@@ -24,6 +24,8 @@ An instance can change both sign-in methods; see [Sign-in methods](deployment.md
 
 Email-code requests are limited independently to three per normalized email address per five minutes and ten per IP per minute. Limits run before lookup, including for unknown and disabled addresses. Successful request responses always contain an opaque 64-character attempt token; throttled responses always use the same JSON error shape and retry headers. Only eligible accounts receive mail.
 
+Password sign-in has three limits. Five wrong passwords for an address from one IP lock that pair for 15 minutes (`BHERILA_AUTH_THROTTLE_*`). One IP may submit 20 passwords a minute. One address takes 30 wrong passwords in five minutes from all IPs together, whether or not it has an account; a correct password and an attempt the lockout refused don't count toward it. Each answers on the sign-in form with the seconds to wait. Passkeys, emailed codes and password resets have their own limits, so they keep working.
+
 ## Trusted browsers
 
 An instance that requires a code after the password can let people skip it on a browser they've already confirmed; see [Sign-in methods](deployment.md#sign-in-methods). It is off by default. When it's on, the code step offers a choice, unchecked by default, not to be asked again on this browser.
@@ -95,5 +97,7 @@ After migration, administrators can set `AUTH_MANAGER_ALLOW_PASSWORDLESS=true` a
 Confirm a working email address, enroll a passkey, then sign in with that passkey using device verification. Within five minutes acknowledge that you can receive recovery mail and choose **Remove password and sign out**. The provider locks the account and checks that the same key is still enrolled. It replaces the former password hash with a hash of a discarded random value to keep the session guard working, records `password_removed_at`, revokes credentials and logs `self_password_removed`. It keeps applications, grants and passkeys.
 
 Sign in with a passkey or email code. To restore a password, use **Set a password** after fresh verification. A completed password reset or administrator password replacement also restores password sign-in. Self-service removal of the final passkey requires first adding a replacement or setting a password. An administrator can still revoke compromised keys. Keep email recovery available for lost devices.
+
+A [selected identity copy](identity-copy.md#before-you-copy) refuses passwordless accounts. Restore a password for each before copying them to another instance.
 
 Turning off the removal switch stops new opt-ins. It never restores a former password. Before disabling recovery methods or rolling back the schema, check for passwordless users and arrange an alternative with each person. The down migration refuses to discard active removal state.

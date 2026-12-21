@@ -133,6 +133,13 @@ number of queries however large the directory is. `GET /api/admin/users/{user}` 
 person. The page shows a searchable, paginated list beside the selected person's details, and
 keeps the search, filters, page and open person in its address.
 
+### Write limits
+
+Each administrator can make 300 writes a minute through `/api/admin`; reads don't count. The
+directory sends one request per staged change, so a very large save can reach it; the page then
+says how many changes were applied. Actions that send mail have smaller limits of their own:
+creating accounts 20 a minute, recovery and address confirmation 10 each.
+
 ## Provider administrator management
 
 The directory's **Provider administrator** control grants or removes the
