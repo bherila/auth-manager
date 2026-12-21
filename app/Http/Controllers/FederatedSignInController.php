@@ -75,20 +75,23 @@ class FederatedSignInController extends Controller
      * Route as you type: which provider an address's domain signs in with, for the sign-in form to
      * offer "Continue with …" before it is submitted. It reveals no more than submitting the address
      * to `route` does, under its own throttle, and changes nothing: the server still decides on every
-     * submit (docs/federation.md, "Signing in").
+     * submit (docs/federation.md, "Signing in"). `email_code` is the domain's answer to whether a
+     * sign-in code may be emailed, from the policy that decides when one is requested.
      */
-    public function lookup(Request $request): JsonResponse
+    public function lookup(Request $request, FederationPolicy $policy): JsonResponse
     {
         $validated = $request->validate(['email' => 'required|string|email|max:254']);
         $rule = $this->signIn->routingActive() ? app(SignInRules::class)->forEmail(trim($validated['email'])) : null;
+        $emailCode = config('auth-manager.sign_in.code_only') && $policy->allowsEmailCode($rule);
         if (! $rule instanceof SignInRule || $rule->provider === null) {
-            return response()->json(['provider' => null, 'available' => false, 'required' => false])->header('Cache-Control', 'no-store');
+            return response()->json(['provider' => null, 'available' => false, 'required' => false, 'email_code' => $emailCode])->header('Cache-Control', 'no-store');
         }
 
         return response()->json([
             'provider' => $rule->provider->display_name,
             'available' => $this->signIn->usable($rule->provider),
             'required' => $rule->mode === SignInRule::MODE_REQUIRED,
+            'email_code' => $emailCode,
         ])->header('Cache-Control', 'no-store');
     }
 

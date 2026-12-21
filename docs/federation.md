@@ -139,8 +139,8 @@ While federation is enabled and at least one rule is, `/login` is one form that 
    fills both fields and a local person signs in in one step. Its HTML names no provider, issuer,
    domain or rule. Once the text after the `@` has a dot and the field loses focus, or typing pauses
    for 400 ms, `POST /login/route` asks which provider that domain signs in with. It sends only
-   `routing@<domain>`, answers `provider`, `available` and `required`, writes nothing to the session,
-   and is throttled per IP and per domain (`auth-manager.login-lookup`). Like submitting, it gives
+   `routing@<domain>`, answers `provider`, `available`, `required` and `email_code`, writes nothing to the
+   session, and is throttled per IP and per domain (`auth-manager.login-lookup`). Like submitting, it gives
    every address in a domain the same answer ([Domain matching](#domain-matching)).
    When the domain is routed, the password row is hidden and disabled and its value cleared. It is
    never removed, so passkey autofill and the browser's field pairing survive. **Keep me signed in**
@@ -149,6 +149,11 @@ While federation is enabled and at least one rule is, `/login` is one form that 
    **Use a password instead** brings the row back where the rule isn't required. Autofill always
    wins: a password already in the field keeps the row, and the server routes on submit. Nothing
    moves while the person types. The script is `resources/js/auth/login-route.ts`.
+   **Email me a sign-in code instead** and the **Forgot password?** button that emails a code are
+   hidden where `email_code` is false: a required rule, unless its emailed-code fallback applies now.
+   `FederationPolicy::allowsEmailCode()` decides both that answer and whether a requested code is
+   sent. A designated emergency administrator at such a domain uses the emergency page, which always
+   offers the local methods.
 2. **The server decides on every submit.** `POST /login/continue` resolves the rule on the server,
    by domain only. An address that matches no rule continues to the existing local methods with the
    address filled in. One that matches shows **Continue with *provider*** above the local methods,
