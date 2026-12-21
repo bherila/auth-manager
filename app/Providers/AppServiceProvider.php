@@ -125,6 +125,18 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        // The sign-in form's route-as-you-type lookup: one per typing pause, so a little more than
+        // submitting, and the same per-domain answer for every address (FederatedSignInController::lookup).
+        RateLimiter::for('auth-manager.login-lookup', static function (Request $request): array {
+            $input = $request->input('email');
+            $domain = hash('sha256', mb_strtolower(trim((string) strrchr(is_string($input) ? $input : '', '@'))));
+
+            return [
+                Limit::perMinute(30)->by('login-lookup-ip:'.$request->ip()),
+                Limit::perMinute(10)->by('login-lookup-domain:'.$request->ip().':'.$domain),
+            ];
+        });
+
         // Self-service password reset. The address budgets apply whether or not an account
         // exists, so being throttled reveals nothing about the address.
         $resetBlocked = static fn (Request $request, array $headers) => back()

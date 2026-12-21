@@ -77,15 +77,56 @@ class FederatedSignInTest extends TestCase
     {
         $this->rule($this->provider());
 
+        // One form: a local person signs in in one step; the page routes as they type.
         $this->get('/login')->assertOk()
-            ->assertSee('id="email-route-form"', false)
+            ->assertSee('id="password-login-form"', false)
+            ->assertSee('data-route-url="'.route('auth-manager.login.route').'"', false)
+            ->assertSee('id="route-notice"', false)
             ->assertSee('id="passkey-login-mount"', false)
             ->assertSee('autocomplete="username webauthn"', false)
-            ->assertDontSee('id="password-login-form"', false)
+            ->assertSee('autocomplete="current-password"', false)
+            ->assertDontSee('id="change-email"', false)
             ->assertDontSee('Kinship')
             ->assertDontSee('kinship')
             ->assertDontSee(self::DOMAIN)
             ->assertDontSee('sign_in_rule');
+    }
+
+    public function test_route_lookup_names_the_domain_provider_and_changes_nothing(): void
+    {
+        $this->rule($this->provider());
+
+        $this->postJson('/login/route', ['email' => 'routing@'.self::DOMAIN])->assertOk()
+            ->assertExactJson(['provider' => 'Kinship Directory', 'available' => true, 'required' => false])
+            ->assertHeader('Cache-Control', 'no-store, private');
+        $this->postJson('/login/route', ['email' => 'routing@elsewhere.example.test'])->assertOk()
+            ->assertExactJson(['provider' => null, 'available' => false, 'required' => false]);
+        $this->assertNull(session(FederatedSignIn::ROUTE_KEY), 'a lookup routes nothing: the server decides on submit');
+        $this->postJson('/login/route', ['email' => 'not an address'])->assertUnprocessable();
+
+        config(['auth-manager.federation.enabled' => false]);
+        $this->postJson('/login/route', ['email' => 'routing@'.self::DOMAIN])->assertNotFound();
+    }
+
+    public function test_route_lookup_answers_required_rules_and_is_throttled_per_domain(): void
+    {
+        $this->rule($this->provider())->forceFill(['mode' => SignInRule::MODE_REQUIRED])->save();
+
+        $this->postJson('/login/route', ['email' => 'routing@'.self::DOMAIN])->assertOk()->assertJsonPath('required', true);
+        for ($i = 0; $i < 9; $i++) {
+            $this->postJson('/login/route', ['email' => 'routing@'.self::DOMAIN])->assertOk();
+        }
+        $this->postJson('/login/route', ['email' => 'routing@'.self::DOMAIN])->assertStatus(429);
+    }
+
+    public function test_continue_with_starts_upstream_at_once(): void
+    {
+        $this->rule($this->provider());
+
+        // Without `start` a `confirm` rule shows the routed step; the routed form's button sends `start`.
+        $this->post('/login/continue', ['email' => 'person@'.self::DOMAIN])->assertRedirect('/login');
+        $started = $this->post('/login/continue', ['email' => 'person@'.self::DOMAIN, 'start' => '1'])->assertRedirect();
+        $this->assertStringStartsWith(self::ISSUER.'/oauth/authorize?', (string) $started->headers->get('Location'));
     }
 
     public function test_g18_known_and_unknown_addresses_in_a_routed_domain_get_the_same_answer(): void
@@ -278,6 +319,32 @@ class FederatedSignInTest extends TestCase
         $this->assertSame(0, LinkedIdentity::query()->count());
     }
 
+    /** Without a recent local sign-in the link page offers Sign in again, which keeps the pending link and comes back to it. */
+    public function test_a_stale_session_signs_in_again_to_confirm_a_link(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+        $pending = [FederatedSignIn::PENDING_LINK_KEY => [
+            'provider_id' => $provider->id, 'issuer' => self::ISSUER, 'subject' => self::SUBJECT,
+            'email' => 'person@'.self::DOMAIN, 'email_verified' => true, 'intended' => null, 'at' => now()->timestamp,
+        ]];
+
+        $page = $this->signedIn($person, $pending)->get('/settings/linked-identities/confirm')->assertOk()
+            ->assertSee('data-test="link-sign-in-again"', false)->assertDontSee('Sign out, choose');
+        preg_match('~href="([^"]*/sign-in-again\?[^"]*)"~', $page->getContent(), $link);
+        $href = html_entity_decode($link[1] ?? '');
+        parse_str((string) parse_url($href, PHP_URL_QUERY), $query);
+        $this->assertSame(['purpose' => 'credentials', 'return' => '/settings/linked-identities/confirm'], $query);
+
+        $this->get($href)->assertRedirect(route('auth-manager.login'));
+        $this->assertSame('/sign-in-again/return', session('url.intended'));
+        $this->assertNotNull(session(FederatedSignIn::PENDING_LINK_KEY));
+
+        $this->withSession($this->fresh($person))->get('/settings/linked-identities/confirm')->assertOk()
+            ->assertDontSee('data-test="link-sign-in-again"', false)->assertSee('Link Kinship Directory');
+    }
+
     public function test_declining_the_link_returns_the_sign_in_to_where_it_was_going(): void
     {
         $this->rule($this->provider());
@@ -416,7 +483,7 @@ class FederatedSignInTest extends TestCase
 
         [$state] = $this->startFlow('person@'.self::DOMAIN);
         $this->post('/login/change-email')->assertRedirect('/login');
-        $this->get('/login')->assertSee('id="email-route-form"', false);
+        $this->get('/login')->assertSee('data-route-url=', false)->assertDontSee('id="change-email"', false);
 
         $this->upstreamCallback($state)->assertRedirect('/login')->assertSessionHasErrors('federation');
         $this->assertGuest();
@@ -658,6 +725,34 @@ class FederatedSignInTest extends TestCase
             [, $retry] = $this->startFlow('person@'.self::DOMAIN);
             $this->assertSame('login', $retry['prompt']);
         }
+    }
+
+    /**
+     * An account that must sign in through its organization can sign in again, upstream, for an
+     * access list; for passkeys it cannot, and the status says so, so pages explain rather than link.
+     */
+    public function test_a_required_account_signs_in_again_upstream_for_access_lists_only(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider)->forceFill(['mode' => SignInRule::MODE_REQUIRED])->save();
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+        $this->link($person, $provider);
+        [$state] = $this->startFlow($person->email);
+        $this->upstreamCallback($state)->assertRedirect();
+        $this->assertAuthenticatedAs($person);
+
+        $this->getJson('/api/session/fresh-sign-in')->assertOk()
+            ->assertJsonPath('available.app_access', true)
+            ->assertJsonPath('available.credentials', false)
+            ->assertJsonPath('upstream', 'Kinship Directory');
+
+        $upstream = $this->get('/sign-in-again?'.http_build_query(['purpose' => 'app_access', 'return' => '/applications/manage']))->assertRedirect();
+        $this->assertStringStartsWith(self::ISSUER.'/oauth/authorize?', (string) $upstream->headers->get('Location'));
+        parse_str((string) parse_url((string) $upstream->headers->get('Location'), PHP_URL_QUERY), $query);
+        $this->assertSame('login', $query['prompt']);
+
+        $this->get('/sign-in-again?'.http_build_query(['purpose' => 'credentials', 'return' => '/settings/passkeys']))
+            ->assertRedirect('/settings/passkeys')->assertSessionHasErrors('sign_in_again');
     }
 
     public function test_b7_required_reauthentication_proves_the_same_local_subject_and_resumes_the_original_request(): void

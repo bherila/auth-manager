@@ -196,9 +196,11 @@ for any administration entry, and the effective-access check ends with what the 
 
 A person's page under **People** has four tabs: **Access**, **Profile**, **Sign-in** and
 **Administration**. **Access** lists their groups and every application with whether they can sign
-in, the entries that decide it, and the person's own entry, which can be set to **Allow** or
-**Deny** or cleared (`GET /api/admin/users/{id}/applications`; each application carries `allowed`,
-`deciding`, `own`, `invite` and `administration`, the administration verbs allowed to them). Group memberships, own entries and grants on unregistered clients
+in, the entries that decide it, and the person's own entry, if any (`GET /api/admin/users/{id}/applications`;
+each application carries `allowed`, `deciding`, `own`, `invite` and `administration`, the
+administration verbs allowed to them). That table is read only: each entry opens the
+application's access list, where it is edited next to everyone else's, so it is clear when a
+group fits better than a one-off entry. Group memberships and grants on unregistered clients
 are staged like the Security tab: **Apply** saves them, additions first, and asks first when any of
 them can take access away. Buttons that name an action, such as **Set password** or **Delete
 account**, act at once after their own confirmation. Opening another person or application, or another

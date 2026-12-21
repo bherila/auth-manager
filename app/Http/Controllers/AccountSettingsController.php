@@ -31,6 +31,7 @@ final class AccountSettingsController extends Controller
         $required = $enabled ? $policy->required($user) : null;
         $id = (int) $user->getKey();
         $links = $enabled ? app(LinkedIdentities::class)->payloads([$id])[$id] : null;
+        $passkeyCount = PasskeyCredential::query()->where('user_id', $id)->count();
 
         return response()->view('settings.account', [
             'person' => $user,
@@ -40,7 +41,8 @@ final class AccountSettingsController extends Controller
             'emergency' => $enabled && app(EmergencyAccessGuard::class)->isDesignated($user),
             'upstreamLinked' => $required !== null && collect($links)->contains('provider.key', $required->provider->key),
             'offerPasswordless' => app(AccountSettingsService::class)->mayRemovePassword($user),
-            'enrolled' => ($enabled || config('auth-manager.sign_in.passwordless')) && PasskeyCredential::query()->where('user_id', $id)->exists(),
+            'enrolled' => ($enabled || config('auth-manager.sign_in.passwordless')) && $passkeyCount > 0,
+            'passkeyCount' => $passkeyCount,
             'passkeyFallback' => $required !== null && $policy->fallback($required, SignInRule::FALLBACK_PASSKEY),
             'codeFallback' => $required !== null && $policy->fallback($required, SignInRule::FALLBACK_EMAIL_CODE),
             'trustedDevices' => $required === null && TrustedDevices::enabled()
@@ -50,6 +52,12 @@ final class AccountSettingsController extends Controller
                 ])
                 : null,
         ])->header('Cache-Control', 'no-store, private');
+    }
+
+    /** Passkeys are managed on the account page; the old address still works. */
+    public function passkeys(): RedirectResponse
+    {
+        return redirect()->to(route('auth-manager.settings.account').'#passkeys');
     }
 
     public function revokeTrustedDevice(Request $request, string $device, TrustedDevices $trustedDevices): RedirectResponse

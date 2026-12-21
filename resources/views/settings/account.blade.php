@@ -6,24 +6,99 @@
 
 @section('title', 'Account and security')
 
+{{--
+    One page for everything about how this person signs in (docs/account-security.md): a header,
+    one sign-in-again bar, a summary, then each method. Trusted browsers stay editable without a
+    fresh sign-in, since removing trust only narrows access.
+--}}
 @section('page')
-    <main class="mx-auto max-w-2xl space-y-8 px-4 py-10">
-        <a href="{{ route('auth-manager.home') }}" class="text-muted-foreground text-sm underline">Back to home</a>
-        <header>
+    @php
+        $codeOnly = (bool) config('auth-manager.sign_in.code_only');
+        $passwordOn = $required === null && ! $person->password_removed_at;
+        $linkedNames = collect($linkedIdentities ?? [])->map(fn (array $linked): string => $linked['provider']['display_name'] ?? 'Removed provider')->all();
+        $initial = mb_strtoupper(mb_substr($person->name !== '' ? $person->name : $person->email, 0, 1));
+    @endphp
+    <main class="mx-auto max-w-2xl space-y-6 px-4 py-10">
+        <header class="space-y-4">
             <h1 class="text-2xl font-semibold tracking-tight">Account and security</h1>
-            <p class="text-muted-foreground mt-2">Manage how you sign in to this identity provider.</p>
+            <div class="flex items-center gap-3" data-test="account-profile">
+                <span class="bg-muted text-muted-foreground flex size-11 shrink-0 items-center justify-center rounded-full text-sm font-semibold" aria-hidden="true">{{ $initial }}</span>
+                <div class="min-w-0">
+                    <p class="truncate font-medium">{{ $person->name }}</p>
+                    <p class="text-muted-foreground text-sm">
+                        <span class="break-all">{{ $person->email }}</span>
+                        · {{ $person->email_verified_at ? 'Confirmed' : 'Not confirmed' }}
+                        · Contact an administrator to change your name or address
+                    </p>
+                </div>
+            </div>
             @if (config('auth-manager.management_agent') && !$person->isTestLogin())
-                <a class="underline" href="{{ route('auth-manager.management.settings') }}">Manage an agent connection</a>
+                <a class="text-sm underline" href="{{ route('auth-manager.management.settings') }}">Manage an agent connection</a>
             @endif
         </header>
-        <section aria-labelledby="profile-heading" class="rounded-xl border border-border bg-card p-6">
-            <h2 id="profile-heading" class="text-lg font-semibold">Your profile</h2>
-            <dl class="mt-4 space-y-2"><dt class="text-muted-foreground text-sm">Name</dt><dd>{{ $person->name }}</dd><dt class="text-muted-foreground text-sm">Email</dt><dd>{{ $person->email }}</dd></dl>
-            <p class="text-muted-foreground mt-4 text-sm">Contact an administrator to change your name or email. Application preferences and report settings stay in each application.</p>
+
+        {{-- passkey-management.tsx renders the sign-in-again bar here, for everything on this page that needs it. --}}
+        <div id="sign-in-again-mount"></div>
+
+        <section aria-labelledby="summary-heading" class="rounded-xl border border-border bg-card p-6 text-sm" data-test="sign-in-readiness">
+            <h2 id="summary-heading" class="text-lg font-semibold">How you sign in</h2>
+            @if ($required !== null)
+                <p class="mt-3">Sign-in through {{ $required->provider->display_name }} is required. Passwords and password resets are unavailable.</p>
+                @if (! $upstreamLinked)
+                    <p class="mt-2">The required provider is not linked. Contact an administrator.</p>
+                @elseif (! $required->provider->enabled)
+                    <p class="mt-2">Your administrator has disabled the required provider.</p>
+                @endif
+                @if ($passkeyFallback)
+                    <p class="mt-2">{{ $enrolled ? 'A recovery passkey is enrolled and available now.' : 'You can use a recovery passkey once you enroll one.' }}</p>
+                @elseif (in_array(\BWH\AuthManager\Models\SignInRule::FALLBACK_PASSKEY, $required->fallback_methods ?? [], true))
+                    <p class="mt-2">{{ $enrolled ? 'Your passkey is ready for a declared outage.' : 'Enroll a recovery passkey before an outage.' }}</p>
+                @endif
+                @if ($codeFallback)
+                    <p class="mt-2">Email code recovery is available now. It provides single-factor sign-in only.</p>
+                @elseif (! $passkeyFallback || ! $enrolled)
+                    <p class="mt-2">No local recovery method is available now. Contact an administrator if you cannot sign in.</p>
+                @endif
+            @else
+                <ul class="mt-3 flex flex-wrap gap-2" role="list">
+                    <li class="rounded-full border border-border px-3 py-1">{{ $passkeyCount === 0 ? 'No passkeys' : ($passkeyCount === 1 ? '1 passkey' : $passkeyCount.' passkeys') }}</li>
+                    @if ($passwordOn)
+                        <li class="rounded-full border border-border px-3 py-1">{{ config('auth-manager.sign_in.code_after_password') ? 'Password, then an email code' : 'Password' }}</li>
+                    @else
+                        <li class="text-muted-foreground rounded-full border border-dashed border-border px-3 py-1">No password</li>
+                    @endif
+                    @if ($codeOnly)
+                        <li class="rounded-full border border-border px-3 py-1">Email code</li>
+                    @endif
+                    @if ($linkedIdentities !== null)
+                        <li class="rounded-full border border-border px-3 py-1 {{ $linkedNames === [] ? 'text-muted-foreground border-dashed' : '' }}">{{ $linkedNames === [] ? 'Not linked to another sign-in' : 'Linked to '.implode(', ', $linkedNames) }}</li>
+                    @endif
+                </ul>
+                <p class="text-muted-foreground mt-4" data-test="account-recovery">
+                    Lost access?
+                    @if (config('auth-manager.sign_in.password_reset') && $passwordOn)
+                        Reset your password from the <a href="{{ route('auth-manager.login') }}" class="underline">sign-in page</a>.
+                    @elseif ($codeOnly)
+                        Use an emailed code from the <a href="{{ route('auth-manager.login') }}" class="underline">sign-in page</a>.
+                    @endif
+                    If you can't reach {{ $person->email }}, a provider administrator can help.
+                </p>
+            @endif
         </section>
+
+        {{-- PasskeySection draws its own card, so this section adds none. --}}
+        <section id="passkeys" aria-labelledby="passkeys-heading" class="scroll-mt-20 space-y-2">
+            <h2 id="passkeys-heading" class="sr-only">Passkeys</h2>
+            <div id="passkey-management-mount">
+                <div class="bg-card border-border h-48 animate-pulse rounded-xl border" aria-hidden="true"></div>
+            </div>
+            <noscript><p class="text-sm">Enable JavaScript to manage passkeys.</p></noscript>
+            <p class="text-muted-foreground px-1 text-xs">Passkeys belong to the domain where you register them. They are never copied between providers. @if ($required)Check your recovery options above before removing a passkey.@else {{ $person->password_removed_at ? 'Add another passkey or set a password before removing the last one.' : 'Keep access to your email or password before removing a passkey.' }}@endif</p>
+        </section>
+
         @if ($required === null)
             <section aria-labelledby="password-heading" class="rounded-xl border border-border bg-card p-6">
-                <h2 id="password-heading" class="text-lg font-semibold">{{ $person->password_removed_at ? 'Set a password' : 'Change password' }}</h2>
+                <h2 id="password-heading" class="text-lg font-semibold">{{ $person->password_removed_at ? 'Set a password' : 'Password' }}</h2>
                 @if ($person->password_removed_at)
                     <p class="mt-2 text-sm">Password sign-in is off. Setting a password will turn it back on.</p>
                 @endif
@@ -35,19 +110,20 @@
                     <form class="mt-3 text-sm" method="post" action="{{ route('auth-manager.settings.password.verify') }}">
                         @csrf
                         {{ $verifiedMethod ? 'Verification expired?' : ($person->password_removed_at ? 'To set a password' : 'Forgot your password?') }}
-                        <button type="submit" class="underline">Verify again with {{ config('auth-manager.sign_in.code_only') ? 'an email code or a passkey' : 'a passkey' }}</button>
+                        <button type="submit" class="underline">Verify again with {{ $codeOnly ? 'an email code or a passkey' : 'a passkey' }}</button>
                     </form>
                 @endif
                 @if (!$person->password_removed_at || $verifiedMethod)
+                <h3 class="mt-4 text-sm font-semibold">{{ $person->password_removed_at ? 'New password' : 'Change password' }}</h3>
                 <div id="account-settings-mount" data-verified="{{ $verifiedMethod }}" data-password-min-length="{{ config('auth-manager.password_min_length') }}" data-password-url="{{ route('auth-manager.settings.password') }}" data-login-url="{{ route('auth-manager.login') }}"></div>
                 <noscript><p class="mt-4">Enable JavaScript to change your password.</p></noscript>
                 @endif
                 @if ($offerPasswordless)
                     <div class="mt-6 space-y-2 border-t border-border pt-4 text-sm">
-                        <h3 class="font-semibold">Go passwordless</h3>
+                        <h3 class="font-semibold">Remove your password</h3>
                         @error('confirm_removal')<p role="alert" class="text-destructive">{{ $message }}</p>@enderror
                         @if (!$enrolled)
-                            <p>Add a passkey below to sign in without a password. Keep access to your verified email for recovery.</p>
+                            <p>Add a passkey above to sign in without a password. Keep access to your verified email for recovery.</p>
                         @elseif ($verifiedMethod !== 'passkey')
                             <p>Use <strong>Verify again</strong> above and sign in with your passkey to remove your password.</p>
                         @else
@@ -63,11 +139,7 @@
                 @endif
             </section>
         @endif
-        <section aria-labelledby="passkeys-heading" class="rounded-xl border border-border bg-card p-6">
-            <h2 id="passkeys-heading" class="text-lg font-semibold">Passkeys</h2>
-            <p class="text-muted-foreground my-3 text-sm">Passkeys belong to the domain where you register them. They are never copied between providers. @if ($required)Check your recovery options below before removing a passkey.@else {{ $person->password_removed_at ? 'Add another passkey or set a password before removing the last one.' : 'Keep access to your email or password before removing a passkey.' }} A passkey sign-in may require signing in again on your next visit.@endif</p>
-            <x-ui.button :href="route('auth-manager.settings.passkeys')" variant="outline">Manage passkeys</x-ui.button>
-        </section>
+
         @if ($linkedIdentities !== null)
             <section aria-labelledby="linked-identities-heading" class="rounded-xl border border-border bg-card p-6" data-test="linked-identities">
                 <h2 id="linked-identities-heading" class="text-lg font-semibold">Linked sign-in</h2>
@@ -95,35 +167,12 @@
                     </ul>
                 @endif
             </section>
-            <section aria-labelledby="methods-heading" class="rounded-xl border border-border bg-card p-6 text-sm" data-test="sign-in-readiness">
-                <h2 id="methods-heading" class="text-lg font-semibold">Sign-in and recovery</h2>
-                @if ($required !== null)
-                    <p class="mt-3">Sign-in through {{ $required->provider->display_name }} is required. Passwords and password resets are unavailable.</p>
-                    @if (! $upstreamLinked)
-                        <p class="mt-2">The required provider is not linked. Contact an administrator.</p>
-                    @elseif (! $required->provider->enabled)
-                        <p class="mt-2">Your administrator has disabled the required provider.</p>
-                    @endif
-                    @if ($passkeyFallback)
-                        <p class="mt-2">{{ $enrolled ? 'A recovery passkey is enrolled and available now.' : 'You can use a recovery passkey once you enroll one.' }}</p>
-                    @elseif (in_array(\BWH\AuthManager\Models\SignInRule::FALLBACK_PASSKEY, $required->fallback_methods ?? [], true))
-                        <p class="mt-2">{{ $enrolled ? 'Your passkey is ready for a declared outage.' : 'Enroll a recovery passkey before an outage.' }}</p>
-                    @endif
-                    @if ($codeFallback)
-                        <p class="mt-2">Email code recovery is available now. It provides single-factor sign-in only.</p>
-                    @elseif (! $passkeyFallback || ! $enrolled)
-                        <p class="mt-2">No local recovery method is available now. Contact an administrator if you cannot sign in.</p>
-                    @endif
-                @else
-                    <p class="mt-3">Local sign-in supports @if ($person->password_removed_at)your passkeys{{ config('auth-manager.sign_in.code_only') ? ' or an email code' : '' }}@else{{ config('auth-manager.sign_in.code_after_password') ? 'a password followed by an email code' : 'a password' }}{{ config('auth-manager.sign_in.code_only') ? ' or an email code alone' : '' }}@endif.</p>
-                    <p class="mt-2">{{ $enrolled ? 'A passkey is enrolled.' : 'No passkey is enrolled.' }}</p>
-                @endif
-            </section>
         @endif
+
         @if ($trustedDevices !== null)
             <section aria-labelledby="trusted-devices-heading" class="rounded-xl border border-border bg-card p-6">
-                <h2 id="trusted-devices-heading" class="text-lg font-semibold">Trusted browsers</h2>
-                <p class="text-muted-foreground mt-2 text-sm">These browsers can sign in with your password and skip the emailed code. An application that asks for a second factor still gets the code, and so does managing passkeys. Changing or resetting your password removes them all. Removing one doesn't sign that browser out.</p>
+                <h2 id="trusted-devices-heading" class="text-lg font-semibold">Trusted browsers{{ $trustedDevices->isEmpty() ? '' : ' · '.$trustedDevices->count() }}</h2>
+                <p class="text-muted-foreground mt-2 text-sm">These browsers can sign in with your password and skip the emailed code. An application that asks for a second factor still gets the code, and so does managing passkeys. Changing or resetting your password removes them all. Stopping trust doesn't sign that browser out.</p>
                 @if (session('trusted-devices-status'))
                     <p role="status" class="mt-3 text-sm">{{ session('trusted-devices-status') }}</p>
                 @endif
@@ -134,13 +183,13 @@
                         @foreach ($trustedDevices as $entry)
                             <li class="flex items-center justify-between gap-4 rounded-md border border-border p-3">
                                 <div class="min-w-0 text-sm">
-                                    <p class="font-medium">{{ $entry['device']->label() }}@if ($entry['current']) <span class="text-muted-foreground font-normal">(this browser)</span>@endif</p>
-                                    <p class="text-muted-foreground">Added {{ $entry['device']->created_at->toFormattedDateString() }}. Last used {{ $entry['device']->last_used_at?->toFormattedDateString() ?? 'never' }}. Expires {{ $entry['device']->expires_at->toFormattedDateString() }}.</p>
+                                    <p class="font-medium">@if ($entry['current'])This browser · @endif{{ $entry['device']->label() }}</p>
+                                    <p class="text-muted-foreground">Skips the emailed code until {{ $entry['device']->expires_at->toFormattedDateString() }}. Added {{ $entry['device']->created_at->toFormattedDateString() }}, last used {{ $entry['device']->last_used_at?->toFormattedDateString() ?? 'never' }}.</p>
                                 </div>
                                 <form method="POST" action="{{ route('auth-manager.settings.trusted-devices.destroy', ['device' => $entry['device']->getKey()]) }}">
                                     @csrf
                                     @method('DELETE')
-                                    <x-ui.button type="submit" variant="outline" size="sm">Remove</x-ui.button>
+                                    <x-ui.button type="submit" variant="outline" size="sm">Stop trusting</x-ui.button>
                                 </form>
                             </li>
                         @endforeach
@@ -148,33 +197,14 @@
                     <form method="POST" action="{{ route('auth-manager.settings.trusted-devices.destroy-all') }}" class="mt-4">
                         @csrf
                         @method('DELETE')
-                        <x-ui.button type="submit" variant="outline">Remove all</x-ui.button>
+                        <x-ui.button type="submit" variant="outline">Stop trusting all</x-ui.button>
                     </form>
                 @endif
-            </section>
-        @endif
-        @if ($required === null)
-            <section aria-labelledby="recovery-heading">
-                <h2 id="recovery-heading" class="text-lg font-semibold">Trouble signing in?</h2>
-                <p class="text-muted-foreground mt-2 text-sm">
-                    @if (config('auth-manager.sign_in.password_reset'))
-                        If you forgot your password, you can reset it from the sign-in page using your account email.
-                    @else
-                        @if (config('auth-manager.sign_in.code_only'))
-                            Use an emailed sign-in code from the sign-in page if you can access your account email.
-                        @endif
-                        @unless (config('auth-manager.sign_in.verified_password_change'))
-                            If you forgot your password, an administrator must reset it.
-                        @endunless
-                    @endif
-                    If you cannot access your email, contact an administrator. Name and email changes are administrator-managed.
-                </p>
-                <a href="{{ route('auth-manager.login') }}" class="mt-3 inline-block text-sm underline">Go to sign in</a>
             </section>
         @endif
     </main>
 @endsection
 
 @push('scripts')
-    @vite(['resources/js/account-settings.tsx'])
+    @vite(['resources/js/account-settings.tsx', 'resources/js/passkey-management.tsx'])
 @endpush

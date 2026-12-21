@@ -68,6 +68,52 @@ class ProviderShellTest extends TestCase
         $this->assertSame([], $data['icons']);
     }
 
+    public function test_arriving_from_an_application_offers_a_link_back_to_its_launch_url(): void
+    {
+        $person = User::factory()->create(['user_role' => 'user']);
+        app(OAuthClientGrantService::class)->grant((string) $person->id, $this->application('notes', 'Notes', null));
+
+        $this->actingAs($person)->get('/settings')->assertOk()->assertDontSee('data-nav="back"', false);
+
+        $this->actingAs($person)->get('/settings?from=notes')->assertOk()
+            ->assertSee('<a href="https://notes.example.test/start" data-nav="back"', false)
+            ->assertSee('Back to Notes');
+        // The choice lasts the visit, across the provider's other pages.
+        $this->actingAs($person)->get('/applications')->assertOk()->assertSee('Back to Notes');
+    }
+
+    public function test_a_referer_from_an_application_origin_counts_as_arriving_from_it(): void
+    {
+        $person = User::factory()->create(['user_role' => 'user']);
+        app(OAuthClientGrantService::class)->grant((string) $person->id, $this->application('notes', 'Notes', null));
+
+        $this->actingAs($person)->get('/settings', ['Referer' => 'https://notes.example.test/pages/42'])->assertOk()
+            ->assertSee('Back to Notes');
+    }
+
+    public function test_nothing_from_the_request_becomes_the_destination(): void
+    {
+        $person = User::factory()->create(['user_role' => 'user']);
+        app(OAuthClientGrantService::class)->grant((string) $person->id, $this->application('notes', 'Notes', null));
+        $this->application('files', 'Files', null);
+
+        $this->actingAs($person)->get('/settings?from=https%3A%2F%2Fevil.example.test%2F')->assertOk()->assertDontSee('data-nav="back"', false);
+        $this->actingAs($person)->get('/settings', ['Referer' => 'https://evil.example.test/'])->assertOk()->assertDontSee('data-nav="back"', false);
+        // An application the person holds no grant to is never offered.
+        $this->actingAs($person)->get('/settings?from=files')->assertOk()->assertDontSee('data-nav="back"', false);
+        $this->actingAs($person)->get('/settings', ['Referer' => 'https://files.example.test/'])->assertOk()->assertDontSee('data-nav="back"', false);
+    }
+
+    public function test_the_link_back_expires_after_an_hour(): void
+    {
+        $person = User::factory()->create(['user_role' => 'user']);
+        app(OAuthClientGrantService::class)->grant((string) $person->id, $this->application('notes', 'Notes', null));
+
+        $this->actingAs($person)->get('/settings?from=notes')->assertOk()->assertSee('Back to Notes');
+        $this->travel(61)->minutes();
+        $this->actingAs($person)->get('/settings')->assertOk()->assertDontSee('data-nav="back"', false);
+    }
+
     /** @return array{switcher: array<string, mixed>, icons: array<string, string>} */
     private function shellData(string $html): array
     {

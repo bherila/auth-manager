@@ -15,6 +15,7 @@ use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\DelegatedAccess\DelegatedAccessTransport;
 use BWH\AuthManager\Services\DelegatedAccess\TransportClock;
 use BWH\AuthManager\Support\DelegatedAccessPermissions;
+use BWH\AuthManager\Support\FreshSignIn;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\CurlHandler;
@@ -205,7 +206,7 @@ class DelegatedAccessTransportTest extends TestCase
         $transport = app(DelegatedAccessTransport::class);
         $this->request->session()->put(RequireRecentPasskeyAuthentication::SESSION_KEY, ['user_id' => 'someone-else', 'authenticated_at' => time()]);
         $this->refused(fn () => $transport->send($this->request, 'example-app', $this->update('revision-initial')), 'recent_confirmation_required', 403);
-        $this->request->session()->put(RequireRecentPasskeyAuthentication::SESSION_KEY, ['user_id' => (string) $this->actor->id, 'authenticated_at' => time() - 301]);
+        $this->request->session()->put(RequireRecentPasskeyAuthentication::SESSION_KEY, ['user_id' => (string) $this->actor->id, 'authenticated_at' => time() - FreshSignIn::seconds() - 1]);
         $this->refused(fn () => $transport->send($this->request, 'example-app', $this->update('revision-initial')), 'recent_confirmation_required', 403);
         $this->actor->forceFill(['credential_version' => 1])->save();
         $this->refused(fn () => $transport->send($this->request, 'example-app', ['operation' => 'read', 'subject' => 'target-a']), 'not_authenticated', 401);

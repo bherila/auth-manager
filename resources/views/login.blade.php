@@ -26,8 +26,13 @@
      During a re-authentication that names methods, only those are rendered, so any of
      these ids can be absent.
 
-     Email-first (docs/federation.md), only while federation is on and a sign-in rule is enabled:
-       email-route-form     the first step, POST /login/continue: email and passkey only, no provider
+     Routing (docs/federation.md), only while federation is on and a sign-in rule is enabled:
+       password-login-form  carries data-route-url and data-continue-url; login-route.ts asks which
+                            provider the typed address's domain uses and, if any, hides and disables
+                            password-row, hides remember-row (an upstream sign-in doesn't use it),
+                            shows route-notice and turns password-submit into
+                            "Continue with <provider>" (formaction data-continue-url, start=1).
+                            use-password brings the row back where the rule allows a password.
        change-email         back to the first step from a routed one
        federation-start-form  "Continue with <provider>" for a routed address
        federation-error     why an upstream sign-in didn't complete
@@ -100,52 +105,6 @@
                 $federationStep = $federation['step'] ?? null;
             @endphp
 
-            @if ($federationStep === 'email')
-            {{-- Email-first (docs/federation.md, "Signing in"). This step names no provider, domain or
-                 rule: those are chosen on the server once an address is submitted. --}}
-            <p class="text-muted-foreground mt-1 text-sm">Enter your email address, or use a passkey.</p>
-
-            <div id="passkey-login-mount" class="mt-6" data-related-rps="{{ json_encode($relatedPasskeyRps) }}">
-                <div class="bg-muted h-10 w-full rounded-md motion-safe:animate-pulse" aria-hidden="true"></div>
-            </div>
-
-            <div class="my-6 flex items-center gap-3" aria-hidden="true">
-                <hr class="border-border flex-1" />
-                <span class="text-muted-foreground text-xs font-medium tracking-wide uppercase">or</span>
-                <hr class="border-border flex-1" />
-            </div>
-
-            @php
-                $hasError = $errors->has('email');
-            @endphp
-            @if ($hasError)
-                <div id="login-error" role="alert" class="border-destructive/40 bg-destructive/10 text-destructive mb-4 rounded-md border px-3 py-2 text-sm">
-                    {{ $errors->first('email') }}
-                </div>
-            @endif
-
-            <form id="email-route-form" method="POST" action="{{ route('auth-manager.login.continue') }}" class="space-y-4">
-                @csrf
-                <div class="space-y-2">
-                    <x-ui.label for="email">Email</x-ui.label>
-                    <x-ui.input
-                        type="email"
-                        id="email"
-                        name="email"
-                        :value="old('email')"
-                        required
-                        autocomplete="username webauthn"
-                        inputmode="email"
-                        autocapitalize="none"
-                        spellcheck="false"
-                        autofocus
-                        :aria-invalid="$hasError ? 'true' : null"
-                        :aria-describedby="$hasError ? 'login-error' : null"
-                    />
-                </div>
-                <x-ui.button type="submit" size="lg" class="w-full">Continue</x-ui.button>
-            </form>
-            @else
             @if ($federationStep === 'link')
                 <div role="status" class="border-border bg-muted mt-4 rounded-md border px-3 py-2 text-sm">
                     <p>
@@ -157,7 +116,7 @@
                         <x-ui.button type="submit" variant="link" size="sm" class="h-auto px-0">Don't link</x-ui.button>
                     </form>
                 </div>
-            @elseif ($federationStep !== null)
+            @elseif (in_array($federationStep, ['local', 'upstream'], true))
                 <div class="mt-4 flex items-center justify-between gap-2 text-sm">
                     <span class="min-w-0 truncate">{{ $federation['email'] }}</span>
                     <form method="POST" action="{{ route('auth-manager.login.change-email') }}">
@@ -224,6 +183,8 @@
             @endif
 
             @php
+                // Route as you type (docs/federation.md, "Signing in"): only where an address can still change route.
+                $routing = in_array($federationStep, ['email', 'local'], true) && $offers('password');
                 $hasError = $errors->has('email');
                 $emailPrefilled = old('email', '') !== '' || in_array($federationStep, ['local', 'upstream'], true);
             @endphp
@@ -249,8 +210,12 @@
                 {{-- Without a password, associate the address with the code island's form.
                      Enter and the code button must request the same recovery method. --}}
                 @if ($offers('password'))
-                <form id="password-login-form" method="POST" action="{{ route('auth-manager.login') }}" class="space-y-4">
+                <form id="password-login-form" method="POST" action="{{ route('auth-manager.login') }}" class="space-y-4"
+                    @if ($routing) data-route-url="{{ route('auth-manager.login.route') }}" data-continue-url="{{ route('auth-manager.login.continue') }}" @endif>
                     @csrf
+                    @if (request()->boolean('emergency'))
+                        <input type="hidden" name="emergency" value="1" />
+                    @endif
                 @endif
 
                     <div class="space-y-2">
@@ -273,7 +238,7 @@
                     </div>
 
                     @if ($offers('password'))
-                    <div class="space-y-2">
+                    <div id="password-row" class="space-y-2">
                         <div class="flex items-center justify-between gap-2">
                             <x-ui.label for="password">Password</x-ui.label>
                             @if (config('auth-manager.sign_in.password_reset'))
@@ -310,8 +275,12 @@
                             </x-ui.button>
                         </div>
                     </div>
+                    @if ($routing)
+                        {{-- login-route.ts: takes the password row's place when the address's domain signs in elsewhere. --}}
+                        <div id="route-notice" role="status" aria-live="polite" class="border-border bg-muted rounded-md border px-3 py-2 text-sm" hidden></div>
+                    @endif
 
-                    <label for="remember" class="flex min-h-6 cursor-pointer items-center gap-2 text-sm">
+                    <label id="remember-row" for="remember" class="flex min-h-6 cursor-pointer items-center gap-2 text-sm">
                         <input
                             type="checkbox"
                             id="remember"
@@ -323,7 +292,10 @@
                         Keep me signed in
                     </label>
 
-                    <x-ui.button type="submit" size="lg" class="w-full">Sign in</x-ui.button>
+                    <x-ui.button id="password-submit" type="submit" size="lg" class="w-full">Sign in</x-ui.button>
+                    @if ($routing)
+                        <button id="use-password" type="button" class="text-muted-foreground block w-full text-center text-sm underline" hidden>Use a password instead</button>
+                    @endif
                 </form>
                 @endif
             </div>
@@ -335,7 +307,6 @@
                 <div id="email-code-login-mount" class="mt-3">
                     <div class="bg-muted h-10 w-full rounded-md motion-safe:animate-pulse" aria-hidden="true"></div>
                 </div>
-            @endif
             @endif
             @endisset
 

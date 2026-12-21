@@ -61,9 +61,11 @@ class FederationScreensTest extends TestCase
     {
         $person = User::factory()->create(['user_role' => 'user', 'email_verified_at' => null]);
         $this->actingAs($person)->get('/settings')->assertOk()->assertSee('unverified here')
-            ->assertSee('an email code alone')->assertSee('No passkey is enrolled.')->assertSee('Change password');
+            ->assertSee('Email code')->assertSee('No passkeys')->assertSee('Not linked to another sign-in')->assertSee('Change password');
         config(['auth-manager.federation.enabled' => false]);
-        $this->get('/settings')->assertOk()->assertDontSee('data-test="sign-in-readiness"', false);
+        // Without federation the summary stays; only linked sign-in goes.
+        $this->get('/settings')->assertOk()->assertSee('data-test="sign-in-readiness"', false)
+            ->assertDontSee('data-test="linked-identities"', false)->assertDontSee('Not linked to another sign-in');
     }
 
     public function test_required_sign_in_shows_recovery_readiness_and_current_outage_methods_only(): void
@@ -94,7 +96,7 @@ class FederationScreensTest extends TestCase
         ]])->get('/settings')->assertOk()->assertSee('verified by this Auth Manager')
             ->assertSee('Approved by an administrator')->assertSee('Partner Auth is required')
             ->assertSee('Enroll a recovery passkey before an outage.')->assertSee('No local recovery method')
-            ->assertDontSee('Change password')->assertDontSee('Trouble signing in?');
+            ->assertDontSee('Change password')->assertDontSee('id="password-heading"', false);
 
         PasskeyCredential::query()->create(['user_id' => $person->id, 'credential_id' => 'synthetic', 'public_key' => 'synthetic', 'counter' => 0]);
         $this->get('/settings')->assertOk()->assertSee('Your passkey is ready for a declared outage.');

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Management\Configuration;
+use BWH\AuthManager\Support\FreshSignIn;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -129,13 +130,15 @@ class ManagementTest extends TestCase
 
     public function test_configuration_approval_needs_fresh_proof_even_with_a_live_token(): void
     {
+        config(['auth-manager.sign_in.fresh_minutes' => 5]);
         $token = $this->connect();
         $this->travel(4)->minutes();
         $data = ['operation' => 'client.create', 'args' => ['name' => 'Sample', 'redirect_uri' => 'https://app.example.test/callback']];
         $plan = $this->postJson('/api/management/preview', $data, ['Authorization' => 'Bearer '.$token])->assertOk()->json();
         $this->assertDatabaseHas('auth_audit_log', ['event' => 'management_proposed']);
         $this->travel(2)->minutes();
-        $this->postJson($plan['review'], ['confirm' => $plan['preview_id']])->assertForbidden();
+        $this->postJson($plan['review'], ['confirm' => $plan['preview_id']])->assertForbidden()
+            ->assertJsonPath('error', FreshSignIn::REQUIRED);
         $this->assertDatabaseCount('oauth_clients', 0);
     }
 

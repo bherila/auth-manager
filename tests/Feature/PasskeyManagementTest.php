@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use BWH\Auth\Models\TwoFactorAttempt;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Support\FreshSignIn;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
@@ -21,11 +22,16 @@ class PasskeyManagementTest extends TestCase
         $this->get('/settings/passkeys')->assertRedirect('/login');
 
         $activeUser = User::factory()->create(['user_role' => 'user']);
+        // Passkeys are managed on the account page; the old address goes there.
         $this->actingAs($activeUser)
             ->get('/settings/passkeys')
+            ->assertRedirect(route('auth-manager.settings.account').'#passkeys');
+        $this->actingAs($activeUser)
+            ->get('/settings')
             ->assertOk()
-            ->assertSee('Manage passkeys')
-            ->assertSee('passkey-management-mount', false);
+            ->assertSee('id="passkeys"', false)
+            ->assertSee('passkey-management-mount', false)
+            ->assertSee('sign-in-again-mount', false);
 
         $disabledUser = User::factory()->create([
             'user_role' => 'user',
@@ -57,7 +63,7 @@ class PasskeyManagementTest extends TestCase
         $this->withSession([
             RequireRecentPasskeyAuthentication::SESSION_KEY => [
                 'user_id' => (string) $user->getAuthIdentifier(),
-                'authenticated_at' => now()->subMinutes(11)->getTimestamp(),
+                'authenticated_at' => now()->subSeconds(FreshSignIn::seconds() + 60)->getTimestamp(),
             ],
         ])->actingAs($user)
             ->postJson('/api/passkeys/register/options')

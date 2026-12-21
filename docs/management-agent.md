@@ -17,8 +17,9 @@ Prefix all routes with the provider mount in embedded mode.
 
 1. Under **Account and security**, open **Manage an agent connection**.
    Choose one application's invitations, or provider configuration as a
-   provider administrator. Configuration needs provider sign-in or admin
-   confirmation within five minutes at both connection and approval.
+   provider administrator. Configuration needs a
+   [recent sign-in](account-security.md#signing-in-again) at both
+   connection and approval.
 2. Consent to a ten-minute connection. Use the provider origin and the
    returned endpoint with the token in the client's private bearer field.
    Keep tokens and credentials out of code, chat, URLs and logs. Use a

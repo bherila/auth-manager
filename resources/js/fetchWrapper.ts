@@ -7,6 +7,9 @@ function getCsrfToken() {
   return null;
 }
 
+/** The `error` a write answers with when it needs a recent sign-in (docs/account-security.md). */
+export const FRESH_SIGN_IN_REQUIRED = 'fresh_sign_in_required'
+
 export const fetchWrapper = {
   get,
   getRaw,
@@ -208,6 +211,10 @@ function handleResponse(response: Response) {
     }
 
     if (!response.ok) {
+      // An action that needs a recent sign-in: pages showing a sign-in-again bar listen for this.
+      if (response.status === 403 && data && data.error === FRESH_SIGN_IN_REQUIRED && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(FRESH_SIGN_IN_REQUIRED, { detail: { purpose: data.purpose ?? null } }))
+      }
       // Prefer the backend's error text. Many controllers return `{ message: ... }`,
       // but a large number return `{ error: ... }` instead (e.g. GenAiImportService's
       // "Job not found." 404); fall back to that before the generic HTTP statusText so

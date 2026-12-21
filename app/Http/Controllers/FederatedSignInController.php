@@ -17,8 +17,10 @@ use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Federation\LinkedIdentities;
+use BWH\AuthManager\Services\Federation\SignInRules;
 use BWH\AuthManager\Support\SignInApplicationContext;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -58,11 +60,33 @@ class FederatedSignInController extends Controller
         $email = trim($validated['email']);
         $rule = $this->signIn->routeAddress($request, $email);
 
-        if ($rule instanceof SignInRule && $rule->upstream_prompt === 'redirect' && $this->signIn->usable($rule->provider)) {
+        // `start` is the routed sign-in form's "Continue with …" button: the person already chose it.
+        if ($rule instanceof SignInRule && ($rule->upstream_prompt === 'redirect' || $request->boolean('start')) && $this->signIn->usable($rule->provider)) {
             return $this->startFor($request, $rule);
         }
 
         return redirect()->route('auth-manager.login')->withInput(['email' => $email]);
+    }
+
+    /**
+     * Route as you type: which provider an address's domain signs in with, for the sign-in form to
+     * offer "Continue with …" before it is submitted. It reveals no more than submitting the address
+     * to `route` does, under its own throttle, and changes nothing: the server still decides on every
+     * submit (docs/federation.md, "Signing in").
+     */
+    public function lookup(Request $request): JsonResponse
+    {
+        $validated = $request->validate(['email' => 'required|string|email|max:254']);
+        $rule = $this->signIn->routingActive() ? app(SignInRules::class)->forEmail(trim($validated['email'])) : null;
+        if (! $rule instanceof SignInRule || $rule->provider === null) {
+            return response()->json(['provider' => null, 'available' => false, 'required' => false])->header('Cache-Control', 'no-store');
+        }
+
+        return response()->json([
+            'provider' => $rule->provider->display_name,
+            'available' => $this->signIn->usable($rule->provider),
+            'required' => $rule->mode === SignInRule::MODE_REQUIRED,
+        ])->header('Cache-Control', 'no-store');
     }
 
     /** "Change email": back to the first step, and no flow started before can complete. */

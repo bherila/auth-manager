@@ -31,7 +31,7 @@ class AccountSettingsTest extends TestCase
         $user = $this->person();
         $this->actingAs($user)->get('/settings?return_url=https://untrusted.example.test')
             ->assertOk()->assertSee('Example Person')->assertSee('person@example.test')
-            ->assertSee('Manage passkeys')->assertSee('Contact an administrator')
+            ->assertSee('passkey-management-mount', false)->assertSee('Contact an administrator')
             ->assertDontSee('untrusted.example.test')->assertHeader('Cache-Control', 'no-store, private');
         $this->actingAs($user)->patchJson('/settings', ['email' => 'other@example.test'])->assertMethodNotAllowed();
         $user->update(['disabled_at' => now()]);
