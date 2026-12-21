@@ -15,8 +15,8 @@ return new class extends Migration
             $table->string('api', 64);
             $table->json('scopes');
             $table->char('text_hash', 64);
-            $table->timestamp('first_granted_at');
-            $table->timestamp('last_granted_at');
+            $table->dateTime('first_granted_at');
+            $table->dateTime('last_granted_at');
             $table->timestamp('last_used_at')->nullable();
             $table->timestamp('revoked_at')->nullable()->index();
             $table->timestamps();
