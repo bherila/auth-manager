@@ -83,13 +83,14 @@
             @endif
         </section>
 
-        <section id="passkeys" aria-labelledby="passkeys-heading" class="scroll-mt-20 rounded-xl border border-border bg-card p-6">
-            <h2 id="passkeys-heading" class="text-lg font-semibold">Passkeys</h2>
-            <p class="text-muted-foreground my-3 text-sm">Passkeys belong to the domain where you register them. They are never copied between providers. @if ($required)Check your recovery options above before removing a passkey.@else {{ $person->password_removed_at ? 'Add another passkey or set a password before removing the last one.' : 'Keep access to your email or password before removing a passkey.' }}@endif</p>
+        {{-- PasskeySection draws its own card, so this section adds none. --}}
+        <section id="passkeys" aria-labelledby="passkeys-heading" class="scroll-mt-20 space-y-2">
+            <h2 id="passkeys-heading" class="sr-only">Passkeys</h2>
             <div id="passkey-management-mount">
-                <div class="bg-muted h-24 animate-pulse rounded-md" aria-hidden="true"></div>
+                <div class="bg-card border-border h-48 animate-pulse rounded-xl border" aria-hidden="true"></div>
             </div>
             <noscript><p class="text-sm">Enable JavaScript to manage passkeys.</p></noscript>
+            <p class="text-muted-foreground px-1 text-xs">Passkeys belong to the domain where you register them. They are never copied between providers. @if ($required)Check your recovery options above before removing a passkey.@else {{ $person->password_removed_at ? 'Add another passkey or set a password before removing the last one.' : 'Keep access to your email or password before removing a passkey.' }}@endif</p>
         </section>
 
         @if ($required === null)
