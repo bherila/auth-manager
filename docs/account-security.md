@@ -24,6 +24,8 @@ An instance can change both sign-in methods; see [Sign-in methods](deployment.md
 
 Email-code requests are limited independently to three per normalized email address per five minutes and ten per IP per minute. Limits run before lookup, including for unknown and disabled addresses. Successful request responses always contain an opaque 64-character attempt token; throttled responses always use the same JSON error shape and retry headers. Only eligible accounts receive mail.
 
+Password sign-in has three limits. Five wrong passwords for an address from one IP lock that pair for 15 minutes (`BHERILA_AUTH_THROTTLE_*`). One IP may submit 20 passwords a minute. One address takes 30 wrong passwords in five minutes from all IPs together, whether or not it has an account; a correct password and an attempt the lockout refused don't count toward it. Each answers on the sign-in form with the seconds to wait. Passkeys, emailed codes and password resets have their own limits, so they keep working.
+
 ## Trusted browsers
 
 An instance that requires a code after the password can let people skip it on a browser they've already confirmed; see [Sign-in methods](deployment.md#sign-in-methods). It is off by default. When it's on, the code step offers a choice, unchecked by default, not to be asked again on this browser.

@@ -137,23 +137,44 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        $address = static function (Request $request): string {
+            $input = $request->input('email');
+
+            return hash('sha256', mb_strtolower(trim(is_string($input) ? $input : '')));
+        };
+
+        // Password sign-in, on top of the lockout the controller applies to an address and IP
+        // together (5 wrong passwords in 15 minutes). Per IP, 20 a minute, as submitting an address
+        // allows. Per address, 30 wrong passwords in 5 minutes from everywhere: a correct password and
+        // a request the lockout already refused do not count, so one IP adds at most 5 and cannot use
+        // the budget up alone. It clears within 5 minutes, and passkeys, emailed codes and resets are
+        // never affected.
+        RateLimiter::for('auth-manager.password-login', static function (Request $request) use ($address): array {
+            $blocked = static fn (Request $request, array $headers) => back(fallback: route('auth-manager.login'))
+                ->withErrors(['email' => "Too many sign-in attempts. Please try again in {$headers['Retry-After']} seconds."])
+                ->withInput($request->only('email', 'remember'))
+                ->withHeaders($headers);
+
+            return [
+                Limit::perMinute(20)->by('password-login-ip:'.$request->ip())->response($blocked),
+                Limit::perMinutes(5, 30)->by('password-login-address:'.$address($request))
+                    ->after(static fn (): bool => $request->attributes->getBoolean(LoginController::PASSWORD_REJECTED))
+                    ->response($blocked),
+            ];
+        });
+
         // Self-service password reset. The address budgets apply whether or not an account
         // exists, so being throttled reveals nothing about the address.
         $resetBlocked = static fn (Request $request, array $headers) => back()
             ->withErrors(['email' => 'Too many password reset attempts. Please try again later.'])
             ->withHeaders($headers);
-        $resetAddress = static function (Request $request): string {
-            $input = $request->input('email');
-
-            return hash('sha256', mb_strtolower(trim(is_string($input) ? $input : '')));
-        };
         RateLimiter::for('auth-manager.password-reset-request', static fn (Request $request): array => [
             Limit::perMinute(10)->by('password-reset-request-ip:'.$request->ip())->response($resetBlocked),
-            Limit::perMinutes(5, 3)->by('password-reset-request-address:'.$resetAddress($request))->response($resetBlocked),
+            Limit::perMinutes(5, 3)->by('password-reset-request-address:'.$address($request))->response($resetBlocked),
         ]);
         RateLimiter::for('auth-manager.password-reset', static fn (Request $request): array => [
             Limit::perMinute(10)->by('password-reset-ip:'.$request->ip())->response($resetBlocked),
-            Limit::perMinutes(5, 10)->by('password-reset-address:'.$resetAddress($request))->response($resetBlocked),
+            Limit::perMinutes(5, 10)->by('password-reset-address:'.$address($request))->response($resetBlocked),
         ]);
 
         // Brevo's API transport (Symfony bridge), so MAIL_MAILER=brevo or =hybrid works. An unset
