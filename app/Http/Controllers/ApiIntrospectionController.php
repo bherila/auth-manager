@@ -21,15 +21,18 @@ final class ApiIntrospectionController
         if ($request->query() || $request->getContentTypeFormat() !== 'form' || strlen($request->getContent()) > 16384) {
             return $this->error('invalid_request', 400);
         }
-        $failures = 'api-introspection-failures:'.$request->ip();
-        if (RateLimiter::tooManyAttempts($failures, 30)) {
-            return $this->busy(RateLimiter::availableIn($failures));
-        }
+        // Checked first, so other callers' failures from a shared address never refuse a valid
+        // credential. It costs a lookup and one SHA-256 of a bounded secret, and the route's own
+        // throttle bounds every caller.
         $credential = $credentials->authenticate($request);
         if ($credential === false) {
             return $this->error('invalid_request', 400);
         }
         if ($credential === null) {
+            $failures = 'api-introspection-failures:'.$request->ip();
+            if (RateLimiter::tooManyAttempts($failures, 30)) {
+                return $this->busy(RateLimiter::availableIn($failures));
+            }
             RateLimiter::hit($failures, 60);
 
             return $this->error('invalid_client', 401, $request->headers->has('Authorization')

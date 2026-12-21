@@ -120,9 +120,9 @@ unchanged. A credential learns nothing about another API's tokens: those answer
 eligibility; the application checks its own on the operations that introspect.
 A disabled API answers 503 with `Retry-After`. Each credential may make
 `AUTH_MANAGER_API_INTROSPECTION_PER_MINUTE` calls a minute (600 by default);
-beyond that, and after repeated failed authentication from one address, the
-endpoint answers 429 with `Retry-After`, which the application treats as a
-source that cannot answer. Rotate a credential by adding the new entry,
+beyond that, the endpoint answers 429 with `Retry-After`, which the application
+treats as a source that cannot answer. Repeated failed authentication from one
+address also gets 429, but never refuses a valid credential from that address. Rotate a credential by adding the new entry,
 updating the application, then removing the old entry.
 
 ## Personal tokens
