@@ -1,6 +1,7 @@
 <?php
 
 use BWH\AuthManager\Services\ApiAuthorization\ApiCatalog;
+use BWH\AuthManager\Services\ApiAuthorization\ApiIntrospectionCredentials;
 use BWH\AuthManager\Support\AuthManagerProfile;
 use BWH\AuthManager\Support\Mount;
 use BWH\AuthManager\Support\TestLoginAddresses;
@@ -233,6 +234,12 @@ return [
         $issuer, env('AUTH_MANAGER_API_CATALOG'), env('AUTH_MANAGER_API_CATALOG_JSON'),
         $profile === AuthManagerProfile::ResourceServer ? $resource : null,
     ),
+    // One introspection credential per API, JSON keyed by client ID: {"api", "secret_sha256"}.
+    // Create entries with `auth-manager:apis:introspection-credential`; never put them in the catalog.
+    'api_introspection' => [
+        'credentials' => ApiIntrospectionCredentials::load(env('AUTH_MANAGER_API_INTROSPECTION_CREDENTIALS')),
+        'per_minute' => (int) env('AUTH_MANAGER_API_INTROSPECTION_PER_MINUTE', 600),
+    ],
     'resource' => $resource,
     'scopes' => $profile->scopes(),
     'resource_required_scopes' => $profile->resourceRequiredScopes(),

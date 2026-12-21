@@ -51,10 +51,7 @@ final readonly class AgentAccess
             foreach ($api['resources'] as $resource) {
                 if ($resource['identifier'] === $id && ($resource['scopes'] ?? []) === ['mcp:use']
                     && ($resource['requires'] ?? []) === ['mcp:use']) {
-                    return [
-                        'api' => $key, 'resource' => $id, 'definition' => $api,
-                        'policy_hash' => hash('sha256', serialize([config('auth-manager.issuer'), $key, $api])),
-                    ];
+                    return ['api' => $key, 'resource' => $id, 'definition' => $api, 'policy_hash' => self::policyHash($key, $api)];
                 }
             }
         }
@@ -62,6 +59,13 @@ final readonly class AgentAccess
         return null;
     }
 
+    /** Any change to an API's catalog entry ends the grants made under it. */
+    public static function policyHash(string $key, array $api): string
+    {
+        return hash('sha256', serialize([config('auth-manager.issuer'), $key, $api]));
+    }
+
+    /** Asks only the provider's own records, never an application endpoint. */
     public function eligible(User $user, array $target): bool
     {
         abort_unless($this->recovery->current(), 503, '', ['Retry-After' => '60']);

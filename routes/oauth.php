@@ -10,6 +10,7 @@ use BWH\Auth\Http\Middleware\EnsureOAuthServerEnabled;
 use BWH\Auth\Http\Middleware\RequireActiveUser;
 use BWH\AuthManager\Http\Controllers\AgentOAuthController;
 use BWH\AuthManager\Http\Controllers\ApiCatalogController;
+use BWH\AuthManager\Http\Controllers\ApiIntrospectionController;
 use BWH\AuthManager\Http\Controllers\ApiKeysController;
 use BWH\AuthManager\Http\Controllers\EndSessionController;
 use BWH\AuthManager\Http\Controllers\OAuthAuthorizationController;
@@ -86,6 +87,7 @@ if (AgentAccess::enabled()) {
         Route::post('register', 'register')->middleware('throttle:10,60,agent-register')->name('register');
         Route::post('token', 'token')->middleware('throttle:90,1,agent-token')->name('token');
         Route::post('revoke', 'revoke')->middleware('throttle:30,1,agent-revoke')->name('revoke');
+        Route::post('introspect', ApiIntrospectionController::class)->middleware('throttle:auth-manager.api-introspection')->name('introspect');
         Route::middleware([Mount::webMiddleware(), EnforceAuthenticationRequest::class,
             EnsureOAuthSessionIsFullyAuthenticated::class, RequireActiveUser::class])->group(function (): void {
                 Route::get('authorize', 'authorize')->middleware('throttle:30,1,agent-authorize')->name('authorize');

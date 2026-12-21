@@ -49,12 +49,46 @@ an API by disabling its catalog entry. Requests to renew then return 503.
 
 People can disconnect at the issuer's `/oauth/agents/connections`.
 Disconnecting stops renewal. Already issued access tokens can last until
-expiry. No issuer change removes the application's own permissions checks.
+expiry, unless the application introspects them.
+
+## Introspection
+
+An application that must see a disconnect, a disabled account or a credential
+change before the token expires asks `POST /oauth/agents/introspect`
+(RFC 7662), advertised as `introspection_endpoint` in the metadata. Each API has
+its own credential:
+
+1. Run `php artisan auth-manager:apis:introspection-credential {api}`. It stores
+   nothing. It prints a JSON entry and, once, the client ID and secret.
+2. Add the entry to the provider's `AUTH_MANAGER_API_INTROSPECTION_CREDENTIALS`,
+   a JSON object keyed by client ID that holds only the secret's SHA-256. Rebuild
+   configuration and run `auth-manager:apis:check`, which names entries that are
+   malformed or point at an API the catalog does not define.
+3. Give the client ID and secret to the application through its own secret
+   store. It authenticates with HTTP Basic or `client_id` and `client_secret` in
+   the form, never both.
+
+A token is active only while its connection exists and is unexpired, its
+client is still bound to the same person, the account can sign in, the
+credential generation and recovery epoch match, and the API's catalog entry is
+unchanged. A credential learns nothing about another API's tokens: those answer
+`active: false`. Introspection never calls the application back for its
+eligibility; the application checks its own on the operations that introspect.
+A disabled API answers 503 with `Retry-After`. Each credential may make
+`AUTH_MANAGER_API_INTROSPECTION_PER_MINUTE` calls a minute (600 by default);
+beyond that, and after repeated failed authentication from one address, the
+endpoint answers 429 with `Retry-After`, which the application treats as a
+source that cannot answer. Rotate a credential by adding the new entry,
+updating the application, then removing the old entry.
+
+## Rollback
+
+No issuer change removes the application's own permissions checks.
 To roll back, revert application discovery first, turn off the flag and
 rebuild configuration and routes. Keep the tables and keys. Turning the flag
 off pauses issuance and does not permanently revoke existing grants.
 
-This pilot excludes sensitive operations, application callbacks for scope
+This pilot excludes application callbacks for scope
 eligibility, personal tokens, legacy aliases and REST permissions. Keep
 applications needing those features on their current issuers. See the
 [full design](api-authorization.md) for the remaining migration work.

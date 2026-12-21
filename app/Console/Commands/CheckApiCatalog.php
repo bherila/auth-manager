@@ -20,6 +20,13 @@ final class CheckApiCatalog extends Command
         $registered = $schema->hasTable($application->getTable())
             ? $application->newQuery()->pluck('key')->all() : null;
         $errors = ApiCatalog::releaseErrors($catalog, $registered, now('UTC')->toDateString());
+        $credentials = config('auth-manager.api_introspection.credentials');
+        $errors = [...$errors, ...$credentials['errors']];
+        foreach ($credentials['clients'] as $client) {
+            if (! isset($catalog['apis'][$client['api']])) {
+                $errors[] = $client['api'].': introspection credential for an API the catalog does not define';
+            }
+        }
         foreach ($errors as $error) {
             $this->error($error);
         }
