@@ -110,17 +110,20 @@ final readonly class PersonalTokens
         });
     }
 
-    /** Revoke one of the person's own unexpired tokens. Returns whether there was one. */
-    public function revoke(User $user, string $id, Request $request): bool
+    /**
+     * Revoke one of the person's unexpired tokens, for them or for an administrator acting on
+     * their account. Returns whether there was one.
+     */
+    public function revoke(User $user, string $id, Request $request, ?User $administrator = null): bool
     {
-        return DB::transaction(function () use ($user, $id, $request): bool {
+        return DB::transaction(function () use ($user, $id, $request, $administrator): bool {
             $record = ApiPersonalToken::whereKey($id)->where('user_id', $user->id)->where('expires_at', '>', now())
                 ->lockForUpdate()->first();
             if (! $record) {
                 return false;
             }
             $record->delete();
-            $this->audit($request, $user, $record, self::REVOKED_EVENT);
+            $this->audit($request, $user, $record, self::REVOKED_EVENT, administrator: $administrator);
 
             return true;
         });
@@ -131,11 +134,11 @@ final readonly class PersonalTokens
      *
      * @param  array<string, string>  $more
      */
-    private function audit(Request $request, User $user, ApiPersonalToken $token, string $event, array $more = []): void
+    private function audit(Request $request, User $user, ApiPersonalToken $token, string $event, array $more = [], ?User $administrator = null): void
     {
         AuthAuditLog::create([
-            'user_id' => $user->getKey(), 'acting_user_id' => $user->getKey(), 'email' => $user->email,
-            'event' => $event, 'succeeded' => true,
+            'user_id' => $user->getKey(), 'acting_user_id' => ($administrator ?? $user)->getKey(), 'email' => $user->email,
+            'event' => $event, 'succeeded' => true, 'auth_method' => $administrator ? 'admin' : null,
             'ip_address' => ClientIp::resolve($request), 'user_agent' => $request->userAgent(),
             'session_id' => $request->session()->getId(),
             'metadata' => ['api' => $token->api, 'token_id' => $token->id, 'scopes' => $token->scopes,

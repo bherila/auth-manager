@@ -236,7 +236,8 @@ find ./audit-window -name '*.jsonl.gz' -print0 | xargs -0 gzip -dc \
           "linked_identity_bound", "linked_identity_unlinked",
           "sign_in_rule_created", "sign_in_rule_updated", "sign_in_rule_deleted",
           "identity_provider_created", "identity_provider_updated", "identity_provider_deleted",
-          "emergency_access_designated", "emergency_access_removed"))' \
+          "emergency_access_designated", "emergency_access_removed",
+          "api_clients_revoked", "api_consent_revoked"))' \
   | sort -u > changes.jsonl
 ```
 

@@ -170,6 +170,44 @@ reached their own time limit meanwhile, were revoked, or whose code or refresh
 token was replayed: a replay ends the connection even while the API is off.
 If every API is off, the key set at `/.well-known/jwks.json` answers 404 too.
 
+## Administration
+
+Provider administrators have **Administration > API clients**
+(`/admin/api-clients`). Popular clients register again for every person and
+server, so the page groups registrations by fingerprint: the client's
+`software_id`, or its name when it sent none, with its redirect URIs (loopback
+ports ignored) and authentication method. Each entry counts registrations bound
+to a person, people with a connection that can still renew, unbound
+registrations (removed within a day) and registrations in the last day. A client
+writes all of this about itself: a fingerprint groups registrations and proves
+nothing about who made them.
+
+- **Revoke a client for everyone** from its entry. This deletes every
+  registration with the fingerprint and the consents and grants made for it. It
+  is audited once, as `api_clients_revoked`, with the fingerprint and counts.
+- **Refuse a client's future registrations** by adding its fingerprint to
+  `AUTH_MANAGER_API_DENIED_CLIENTS`, separated by commas, and rebuilding
+  configuration. Registration then answers 400 `invalid_client_metadata`. An
+  entry that is not a fingerprint is ignored, and the page says how many are.
+  Existing registrations keep working until revoked, so do both to remove a
+  client: deny it first. A client that changes its name, `software_id` or
+  redirect URIs has another fingerprint.
+- **See and revoke one person's API access** from the client's entry or from
+  the person's page under People (`/admin/users/{id}/api-access`): their
+  connections and personal tokens with API, scopes, dates and last use, never
+  the token. Revoking one is audited as `api_consent_revoked` or
+  `api_token_revoked` with the acting administrator. Revoking everything records
+  each, then the counts as `api_access_revoked`.
+
+Every revocation needs a recent sign-in. The pages also work while
+`AUTH_MANAGER_API_AGENTS` is off, because connections made before resume when it
+is switched on again. An access token already issued lasts until it expires,
+unless the application introspects it.
+
+Registrations made by an earlier release have no stored fingerprint and no
+`software_id`. The page fingerprints them by name when it opens, up to 1,000 at
+a time, and revoking a client fingerprints any that are left.
+
 ## Rollback
 
 No issuer change removes the application's own permissions checks.

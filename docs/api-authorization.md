@@ -571,7 +571,9 @@ person who completes an authorization with it**:
   with one fingerprint (for example one per API). The fingerprint is therefore used only to
   group the connections page, aggregate administrator views, count per-person caps and apply
   the denylist. Binding never deletes, revokes or folds another registration, and consent never
-  moves between clients.
+  moves between clients. Implemented for the administrator views and the denylist. The method is
+  always `none`, since every dynamic client is registered public. A `software_id` that is not a
+  string of up to 255 printable characters counts as absent.
 - **Clean-up of idle duplicates:** a registration a person owns that has had no live lineage
   for 7 days, while they own another with the same fingerprint that has one, is deleted and
   audited (`dynamic_client_pruned`). Any bound registration with no live lineage for 30 days is
@@ -579,7 +581,7 @@ person who completes an authorization with it**:
   anonymous callers would then share one unbound registration, and the first to bind would
   take it from the others. Implemented: the 30-day rule, hourly, in batches of 500 with one
   audit event per registration (the person, the client ID and the reason `idle`). The
-  seven-day rule waits for fingerprints. Expired unbound registrations have no owner and are
+  seven-day rule is not implemented yet. Expired unbound registrations have no owner and are
   not audited.
 
 **Why binding cannot be used to steal tokens.** Binding needs a valid authorization code
@@ -755,6 +757,12 @@ registrations. They can also list and revoke a person's connections. An API can 
 off by `AUTH_MANAGER_APIS_DISABLED=<key>,…` in deployment configuration as a kill switch;
 that refuses authorization, refresh, introspection, and personal-token creation and use for it
 at once, and drops it from its public catalog document and the offered scopes.
+
+The administrator views, revocation and `AUTH_MANAGER_API_DENIED_CLIENTS` are implemented, at
+`/admin/api-clients` and `/admin/users/{id}/api-access` ([operator guide](agent-pilot.md#administration)).
+The page shows each entry's fingerprint, a SHA-256, which is what the denylist takes; a denied
+client gets `invalid_client_metadata`. Revoking a fingerprint deletes its registrations, and is
+audited once with its counts (`api_clients_revoked`).
 
 The kill switch is implemented. It acts like `enabled: false` in the catalog entry, without
 editing the catalog. No lineage, consent or personal token ends because of it: refresh and
@@ -1029,11 +1037,11 @@ behind each provider capability.
 | P5 | Consent store, consent screen from catalog text, `user_access` policy, first-party skip rule. | P4 |
 | P6 | Refresh rules: lineage reuse revocation, idle/absolute limits, refusal checks. Includes an explicit **lineage cutover** step: refresh tokens issued before lineages are recorded for an API are either assigned a lineage at their next refresh (with the credential generation and authentication context they already carry) or retired, chosen and tested before any lineage-dependent revocation is relied on. | P4 |
 | P6a | `user_access: application`: eligibility operation on the application-access channel, authorize-time check and no-consent page, refresh-time check with lineage revocation, scope narrowing, personal-token creation check. Implemented. | P5, P6 |
-| P7 | Account connections page (implemented), administrator views, instance-wide client revocation, API kill switch (implemented). | P5 |
+| P7 | Account connections page (implemented), administrator views, instance-wide client revocation, API kill switch. Implemented. | P5 |
 | P8 | Per-API introspection credentials and `active` rules for API tokens, including `active: false` for another API's token; introspection never calls an eligibility endpoint. | P4 |
 | P9 | Personal tokens: issuance page, opaque format, introspection path, connection-scope refusals. | P8 |
 | P10 | DCR hardening: redirect rules, caps, pruning. | — |
-| P10a | User-scoped registrations: set-once owner at code exchange, removal of non-owner consents, owner-only authorization, per-person caps, fingerprint grouping and idle-duplicate clean-up, grouped connections page, administrator aggregates and denylist; tests that a dynamic client never receives a sign-in token on either profile. | P5, P10 |
+| P10a | User-scoped registrations: set-once owner at code exchange, removal of non-owner consents, owner-only authorization, per-person caps, fingerprint grouping (implemented) and idle-duplicate clean-up, grouped connections page, administrator aggregates and denylist (implemented with P7); tests that a dynamic client never receives a sign-in token on either profile. | P5, P10 |
 | P11 | Remove the synthesized catalog and the `resource` profile once unused. | migrations |
 | P12 | Local development instance: a Dockerfile and compose service that relying applications' development environments can run beside themselves, seeded from committed fixtures with a synthetic person, the application's sign-in client, its catalog fragment and a development-only signing key. All provider configuration comes from the environment the container is given; nothing on the host is edited by hand. | P1, P3 |
 

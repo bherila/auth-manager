@@ -5,6 +5,7 @@ use BWH\AuthManager\Http\Controllers\AccessGroupAdminController;
 use BWH\AuthManager\Http\Controllers\AccessInvitationController;
 use BWH\AuthManager\Http\Controllers\AccessListAdminController;
 use BWH\AuthManager\Http\Controllers\AccountSettingsController;
+use BWH\AuthManager\Http\Controllers\ApiClientAdminController;
 use BWH\AuthManager\Http\Controllers\ApplicationAccessController;
 use BWH\AuthManager\Http\Controllers\ApplicationIconAdminController;
 use BWH\AuthManager\Http\Controllers\ApplicationRegistryController;
@@ -112,6 +113,26 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
     Route::get('/admin/identity-lifecycle', [IdentityLifecycleController::class, 'page'])->name('admin.identity-lifecycle');
     Route::get('/admin/mail-delivery', [MailDeliveryController::class, 'page'])->name('admin.mail-delivery');
     Route::get('/admin/audit-log', [AuditLogController::class, 'page'])->name('admin.audit-log');
+    // Clients and tokens that use the instance's APIs (docs/agent-pilot.md, "Administration").
+    Route::controller(ApiClientAdminController::class)->group(function (): void {
+        Route::prefix('/admin/api-clients')->group(function (): void {
+            Route::get('/', 'index')->middleware('throttle:60,1,auth-manager.admin.api-clients')->name('admin.api-clients');
+            Route::get('/{fingerprint}', 'show')->where('fingerprint', '[0-9a-f]{64}')
+                ->middleware('throttle:60,1,auth-manager.admin.api-clients.show')->name('admin.api-clients.show');
+            Route::post('/{fingerprint}/revoke', 'revoke')->where('fingerprint', '[0-9a-f]{64}')
+                ->middleware('throttle:10,1,auth-manager.admin.api-clients.revoke')->name('admin.api-clients.revoke');
+        });
+        Route::prefix('/admin/users/{user}/api-access')->group(function (): void {
+            Route::get('/', 'person')->whereNumber('user')
+                ->middleware('throttle:60,1,auth-manager.admin.api-access')->name('admin.users.api-access');
+            Route::post('/revoke', 'revokePerson')->whereNumber('user')
+                ->middleware('throttle:10,1,auth-manager.admin.api-access.revoke')->name('admin.users.api-access.revoke');
+            Route::post('/connections/{id}/revoke', 'revokeConnection')->whereNumber('user')->whereUuid('id')
+                ->middleware('throttle:30,1,auth-manager.admin.api-access.connection')->name('admin.users.api-access.connection');
+            Route::post('/tokens/{id}/revoke', 'revokeToken')->whereNumber('user')->whereUuid('id')
+                ->middleware('throttle:30,1,auth-manager.admin.api-access.token')->name('admin.users.api-access.token');
+        });
+    });
 
     Route::prefix('/api/admin')->group(function (): void {
         Route::get('/applications', [ApplicationRegistryController::class, 'index'])->name('admin.applications.index');

@@ -67,7 +67,8 @@ final class ClientFingerprint
     /** @return list<string> */
     private static function configured(): array
     {
-        $entries = array_map(static fn (string $entry): string => strtolower(trim($entry)), explode(',', (string) config('auth-manager.api_denied_clients')));
+        $value = config('auth-manager.api_denied_clients');
+        $entries = array_map(static fn (string $entry): string => strtolower(trim($entry)), explode(',', is_string($value) ? $value : ''));
 
         return array_values(array_unique(array_filter($entries, static fn (string $entry): bool => $entry !== '')));
     }

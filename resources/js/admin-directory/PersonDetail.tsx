@@ -237,6 +237,10 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
             revision={[user.status, user.roles.join(','), user.client_ids.join(','), user.group_ids.join(','), applied].join('|')} />
         </Section>
 
+        <Section id={`${key}-api-access`} title="API access" description="Agents this person connected and personal tokens they created. They can be revoked there.">
+          <a className="text-sm underline" href={appPath(`/admin/users/${user.id}/api-access`)}>See connections and tokens</a>
+        </Section>
+
         {unregistered.length > 0 ? (
           <Section
             id={`${key}-applications`}
