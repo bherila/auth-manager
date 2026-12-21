@@ -31,7 +31,7 @@
     @if($apis === [])
         <p>No API you can use offers personal tokens.</p>
     @elseif(! $recent)
-        <p>To create a token, <a class="underline" href="{{ route('auth-manager.api-tokens.index', ['max_age' => \BWH\AuthManager\Http\Controllers\ApiTokensController::RECENT_SIGN_IN]) }}">sign in again</a>.</p>
+        <p>To create a token, <a class="underline" href="{{ route('auth-manager.api-tokens.index', ['max_age' => \BWH\AuthManager\Support\FreshSignIn::seconds()]) }}">sign in again</a>.</p>
     @elseif(count($tokens) >= $limit)
         <p>You have {{ $limit }} tokens. Revoke one to create another.</p>
     @else

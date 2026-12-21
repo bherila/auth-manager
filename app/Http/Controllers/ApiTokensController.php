@@ -7,6 +7,7 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\ApiAuthorization\PersonalTokens;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
+use BWH\AuthManager\Support\FreshSignIn;
 use BWH\AuthManager\Support\Mount;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -17,9 +18,6 @@ use InvalidArgumentException;
 /** A person's personal API tokens (docs/api-authorization.md, section 5). */
 final class ApiTokensController
 {
-    /** Creating a long-lived secret needs a sign-in within this many seconds. */
-    public const RECENT_SIGN_IN = 900;
-
     private const HEADERS = [
         'Cache-Control' => 'private, no-store',
         'Pragma' => 'no-cache',
@@ -36,7 +34,7 @@ final class ApiTokensController
     {
         $user = $request->user();
         if (! $this->recent($request, $user)) {
-            return redirect()->to(Mount::path('/settings/api-tokens').'?max_age='.self::RECENT_SIGN_IN, 303);
+            return redirect()->to(Mount::path('/settings/api-tokens').'?max_age='.FreshSignIn::seconds(), 303);
         }
         $validator = Validator::make($request->post(), [
             'name' => ['required', 'string', 'max:100'],
@@ -85,6 +83,7 @@ final class ApiTokensController
     {
         $context = AuthenticationContext::for($request, $user);
 
-        return $context !== null && $context['auth_time'] >= now()->timestamp - self::RECENT_SIGN_IN;
+        // Creating a long-lived secret needs a sign-in within the instance's fresh window.
+        return $context !== null && FreshSignIn::fresh($context['auth_time']);
     }
 }
