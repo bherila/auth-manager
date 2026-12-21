@@ -18,7 +18,9 @@ return new class extends Migration
             $table->char('token_hash', 64)->unique();
             $table->unsignedBigInteger('credential_version');
             $table->unsignedBigInteger('recovery_epoch');
-            $table->timestamp('expires_at')->index();
+            // DATETIME: MariaDB can give the first TIMESTAMP column ON UPDATE CURRENT_TIMESTAMP,
+            // and recording a use must not expire the token.
+            $table->dateTime('expires_at')->index();
             $table->timestamp('last_used_at')->nullable();
             $table->timestamps();
         });
