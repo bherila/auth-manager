@@ -2,8 +2,8 @@
 
 **Status: Approved (owner, 2026-10-27)**, after an independent adversarial review (see Review dispositions). The sign-in authentication
 context (P2, except catalog requirements) and the catalog loader, checker and
-public metadata (P1), the API signing key set (P3), consent records (P5), refresh lineages (P6), per-API introspection (P8) and personal tokens (P9) are implemented.
-An opt-in pilot issues tokens for MCP resources under `open` or `granted` user access; P5's
+public metadata (P1), the API signing key set (P3), consent records (P5), refresh lineages (P6), application-owned eligibility (P6a), per-API introspection (P8) and personal tokens (P9) are implemented.
+An opt-in pilot issues tokens for MCP resources under every user-access policy; P5's
 first-party skip waits for static API clients, which no flow issues yet.
 The wider catalog rollout below remains planned. This replaces the direction of #68
 (retire the `resource` profile): its pieces become the starting point instead.
@@ -334,6 +334,7 @@ federation window suspends refresh without consuming the token.
   suspended account, an expired federation window, a paused application or withdrawn
   `granted` access refuse with `invalid_grant` without consuming the token, so the same
   refresh token works again once the condition clears, until the idle or absolute limit.
+  An application's own refusal under `user_access: application` deletes it (section 3).
   Reuse is audited (`api_grant_reuse_revoked`, with whether a code or a refresh token was
   replayed).
 - **Lineage cutover (decided).** Every API grant has been a lineage since the pilot's first
@@ -342,6 +343,11 @@ federation window suspends refresh without consuming the token.
   tokens, including the synthesized legacy API's, are retired: the API token endpoint refuses
   their format, and moving such an API to RFC 9068 tokens is a release with a reconnect
   (section 6).
+- **The application is asked before the transaction, never inside it.** The transaction locks
+  the person, the client and the lineage, and may be retried. So a refresh that would otherwise
+  succeed asks first, then repeats every check under lock and applies the answer only to the
+  question that was asked. A spent token is never asked about: it revokes the lineage even
+  while the application is down. If the grant changed in between, the answer is dropped (503).
 - When the provider cannot decide (the application's eligibility answer is unavailable, the
   API is disabled by a catalog error), the token endpoint answers HTTP 503 with `Retry-After`
   rather than an OAuth error code, and the refresh token is not consumed. Clients are expected
@@ -613,7 +619,10 @@ subset of X it allows now, or none, with a reason code.
 - At every refresh, before a new access token is issued. A positive answer may be cached for
   at most 60 seconds per (subject, API, scope set), so a burst of refreshes is one call; a
   negative answer is never cached.
-- When a person creates a personal token for the API.
+- When a person approves the consent screen, which may be ten minutes old. Declining asks
+  nothing, and nor does the code exchange that follows.
+- When a person creates a personal token for the API, for the scopes they chose. Listing the
+  offered APIs asks nothing.
 
 **Never from introspection.** Introspection is called by the API's own application, so asking
 that application's eligibility endpoint from inside it would be a call back into the caller,
@@ -635,6 +644,13 @@ absolute lifetime while every call is refused.
 | None allowed, or a `requires` scope (such as the connection scope) withheld | No consent offered (below) | `invalid_grant`; the lineage is revoked and audited (`api_eligibility_revoked`) |
 | No usable answer (timeout, error, malformed, or not matching the request it answers) | "Temporarily unavailable" page; no consent, no code | HTTP 503 with `Retry-After`; the refresh token is **not** consumed and the lineage is kept, so a later refresh can succeed |
 
+If the answer at approval no longer covers what the screen showed, the person sees the screen
+again with what is left, or the page for a refusal. A personal token is never narrowed: a
+withheld scope refuses its creation, and so does the lack of a usable answer.
+
+Only a valid answer refuses anyone. Every other status, 403, 404 and 429 included, a timeout, a
+malformed or mismatched answer and a provider-side misconfiguration are all "no usable answer".
+
 Narrowing never widens: if the application later allows more, the client gets it only through
 a new authorization and consent. Narrowing below a resource's `requires` set is treated as
 ineligible rather than issuing a token the resource would refuse.
@@ -642,8 +658,9 @@ ineligible rather than issuing a token the resource would refuse.
 **When eligibility fails at authorize** the provider shows its own page, not a consent
 screen: "Your account does not have access to *API* in *Application*. Ask its administrator."
 The reason code (`not_provisioned`, `not_permitted`, `suspended`) selects fixed provider copy;
-application-supplied text is never rendered. One button returns to the client with
-`error=access_denied`. Nothing is recorded as consent.
+application-supplied text is never rendered. One button, bound to the session and usable once
+like the consent form, returns to the client with `error=access_denied`. Nothing is recorded
+as consent.
 
 **Transport: reuse the signed application-access channel.** The provider already signs
 requests to each application with that application's own key (`application-access+jwt`:
@@ -655,13 +672,15 @@ in deployment configuration, never follows redirects, bounds the response and fa
 invitation application, because refresh happens without a provider session; the actor is the
 provider itself, and the subject is a parameter. It ships as an additive contract revision
 that an application opts into by naming it in its delegated-access entry; an API with
-`user_access: application` whose application has not opted in fails catalog validation.
+`user_access: application` whose application has not opted in, or has no signing key of its
+own, fails `apis:check`; at run time it issues nothing. The instance-wide fallback key never
+signs this question, and the assertion's subject is its issuer.
 
 Requests are signed; **responses are not**. Their trust rests on TLS to an endpoint pinned in
 deployment configuration, no redirects, a bounded body, and the contract's echo rule: an
 answer must repeat the operation, subject, API and request nonce it answers, or it is
-unusable. The deadline is a transport parameter per operation (`deadline_ms`), two seconds for
-`eligibility` because it sits on the token endpoint, against ten for writes.
+unusable. The deadline depends on the operation: two seconds in all, connection included, for
+`eligibility` because it sits on the token endpoint, against ten for the others.
 
 **Rejected: the application pushes an eligible-subjects list.** It needs a new authenticated
 write endpoint at the provider (runtime state an application credential can change, which the
@@ -857,8 +876,12 @@ Provisioning that instance is an infrastructure prerequisite of P6a, P8, P9, L4 
 | Relying | Personal-token introspection results, keyed by token hash | 60 seconds active, 10 seconds inactive |
 | Relying | Current-status checks for operations requiring a `sensitive` scope, keyed by `jti` | 30 seconds |
 | Relying | JWKS (key set from the last successful fetch, also held in process memory) | 10 minutes, served stale up to 6 hours |
-| Provider | Application eligibility answers (allow only), keyed by subject, API and scope set | 60 seconds |
+| Provider | Application eligibility answers (allowances of every scope asked, for refreshes only), keyed by resource, subject and scope set | 60 seconds |
 | Provider | Short lookups whose source is the provider's own database | Up to 60 seconds |
+
+The provider's store is `AUTH_MANAGER_API_CACHE_STORE`. Unset, nothing is kept and every refresh
+asks the application. `apis:check` refuses a store kept in the database or files, and one that is
+also the limiter's.
 
 Pending authorization state and rate limiters are not caches of an authoritative source and
 are outside this section; they keep their existing stores.
@@ -891,8 +914,9 @@ Rules:
   personal-token call and each operation requiring a `sensitive` scope introspects, and each
   refresh under `user_access: application` calls the application. The provider bounds this
   with a rate limit per API introspection credential (and per application for eligibility
-  calls), kept in a limiter store that is not the cache store, so the bound holds during the
-  outage. Calls beyond it get 429, which the relying side treats as a source that cannot
+  calls, `AUTH_MANAGER_API_ELIGIBILITY_PER_MINUTE`, 600 by default), kept in a limiter store that
+  is not the cache store, so the bound holds during the outage. An eligibility call beyond it is
+  not made and counts as no usable answer. Introspection beyond it gets 429, which the relying side treats as a source that cannot
   answer: sensitive operations and personal-token calls on a busy API are then refused until
   Redis returns, while ordinary JWT-validated calls are unaffected.
 - **The `database` and `file` cache stores are not configured for these caches**; the
@@ -973,7 +997,7 @@ behind each provider capability.
 | P4 | RFC 9068 issuance for catalog APIs: resource→API resolution, per-resource ceilings, per-API TTL, authorization-response `iss`. | P1, P3 |
 | P5 | Consent store, consent screen from catalog text, `user_access` policy, first-party skip rule. | P4 |
 | P6 | Refresh rules: lineage reuse revocation, idle/absolute limits, refusal checks. Includes an explicit **lineage cutover** step: refresh tokens issued before lineages are recorded for an API are either assigned a lineage at their next refresh (with the credential generation and authentication context they already carry) or retired, chosen and tested before any lineage-dependent revocation is relied on. | P4 |
-| P6a | `user_access: application`: eligibility operation on the application-access channel, authorize-time check and no-consent page, refresh-time check with lineage revocation, scope narrowing. | P5, P6 |
+| P6a | `user_access: application`: eligibility operation on the application-access channel, authorize-time check and no-consent page, refresh-time check with lineage revocation, scope narrowing, personal-token creation check. Implemented. | P5, P6 |
 | P7 | Account connections page, administrator views, instance-wide client revocation, API kill switch. | P5 |
 | P8 | Per-API introspection credentials and `active` rules for API tokens, including `active: false` for another API's token; introspection never calls an eligibility endpoint. | P4 |
 | P9 | Personal tokens: issuance page, opaque format, introspection path, connection-scope refusals. | P8 |
@@ -1089,7 +1113,7 @@ cache store a miss rather than a deny was reconciled with them.)
 | 10 | Introspection audience per route | Applied: provider answers inactive for another API's token; relying side compares `aud`/`resource` with the route's resource (sections 2, 10) |
 | 11 | Application-owned catalog source on a multi-application instance | Applied: the source declares the applications its pipeline deploys (`deployed_with`); APIs may belong only to those, validator-enforced; other applications may still be sign-in clients; policy bounded by release ceilings; instances serving independently deployed applications must use the operator's source (section 1) |
 | 12 | Alias protected-resource document must name the alias | Applied: it names the alias; unauthenticated alias requests are redirected (308) to the primary before any challenge; the alias route accepts primary tokens during its window (section 1) |
-| 13 | Eligibility "bad signature" without signed responses; deadline | Applied: responses are trusted through TLS, pinning and an echo rule; `deadline_ms` per operation (section 3) |
+| 13 | Eligibility "bad signature" without signed responses; deadline | Applied: responses are trusted through TLS, pinning and an echo rule; a deadline per operation (section 3) |
 | 14 | Token endpoint unavailability should be HTTP 503 | Applied: 503 with `Retry-After`; keeping refresh tokens on 5xx is an interoperability test (sections 2, 10) |
 | 15 | Loopback port matching; "no hijack" overstated | Applied: port-insensitive loopback matching, port excluded from fingerprints; rationale restated as no token theft, with the loopback first-binder case (section 3) |
 | 16 | A full unbound cap lets a flood evict fresh registrations | Applied: prune only entries older than 15 minutes, otherwise 429 (section 3) |

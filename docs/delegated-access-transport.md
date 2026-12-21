@@ -10,7 +10,7 @@ Responses echo version, application, and operation. Read, update and remove must
 
 ## Trust and rollout
 
-Configure the deployment-owned `delegated-access.applications` map with stable registry keys and exact HTTPS endpoints, normally through `AUTH_MANAGER_DELEGATED_ACCESS_APPLICATIONS` (comma-separated `key|https://endpoint|contract_version` entries). The list is validated when used, never while configuration loads. A malformed value disables delegated access only: no entry is partly honoured, every call is refused with `invalid_configuration` before anything is signed or sent, and the problem is reported once per request without the value. Check it with `php artisan auth-manager:delegated-access:check` before rebuilding the configuration cache. The step-by-step operator procedure is [connecting an application](connecting-an-application.md). Never derive management endpoints from registry launch URLs, OAuth redirect URIs, dynamic registrations, or browser input. Leave both environment flags off until the consumer adapter and protected browser flow are independently verified.
+Configure the deployment-owned `delegated-access.applications` map with stable registry keys and exact HTTPS endpoints, normally through `AUTH_MANAGER_DELEGATED_ACCESS_APPLICATIONS` (comma-separated `key|https://endpoint|contract_version` entries, optionally with `|eligibility`; see [eligibility](#eligibility)). The list is validated when used, never while configuration loads. A malformed value disables delegated access only: no entry is partly honoured, every call is refused with `invalid_configuration` before anything is signed or sent, and the problem is reported once per request without the value. Check it with `php artisan auth-manager:delegated-access:check` before rebuilding the configuration cache. The step-by-step operator procedure is [connecting an application](connecting-an-application.md). Never derive management endpoints from registry launch URLs, OAuth redirect URIs, dynamic registrations, or browser input. Leave both environment flags off until the consumer adapter and protected browser flow are independently verified.
 
 Use a dedicated RS256 key pair per application, separate from OAuth signing keys, listed in `AUTH_MANAGER_DELEGATED_ACCESS_KEYS` (`application|key-id|/absolute/private/key/path`). Writes are signed only with the application's own key; the instance-wide key ID and private-key path sign reads of applications without one. Consumers pin issuer, exact endpoint audience, application key, and a local key-ID/public-key map. No key discovery or redirects occur. Rotating one application's key can temporarily pin both of its public keys before switching its sender key ID.
 
@@ -20,11 +20,35 @@ Assertions use `typ: application-access+jwt`, RS256, exact issuer/audience/appli
 
 Writes additionally require the trusted actor-bound `RequireRecentPasskeyAuthentication::SESSION_KEY` credential-verification record to be at most 300 seconds old. The browser flow must establish this through verified password/passkey authentication, not by setting arbitrary session metadata. Current provider-session checks do not replace the consumer's own session-generation invalidation and lifecycle integration.
 
-`sendForInvitation(User $inviter, int $credentialVersion, string $application, array $operation, ?string $correlation = null, ?array $capabilities = null): array` is the one path without a session, used only to apply an accepted invitation's access. Every operation on it, reads included, requires the inviter to be active now, at the credential generation recorded when they created or last resent the invitation (a password reset, disable or other credential revocation since then refuses), to be allowed Invite with roles and Administer on the application's access list, a current grant to it, invitations switched on, and writes enabled with the application's own key. It reads no session, so it does not accept a recent confirmation from one; the invitation required that confirmation when it was created. The caller may supply the update's correlation (the assertion's `jti`) to record it, and update audit rows from this path carry `via: invitation`. It never retries.
+`sendForInvitation(User $inviter, int $credentialVersion, string $application, array $operation, ?string $correlation = null, ?array $capabilities = null): array` is one of two paths without a session, used only to apply an accepted invitation's access. Every operation on it, reads included, requires the inviter to be active now, at the credential generation recorded when they created or last resent the invitation (a password reset, disable or other credential revocation since then refuses), to be allowed Invite with roles and Administer on the application's access list, a current grant to it, invitations switched on, and writes enabled with the application's own key. It reads no session, so it does not accept a recent confirmation from one; the invitation required that confirmation when it was created. The caller may supply the update's correlation (the assertion's `jti`) to record it, and update audit rows from this path carry `via: invitation`. It never retries.
+
+## Eligibility
+
+`eligibility(string $application, string $subject, string $api, string $resource, array $scopes): array`
+is the other path without a session, and the only one without an actor. The provider asks whether a
+person may use one of the application's APIs with these scopes, before it issues a token for an API whose
+catalog policy is `user_access: application`
+([when and with what outcome](api-authorization.md#application-owned-eligibility-user_access-application)).
+
+- **The provider asks as itself.** The assertion's subject is exactly its issuer, and the person is the
+  payload's `subject`. An application accepts that subject for this operation only.
+- **Opt-in.** The application's entry adds the literal `eligibility`:
+  `example-app|https://app.example.test/application-access|3|eligibility`, or `'eligibility' => true` in a
+  literal map. Any other fourth field makes the map malformed. Entries without it are unchanged.
+- **Own key.** It needs delegated access enabled and the application's own key. The instance-wide key never
+  signs it, although it is a read.
+- **Answer.** `{allowed_scopes, reason}`, accepted only from a 200 that repeats the subject, API and nonce
+  (the assertion's `jti`). `reason` is a code, never text. Everything else raises `DelegatedAccessException`
+  and refuses nobody.
+- **Two seconds in all**, connection included. The response is buffered through curl, which bounds the exchange as a
+  whole. It is sent once, follows no redirect and is not audited; what it leads to is.
+
+Issuers never call it directly: `ApplicationEligibility` adds the per-application limit and the refresh
+cache, and `AgentCredentials` creates no grant without its decision.
 
 ## Failure handling
 
-`DelegatedAccessException` exposes readonly `outcome` and HTTP `status`. Configuration, signing, and integration failures fail closed without logging assertions or credentials. Explicit consumer 403/404/409/422 responses become typed refusals. A write timeout, unexpected status, oversized response, or malformed success is uncertain: after one receipt check it is `outcome_still_unknown` unless the receipt settles it (a result that cannot be recorded is `unknown_outcome`); do not retry or claim success. Re-read canonical state and reconcile before a new intentional write. Transport never retries or follows redirects. A monotonic ten-second deadline spans the HTTP request and every streamed body read; individual reads time out after one second, bounding deadline overshoot. Response streams close on success, refusal, and deadline failure.
+`DelegatedAccessException` exposes readonly `outcome` and HTTP `status`. Configuration, signing, and integration failures fail closed without logging assertions or credentials. Explicit consumer 403/404/409/422 responses become typed refusals. A write timeout, unexpected status, oversized response, or malformed success is uncertain: after one receipt check it is `outcome_still_unknown` unless the receipt settles it (a result that cannot be recorded is `unknown_outcome`); do not retry or claim success. Re-read canonical state and reconcile before a new intentional write. Transport never retries or follows redirects. A monotonic ten-second deadline (two for `eligibility`) spans the HTTP request and every streamed body read; individual reads time out after one second, bounding deadline overshoot. Response streams close on success, refusal, and deadline failure.
 
 Provider identity and application authorization remain separate. Consumer adapters own permission semantics, display-name/alias conversion, account provisioning, and domain models. This foundation does not copy credentials, WebAuthn records, or application tables into the provider.
 

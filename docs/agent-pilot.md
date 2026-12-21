@@ -17,8 +17,10 @@ code. A person grants access in the provider's browser session.
 3. Use a resource that requires `mcp:use`, marked as a connection scope. It may
    offer more scopes; each scope's description is the text people approve.
    Enable dynamic registration. Use `granted` to require
-   access to a mapped sign-in client, or `open` for an active account on an
-   open instance. The application still checks local eligibility on each call.
+   access to a mapped sign-in client, `open` for an active account on an
+   open instance, or `application` to
+   [let the application decide](connecting-an-application.md#let-the-application-decide-who-may-use-its-apis).
+   The application still checks local eligibility on each call.
    Leave `omitted_resource_api` unset on shared instances unless one application
    is explicitly the default for clients that omit the audience.
 4. [Publish and activate the dedicated signing key](api-authorization.md#signing-keys).
@@ -41,7 +43,8 @@ only there. A request without `scope` asks for the scopes the resource
 requires; one with `scope` must include them and stay within the resource's
 scopes. A registration binds to one person on first exchange, and consents
 other people gave it are then removed. Each authorization has its own renewal
-history. A token request may repeat the grant's `scope` but not change it.
+history. A token request may repeat the grant's `scope` but not change it. If
+the application narrows a connection, that is the `scope` in the last response.
 
 ## Consent
 
@@ -68,7 +71,10 @@ generation or recovery epoch, a revoked consent or a replayed code or refresh
 token ends the connection; a replay is audited as `api_grant_reuse_revoked`. A
 suspended account, an expired federation window, a disabled application or
 withdrawn access answers `invalid_grant` but leaves the refresh token usable,
-so the client can renew with it once the condition clears. Catalog
+so the client can renew with it once the condition clears. Under `application`,
+each refresh also asks the application: a refusal ends the connection and is
+audited as `api_eligibility_revoked`, a partial answer narrows it for good, and
+no usable answer is a 503 that leaves the refresh token usable. Catalog
 changes to an API require a new consent for that API. An operator can pause
 an API by disabling its catalog entry. Requests to renew then return 503.
 
@@ -119,8 +125,9 @@ at the issuer's `/settings/api-tokens`. A person who signed in within the last
 15 minutes chooses the API, scopes from that resource and a lifetime; others are
 asked to sign in again first. The token starts with `amp_` so secret scanners
 recognise it, is shown once and stored only as a SHA-256. Each person may hold
-25 unexpired tokens, under the same `AUTH_MANAGER_API_AGENTS` switch and only
-for `open` or `granted` APIs.
+25 unexpired tokens, under the same `AUTH_MANAGER_API_AGENTS` switch. Under
+`application`, the application is asked for the chosen scopes at creation; one
+it withholds refuses the token.
 
 Applications validate personal tokens only through introspection with their
 API's credential. A token answers `active: false` once it is revoked or expired,
@@ -137,7 +144,6 @@ To roll back, revert application discovery first, turn off the flag and
 rebuild configuration and routes. Keep the tables and keys. Turning the flag
 off pauses issuance and does not permanently revoke existing grants.
 
-This pilot excludes application callbacks for scope
-eligibility, legacy aliases and REST permissions. Keep
+This pilot excludes legacy aliases and REST permissions. Keep
 applications needing those features on their current issuers. See the
 [full design](api-authorization.md) for the remaining migration work.
