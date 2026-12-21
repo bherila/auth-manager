@@ -5,9 +5,9 @@ namespace BWH\AuthManager\Services\Federation;
 use BWH\AuthManager\Models\IdentityProvider;
 use BWH\AuthManager\Models\LinkedIdentity;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderTypes;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use BWH\AuthManager\Services\RecoveryHighWater;
-use BWH\AuthManager\Support\ProviderSubjects;
 use Carbon\CarbonInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -38,13 +38,9 @@ final class LinkedIdentities
     /** Whether `$subject` may be stored as an upstream subject of a provider of `$type`. */
     public static function validSubject(string $type, string $subject): bool
     {
-        if ($type === IdentityProvider::TYPE_AUTH_MANAGER) {
-            // Another Auth Manager instance issues subjects as this one does (docs/identity-subjects.md).
-            return ProviderSubjects::valid($subject);
-        }
-
-        // Printable ASCII, bounded: refused when longer, never truncated.
-        return preg_match('/\A[\x21-\x7E]{1,'.LinkedIdentity::MAX_SUBJECT_BYTES.'}\z/', $subject) === 1;
+        // Printable ASCII, bounded, for every type: refused when longer, never truncated.
+        return preg_match('/\A[\x21-\x7E]{1,'.LinkedIdentity::MAX_SUBJECT_BYTES.'}\z/', $subject) === 1
+            && (app(ProviderTypes::class)->find($type)?->validSubject($subject) ?? true);
     }
 
     /** The account an issuer + subject pair is linked to, compared byte for byte, or null. */

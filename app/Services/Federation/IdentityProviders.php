@@ -6,6 +6,7 @@ use BWH\AuthManager\Models\IdentityProvider;
 use BWH\AuthManager\Models\LinkedIdentity;
 use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderTypes;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -23,21 +24,27 @@ use Illuminate\Validation\ValidationException;
 final class IdentityProviders
 {
     /** Fields an administrator may change after creation. The key and type are fixed. */
-    public const MUTABLE = ['display_name', 'issuer', 'client_id', 'client_secret_reference', 'enabled', 'callback_issuer_policy'];
+    public const MUTABLE = ['display_name', 'issuer', 'client_id', 'client_secret_reference', 'enabled', 'callback_issuer_policy', 'type_settings'];
 
     public function __construct(
         private readonly ProviderAdministrators $administrators,
         private readonly FederationLimits $limits,
         private readonly FederationAudit $audit,
+        private readonly ProviderTypes $types,
     ) {}
 
     /**
-     * @param  array{key: string, display_name: string, type: string, issuer: string, client_id: string, client_secret_reference: string|null, enabled: bool, callback_issuer_policy: string}  $attributes
+     * @param  array{key: string, display_name: string, type: string, issuer: string, client_id: string, client_secret_reference: string|null, enabled: bool, callback_issuer_policy: string, type_settings?: array<string, mixed>|null}  $attributes
      */
     public function create(Request $request, User $actor, array $attributes): IdentityProvider
     {
         return DB::transaction(function () use ($request, $actor, $attributes): IdentityProvider {
             $this->administrators->actor($this->administrators->lockDirectory(), $actor, $request, recent: true);
+            $settings = $this->typeSettings($attributes['type'], $attributes['type_settings'] ?? null);
+            unset($attributes['type_settings']);
+            if ($settings !== null) {
+                $attributes['type_settings'] = $settings;
+            }
             $this->assertWithinLimits($attributes['issuer'], $attributes['client_secret_reference']);
             if (IdentityProvider::query()->where('key', $attributes['key'])->exists()) {
                 throw ValidationException::withMessages(['key' => 'Another identity provider already uses this key.']);
@@ -59,6 +66,15 @@ final class IdentityProviders
             $directory = $this->administrators->lockDirectory();
             $this->administrators->actor($directory, $actor, $request, recent: true);
             $locked = IdentityProvider::query()->whereKey($provider->getKey())->lockForUpdate()->firstOrFail();
+            if (array_key_exists('type_settings', $changes)) {
+                $settings = $this->typeSettings($locked->type, $changes['type_settings']);
+                // A database may store JSON keys in its own order: the same values are no change.
+                if (self::sorted($settings) === self::sorted($locked->type_settings)) {
+                    unset($changes['type_settings']);
+                } else {
+                    $changes['type_settings'] = $settings;
+                }
+            }
             $locked->forceFill(array_intersect_key($changes, array_flip(self::MUTABLE)));
             $changed = array_keys($locked->getDirty());
             if ($changed === []) {
@@ -125,6 +141,29 @@ final class IdentityProviders
             $locked->delete();
             $this->audit->provider($request, $actor, FederationAudit::EVENT_PROVIDER_DELETED, $locked, []);
         }, 3);
+    }
+
+    /** @return array<string, string>|null */
+    private function typeSettings(string $key, mixed $input): ?array
+    {
+        $type = $this->types->find($key);
+        if ($type === null) {
+            throw ValidationException::withMessages(['type' => 'This release does not support this provider type.']);
+        }
+
+        return $this->types->settings($type, $input);
+    }
+
+    /**
+     * @param  array<string, string>|null  $settings
+     * @return array<string, string>
+     */
+    private static function sorted(?array $settings): array
+    {
+        $settings ??= [];
+        ksort($settings);
+
+        return $settings;
     }
 
     private function assertWithinLimits(string $issuer, ?string $secretReference): void

@@ -1,5 +1,23 @@
+/** One value a provider type asks for, as the server declares and validates it. */
+export interface ProviderField {
+  name: string;
+  label: string;
+  help: string;
+  required: boolean;
+  max_length: number;
+  placeholder: string;
+}
+
+export interface ProviderType {
+  key: string;
+  label: string;
+  fields: ProviderField[];
+}
+
 export interface Provider {
   key: string;
+  type: string;
+  type_settings: Record<string, string>;
   display_name: string;
   issuer: string;
   client_id: string;
@@ -18,7 +36,7 @@ export interface Rule {
   domain: string;
   aliases: string[];
   enabled: boolean;
-  mode: 'optional' | 'preferred' | 'required';
+  mode: 'preferred' | 'required';
   upstream_prompt: 'redirect' | 'confirm';
   fallback_mode: 'never' | 'provider_disabled' | 'always';
   fallback_methods: ('passkey' | 'email_code')[];
@@ -34,6 +52,7 @@ export interface Configuration {
     website_recovery: boolean;
     code_only: boolean;
   };
+  provider_types: ProviderType[];
   providers: Provider[];
   rules: Rule[];
 }
@@ -42,9 +61,21 @@ export interface EmergencyAccess {
   designations: { user: { id: number; email: string }; can_sign_in_locally: boolean }[];
 }
 
+const TYPE_SETTING = 'type_settings.';
+
+/** The form field that holds one of a provider type's own settings. */
+export function typeSettingName(field: ProviderField): string {
+  return TYPE_SETTING + field.name;
+}
+
 export function providerInput(data: FormData, creating: boolean) {
+  const typeFields = [...data.keys()].filter((name) => name.startsWith(TYPE_SETTING));
+  const typeSettings = Object.fromEntries(typeFields
+    .map((name) => [name.slice(TYPE_SETTING.length), String(data.get(name) ?? '').trim()])
+    .filter(([, value]) => value !== ''));
   return {
-    ...(creating ? { key: data.get('key'), type: 'auth_manager' } : {}),
+    ...(creating ? { key: data.get('key'), type: data.get('type') ?? 'auth_manager' } : {}),
+    ...(typeFields.length ? { type_settings: typeSettings } : {}),
     display_name: data.get('display_name'),
     issuer: data.get('issuer'),
     client_id: data.get('client_id'),

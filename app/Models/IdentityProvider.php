@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Models;
 
 use BWH\AuthManager\Services\Federation\FederationLimits;
+use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderTypes;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
@@ -10,7 +11,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * An upstream identity provider this installation may delegate sign-in to (docs/federation.md).
  *
  * `issuer` is compared byte for byte. The client secret is never stored: `client_secret_reference`
- * names a secret in deployment configuration ({@see FederationLimits}).
+ * names a secret in deployment configuration ({@see FederationLimits}). `type_settings` holds only
+ * what the provider's type declares ({@see ProviderTypes}), never a secret.
  *
  * @property int $id
  * @property string $key
@@ -21,25 +23,24 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $client_secret_reference
  * @property bool $enabled
  * @property string $callback_issuer_policy
+ * @property array<string, string>|null $type_settings
  */
 class IdentityProvider extends Model
 {
-    /** Another Auth Manager instance, through its OAuth identity contract. The only type in release 1. */
+    /** Another Auth Manager instance, through its OAuth identity contract. */
     public const TYPE_AUTH_MANAGER = 'auth_manager';
-
-    public const TYPES = [self::TYPE_AUTH_MANAGER];
 
     /** RFC 9207 `iss` on the upstream's authorization response. */
     public const CALLBACK_ISSUER_POLICIES = ['required', 'advertised', 'when_present'];
 
     public const KEY_PATTERN = '/\A[a-z][a-z0-9-]{0,63}\z/';
 
-    protected $fillable = ['key', 'display_name', 'type', 'issuer', 'client_id', 'client_secret_reference', 'enabled', 'callback_issuer_policy'];
+    protected $fillable = ['key', 'display_name', 'type', 'issuer', 'client_id', 'client_secret_reference', 'enabled', 'callback_issuer_policy', 'type_settings'];
 
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['enabled' => 'boolean', 'revision' => 'integer', 'tested_at' => 'datetime', 'disabled_at' => 'datetime', 'reenabled_at' => 'datetime'];
+        return ['enabled' => 'boolean', 'type_settings' => 'array', 'revision' => 'integer', 'tested_at' => 'datetime', 'disabled_at' => 'datetime', 'reenabled_at' => 'datetime'];
     }
 
     public function getRouteKeyName(): string

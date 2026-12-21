@@ -76,7 +76,7 @@ class FederationDirectoryTest extends TestCase
         $file = $this->directory.'/private.json';
         $this->artisan('identity:directory-export', ['--output' => $file])->assertSuccessful();
         $bytes = PrivateArchiveFile::read($file);
-        $this->assertSame(8, json_decode($bytes, true)['version']);
+        $this->assertSame(9, json_decode($bytes, true)['version']);
         $archive = DirectoryArchive::decode($bytes);
         $row = DirectoryArchive::unpackRow($archive['payload']['tables']['identity_providers'][0]);
         $this->assertSame('family', $row['client_secret_reference']);

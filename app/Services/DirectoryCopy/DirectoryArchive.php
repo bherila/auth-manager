@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Services\DirectoryCopy;
 
+use BWH\AuthManager\Models\SignInRule;
 use InvalidArgumentException;
 
 /** Private, checksummed transport. The checksum detects corruption, not an untrusted sender. */
@@ -18,16 +19,18 @@ final class DirectoryArchive
      * `default_invite_allowance`, and `access_invitations.invite_code_id`. 6:
      * `access_invitations.registration`. 7: nested groups, `access_group_nestings`.
      * 8: federation configuration, linked identities and emergency-access designations.
+     * 9: `identity_providers.type_settings`, and no `optional` rule mode.
      */
-    public const VERSION = 8;
+    public const VERSION = 9;
 
     /**
      * Versions still read. A version 2 archive's subjects were its account ids; an archive
      * older than 4 had no default groups and no opt-outs; one older than 5 had no access lists;
      * one older than 6 had no sign-up links; one older than 7 had no nested groups.
-     * Before version 8, archives carried no federation tables.
+     * Before version 8, archives carried no federation tables. One older than 9 had no provider
+     * type settings, and its `optional` rules are `preferred`.
      */
-    public const READABLE = [2, 3, 4, 5, 6, 7, 8];
+    public const READABLE = [2, 3, 4, 5, 6, 7, 8, 9];
 
     public const MAX_BYTES = 67108864;
 
@@ -93,6 +96,9 @@ final class DirectoryArchive
                 $payload['tables'][$name] = [];
                 $payload['sequence_floors'][$name] = 1;
             }
+        }
+        if ($envelope['version'] < 9) {
+            $payload = self::fromVersion8($payload);
         }
 
         return ['checksum' => $envelope['sha256'], 'payload' => $payload];
@@ -257,6 +263,33 @@ final class DirectoryArchive
         }
         if (isset($payload['sequence_floors']) && is_array($payload['sequence_floors'])) {
             $payload['sequence_floors'] = self::insertAfter($payload['sequence_floors'], 'access_group_opt_outs', 'access_group_nestings', 1);
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Version 8 predates provider type settings, and still had the `optional` rule mode, which
+     * behaved as `preferred`. Anything malformed is left for the import's validation to refuse.
+     *
+     * @param  array<mixed>  $payload
+     * @return array<mixed>
+     */
+    private static function fromVersion8(array $payload): array
+    {
+        if (isset($payload['tables']['identity_providers']) && is_array($payload['tables']['identity_providers'])) {
+            $payload['tables']['identity_providers'] = array_map(static fn (mixed $row): mixed => is_array($row)
+                ? self::insertAfter($row, 'callback_issuer_policy', 'type_settings', null)
+                : $row, $payload['tables']['identity_providers']);
+        }
+        if (isset($payload['tables']['sign_in_rules']) && is_array($payload['tables']['sign_in_rules'])) {
+            $payload['tables']['sign_in_rules'] = array_map(static function (mixed $row): mixed {
+                if (is_array($row) && is_string($row['mode'] ?? null)) {
+                    $row['mode'] = base64_encode(SignInRule::currentMode((string) base64_decode($row['mode'], true)));
+                }
+
+                return $row;
+            }, $payload['tables']['sign_in_rules']);
         }
 
         return $payload;
