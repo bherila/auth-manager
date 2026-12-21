@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "cbb3ab4e3d419a16e0b711f36aa67c29",
+    "content-hash": "398ffee1aea5d21f9e40c019ada88287",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -159,19 +159,20 @@
         },
         {
             "name": "bherila/auth-laravel",
-            "version": "v0.34.5",
+            "version": "dev-claude/sleepy-edison-tnxacy",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/auth-laravel.git",
-                "reference": "20158e3beb2c36c6113f85ada3183dbc0dc5a935"
+                "reference": "78fdf0f695d19880941e186d58c923c5b836a929"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/20158e3beb2c36c6113f85ada3183dbc0dc5a935",
-                "reference": "20158e3beb2c36c6113f85ada3183dbc0dc5a935",
+                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/78fdf0f695d19880941e186d58c923c5b836a929",
+                "reference": "78fdf0f695d19880941e186d58c923c5b836a929",
                 "shasum": ""
             },
             "require": {
+                "firebase/php-jwt": "^7.3",
                 "illuminate/auth": "^13.0",
                 "illuminate/contracts": "^13.0",
                 "illuminate/database": "^13.0",
@@ -219,7 +220,7 @@
                 "issues": "https://github.com/bherila/auth-laravel/issues",
                 "source": "https://github.com/bherila/auth-laravel"
             },
-            "time": "2026-12-18T06:39:26+00:00"
+            "time": "2026-12-21T20:33:22+00:00"
         },
         {
             "name": "brick/math",
@@ -12122,7 +12123,9 @@
     ],
     "aliases": [],
     "minimum-stability": "stable",
-    "stability-flags": {},
+    "stability-flags": {
+        "bherila/auth-laravel": 20
+    },
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
