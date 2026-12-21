@@ -78,6 +78,8 @@ final class PasskeyConfirmationAdoptionTest extends TestCase
 
     public function test_cross_account_and_future_passkey_proofs_do_not_unblock_enrollment(): void
     {
+        // A proof one second in the future must stay in the future: a tick mid-test would make it now.
+        $this->freezeTime();
         $user = User::factory()->create(['user_role' => 'user']);
         foreach ([['account' => 'another-account', 'at' => now()->timestamp], ['account' => (string) $user->id, 'at' => now()->addSecond()->timestamp]] as $proof) {
             $this->actingAs($user)->withSession([RequirePasswordConfirmation::PASSKEY_SESSION_KEY => $proof])

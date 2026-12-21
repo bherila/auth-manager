@@ -62,6 +62,8 @@ class ProviderAdministratorsTest extends TestCase
 
     public function test_recent_confirmation_is_actor_bound_and_never_accepts_old_or_future_timestamps(): void
     {
+        // A proof one second in the future must stay in the future: a tick mid-test made it now.
+        $this->freezeTime();
         $admin = User::factory()->create(['user_role' => 'admin', 'password' => 'synthetic-administrator-password']);
         $target = User::factory()->create();
         $this->actingAs($admin)->putJson($this->url($target), $this->change($target, true))->assertForbidden();
