@@ -16,6 +16,7 @@ final class ApiConsent extends Model
     {
         return [
             'scopes' => 'array',
+            'redirects' => 'array',
             'first_granted_at' => 'immutable_datetime',
             'last_granted_at' => 'immutable_datetime',
             'last_used_at' => 'immutable_datetime',

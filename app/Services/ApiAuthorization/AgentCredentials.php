@@ -129,7 +129,7 @@ final readonly class AgentCredentials
                 ApiConsent::where('client_id', $client->id)->where('user_id', '!=', $user->id)->delete();
             }
             if ($unrecorded) {
-                $this->consents->record($user, $client->id, $grant->api, $target['definition'], $grant->grantedScopes());
+                $this->consents->record($user, $client->id, $grant->api, $target['definition'], $grant->grantedScopes(), $grant->redirect_uri);
             }
             $this->consents->used($grant);
             DB::table('api_agents')->where('id', $client->id)->update(['user_id' => $user->id, 'updated_at' => now()]);

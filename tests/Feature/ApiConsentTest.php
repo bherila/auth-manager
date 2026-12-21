@@ -26,6 +26,8 @@ final class ApiConsentTest extends TestCase
     }
     use RefreshDatabase;
 
+    private const OTHER_CALLBACK = 'https://second.example.test/return';
+
     protected function setUp(): void
     {
         $this->agentSetUp();
@@ -48,6 +50,21 @@ final class ApiConsentTest extends TestCase
     private function screen(array $changes = []): TestResponse
     {
         return $this->browser()->get($this->authorize($changes));
+    }
+
+    /** Approve on the consent screen, which must be shown. */
+    private function approve(array $changes): void
+    {
+        $nonce = $this->screen($changes)->assertOk()->viewData('nonce');
+        $this->post('/oauth/agents/authorize', ['nonce' => $nonce, 'decision' => 'approve'])->assertStatus(303);
+    }
+
+    /** Register a client that may return to either of two unrelated hosts. */
+    private function twoRedirects(): void
+    {
+        $this->client = $this->postJson('/oauth/agents/register', [
+            'client_name' => 'My agent', 'redirect_uris' => [self::CALLBACK, self::OTHER_CALLBACK],
+        ])->assertCreated()->json('client_id');
     }
 
     private function claims(array $tokens): object
@@ -183,6 +200,66 @@ final class ApiConsentTest extends TestCase
         $this->assertDatabaseCount('api_consents', 0);
     }
 
+    public function test_consent_covers_only_the_redirect_uri_it_was_given_for(): void
+    {
+        $this->twoRedirects();
+        $this->approve(['scope' => 'mcp:use records:read']);
+        $this->screen(['scope' => 'mcp:use records:read'])->assertStatus(303);
+        $this->assertDatabaseCount('api_grants', 2);
+
+        // The registration's other host was not approved, so the person is asked and no code is issued.
+        $other = ['redirect_uri' => self::OTHER_CALLBACK, 'scope' => 'mcp:use records:read'];
+        $this->screen($other)->assertOk()->assertSee('second.example.test');
+        $this->assertDatabaseCount('api_grants', 2);
+
+        // Once it is, both are remembered.
+        $this->approve($other);
+        $location = $this->screen($other)->assertStatus(303)->headers->get('Location');
+        $this->assertStringStartsWith(self::OTHER_CALLBACK.'?code=', $location);
+        $this->screen(['scope' => 'mcp:use records:read'])->assertStatus(303);
+        $this->assertEqualsCanonicalizing([self::CALLBACK, self::OTHER_CALLBACK], array_keys(ApiConsent::sole()->redirects));
+
+        // A consent recorded without its redirect asks again, and keeps its connections.
+        ApiConsent::query()->update(['redirects' => null]);
+        $this->screen(['scope' => 'mcp:use records:read'])->assertOk();
+        $this->assertSame(['mcp:use', 'records:read'], ApiConsent::sole()->scopes);
+    }
+
+    public function test_scopes_approved_at_one_redirect_uri_are_not_lent_to_another(): void
+    {
+        $this->twoRedirects();
+        $other = ['redirect_uri' => self::OTHER_CALLBACK];
+        $this->approve(['scope' => 'mcp:use records:write']);
+        $this->approve([...$other, 'scope' => 'mcp:use records:read']);
+        $this->assertSame(['mcp:use', 'records:read', 'records:write'], ApiConsent::sole()->scopes);
+
+        $this->screen([...$other, 'scope' => 'mcp:use records:write'])->assertOk()->assertSee('Change your records');
+        $this->screen([...$other, 'scope' => 'mcp:use records:read records:write'])->assertOk();
+        $this->screen(['scope' => 'mcp:use records:read'])->assertOk()->assertSee('Read your records');
+        $this->assertDatabaseCount('api_grants', 2);
+        $this->screen([...$other, 'scope' => 'mcp:use records:read'])->assertStatus(303);
+        $this->screen([...$other, 'scope' => 'mcp:use'])->assertStatus(303);
+        $this->screen(['scope' => 'mcp:use records:write'])->assertStatus(303);
+    }
+
+    public function test_reconnecting_after_a_disconnect_restores_only_the_redirect_uri_approved_again(): void
+    {
+        $this->twoRedirects();
+        $other = ['redirect_uri' => self::OTHER_CALLBACK];
+        $this->approve([]);
+        $this->approve($other);
+        $this->post('/oauth/agents/connections/'.ApiConsent::sole()->id.'/revoke')->assertStatus(303);
+        $this->assertNotNull(ApiConsent::sole()->revoked_at);
+
+        $this->screen()->assertOk();
+        $this->screen($other)->assertOk();
+        $this->assertDatabaseCount('api_grants', 0);
+        $this->approve([]);
+        $this->screen()->assertStatus(303);
+        $this->screen($other)->assertOk();
+        $this->assertSame([self::CALLBACK => ['mcp:use']], ApiConsent::sole()->redirects);
+    }
+
     public function test_a_loopback_client_is_always_asked(): void
     {
         $loopback = 'http://127.0.0.1:5123/callback';
@@ -192,7 +269,8 @@ final class ApiConsentTest extends TestCase
             $nonce = $this->browser()->get($this->authorize(['redirect_uri' => $loopback]))->assertOk()->viewData('nonce');
             $this->post('/oauth/agents/authorize', ['nonce' => $nonce, 'decision' => 'approve'])->assertStatus(303);
         }
-        $this->assertDatabaseCount('api_consents', 1);
+        // Its port may change each time, so no redirect URI is remembered for it.
+        $this->assertSame([], ApiConsent::sole()->redirects);
     }
 
     public function test_first_party_skip_never_applies_to_a_dynamic_client(): void

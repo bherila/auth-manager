@@ -152,12 +152,10 @@ final class AgentOAuthController
             'authentication' => $authentication, 'scopes' => $decision->scopes,
             'resource' => $target['resource'], 'api' => $target['api'], 'policy_hash' => $target['policy_hash'],
         ];
-        // An unrevoked consent for the same text covers the request. Dynamic clients never skip
-        // a first consent, whatever the API's first-party policy says. Any program on the person's
-        // computer can receive a loopback redirect, so those are always asked (RFC 8252, 8.6).
+        // An unrevoked consent for the same text, scopes and redirect covers the request. Dynamic
+        // clients never skip a first consent, whatever the API's first-party policy says.
         if ($decision->scopes !== [] && $request->query('prompt') !== 'consent'
-            && ! str_starts_with(strtolower($input['redirect_uri']), 'http:')
-            && $consents->covers($user, $client->id, $target['api'], $target['definition'], $decision->scopes)) {
+            && $consents->skipsScreen($user, $client->id, $target['api'], $target['definition'], $decision->scopes, $input['redirect_uri'])) {
             return $this->respond($input, ['code' => $oauth->authorize($user, $pending, $decision)]);
         }
 
@@ -240,7 +238,7 @@ final class AgentOAuthController
 
             return $this->present($request, [...$pending, 'scopes' => $decision->scopes], $target, $decision, $client->name);
         }
-        $consents->record($request->user(), $pending['input']['client_id'], $pending['api'], $target['definition'], $pending['scopes']);
+        $consents->record($request->user(), $pending['input']['client_id'], $pending['api'], $target['definition'], $pending['scopes'], $pending['input']['redirect_uri']);
 
         return $this->respond($pending['input'], ['code' => $oauth->authorize($request->user(), $pending, $decision)]);
     }
