@@ -8,6 +8,7 @@ use BWH\AuthManager\Http\Middleware\EnforceAuthenticationRequest;
 use BWH\AuthManager\Models\IdentityProvider;
 use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderTypes;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -50,14 +51,10 @@ final class FederatedSignIn
     /** The upstream sign-ins one browser can have pending, as auth-laravel's own default. */
     private const int MAX_FLOWS = 10;
 
-    /** Requested from another Auth Manager instance: its identity contract and nothing else. */
-    private const string UPSTREAM_SCOPE = 'identity:read';
-
-    private const string UPSTREAM_IDENTITY_PATH = '/api/oauth/user';
-
     public function __construct(
         private readonly FederationLimits $limits,
         private readonly SignInRules $rules,
+        private readonly ProviderTypes $types,
     ) {}
 
     /**
@@ -116,14 +113,15 @@ final class FederatedSignIn
     }
 
     /**
-     * Whether a sign-in through this provider can start: enabled, its issuer still within the
-     * deployment limits and its client secret still in deployment configuration.
+     * Whether a sign-in through this provider can start: enabled, of a type this release supports
+     * with the settings that type needs, its issuer still within the deployment limits and its
+     * client secret still in deployment configuration.
      */
     public function usable(?IdentityProvider $provider): bool
     {
         return $provider instanceof IdentityProvider
             && $provider->enabled
-            && $provider->type === IdentityProvider::TYPE_AUTH_MANAGER
+            && $this->types->supports($provider)
             && $this->limits->issuerRefusal($provider->issuer) === null
             && $provider->client_secret_reference !== null
             && $this->limits->resolveSecret($provider->client_secret_reference) !== null;
@@ -138,16 +136,16 @@ final class FederatedSignIn
     /** The named-server client for a provider, from its stored settings and resolved secret. */
     public function client(IdentityProvider $provider): OAuthClient
     {
-        abort_unless($this->usable($provider), 404);
+        $type = $this->types->find($provider->type);
+        abort_unless($type !== null && $this->usable($provider), 404);
 
         return app(OAuthClient::class)->forServerSettings($provider->key, [
+            ...$type->clientSettings($provider),
             'provider' => $provider->key,
             'issuer' => $provider->issuer,
             'client_id' => $provider->client_id,
             'client_secret' => $this->limits->resolveSecret((string) $provider->client_secret_reference),
             'redirect_uri' => self::callbackUrl($provider),
-            'scope' => self::UPSTREAM_SCOPE,
-            'identity_path' => self::UPSTREAM_IDENTITY_PATH,
             'authorization_response_iss' => $provider->callback_issuer_policy,
         ], app(FederationTransport::class));
     }
@@ -203,7 +201,10 @@ final class FederatedSignIn
             }
             throw $failure;
         }
-        $response->setTargetUrl($response->getTargetUrl().'&auth_manager_federation=1');
+        $extra = $this->types->find($provider->type)?->authorizationParameters($provider) ?? [];
+        if ($extra !== []) {
+            $response->setTargetUrl($response->getTargetUrl().'&'.http_build_query($extra));
+        }
 
         parse_str((string) parse_url($response->getTargetUrl(), PHP_URL_QUERY), $query);
         $state = $query['state'] ?? null;

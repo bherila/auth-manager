@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Models;
 
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -22,13 +23,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class SignInRule extends Model
 {
-    public const MODE_OPTIONAL = 'optional';
-
     public const MODE_PREFERRED = 'preferred';
 
     public const MODE_REQUIRED = 'required';
 
-    public const MODES = [self::MODE_OPTIONAL, self::MODE_PREFERRED, self::MODE_REQUIRED];
+    public const MODES = [self::MODE_PREFERRED, self::MODE_REQUIRED];
+
+    /** A mode earlier releases stored, which always behaved as `preferred`. */
+    private const LEGACY_MODE_OPTIONAL = 'optional';
 
     /** Redirect upstream straight after the address is submitted, or show a confirmation screen first. */
     public const UPSTREAM_PROMPTS = ['redirect', 'confirm'];
@@ -60,6 +62,18 @@ class SignInRule extends Model
     protected function casts(): array
     {
         return ['revision' => 'integer', 'enabled' => 'boolean', 'fallback_methods' => 'array', 'refresh_window_days' => 'integer', 'identity_provider_id' => 'integer'];
+    }
+
+    /** A mode as this release names it: `optional`, from an earlier release or its archive, is `preferred`. */
+    public static function currentMode(string $mode): string
+    {
+        return $mode === self::LEGACY_MODE_OPTIONAL ? self::MODE_PREFERRED : $mode;
+    }
+
+    /** @return Attribute<string, string> */
+    protected function mode(): Attribute
+    {
+        return Attribute::get(static fn (?string $mode): ?string => $mode === null ? null : self::currentMode($mode));
     }
 
     /** @return BelongsTo<IdentityProvider, $this> */

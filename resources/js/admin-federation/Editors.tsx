@@ -3,18 +3,29 @@ import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { type DraftValues, draftChecked, draftValue } from '@/lib/form-draft';
 
-import type { Configuration, Provider, Rule } from './configuration';
+import { type Configuration, type Provider, type Rule, typeSettingName } from './configuration';
 
 export const selectStyle = 'border-input bg-background mt-1 h-9 w-full rounded-md border px-2 text-sm';
 
 /** `draft` holds unsaved values kept across a sign-in again; they win over the saved ones. */
-export function ProviderFields({ deployment, provider, draft }: { deployment: Configuration['deployment']; provider?: Provider; draft?: DraftValues }) {
+export function ProviderFields({ config, provider, draft }: { config: Configuration; provider?: Provider; draft?: DraftValues }) {
+  const { deployment, provider_types: types } = config;
   const limited = deployment.issuer_allowlist_required || deployment.allowed_issuers.length > 0;
   const reference = provider?.client_secret_reference;
   const value = (name: string, saved?: string | null): string | undefined => draftValue(draft, name) ?? saved ?? undefined;
+  const [typeKey, setTypeKey] = useState(provider?.type ?? (value('type') || types[0]?.key));
+  const type = types.find((item) => item.key === typeKey);
 
   return (
     <>
+      {!provider && types.length > 1 && (
+        <label>Provider type
+          <select className={selectStyle} name="type" value={typeKey} onChange={(event) => setTypeKey(event.target.value)}>
+            {types.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+          </select>
+          <span className="text-muted-foreground text-xs">Permanent. To change it later, add a new provider.</span>
+        </label>
+      )}
       <label>Provider key
         <Input name="key" required pattern="[a-z][a-z0-9\-]*" maxLength={64} placeholder="partner" defaultValue={value('key', provider?.key)} readOnly={!!provider} />
         <span className="text-muted-foreground text-xs">Permanent · lowercase letters, numbers and hyphens. Start with a letter.</span>
@@ -34,6 +45,13 @@ export function ProviderFields({ deployment, provider, draft }: { deployment: Co
         <Input name="client_id" required maxLength={191} defaultValue={value('client_id', provider?.client_id)} />
         <span className="text-muted-foreground text-xs">Copy the client ID issued by the upstream provider when you register this site. Use the ID paired with the client secret, not the secret itself.</span>
       </label>
+      {type?.fields.map((field) => (
+        <label key={type.key + '.' + field.name}>{field.label}
+          <Input name={typeSettingName(field)} required={field.required} maxLength={field.max_length} placeholder={field.placeholder || undefined}
+            defaultValue={value(typeSettingName(field), provider?.type_settings[field.name])} />
+          {field.help && <span className="text-muted-foreground text-xs">{field.help}</span>}
+        </label>
+      ))}
       <label>Client secret reference
         <select className={selectStyle} name="client_secret_reference" defaultValue={value('client_secret_reference', reference) ?? ''}>
           <option value="">No secret</option>
@@ -49,7 +67,7 @@ export function ProviderFields({ deployment, provider, draft }: { deployment: Co
         </select>
       </label>
       <label><input type="checkbox" name="enabled" defaultChecked={draftChecked(draft, 'enabled') ?? provider?.enabled} /> Enable provider</label>
-      <p className="text-muted-foreground text-xs">Type · Auth Manager only. Changing connection settings may require a new test sign-in.</p>
+      <p className="text-muted-foreground text-xs">Type · {type?.label ?? typeKey}. Changing connection settings may require a new test sign-in.</p>
     </>
   );
 }
@@ -57,7 +75,7 @@ export function ProviderFields({ deployment, provider, draft }: { deployment: Co
 export function RuleFields({ config, rule, hasEmergency, draft }: { config: Configuration; rule?: Rule; hasEmergency: boolean; draft?: DraftValues }) {
   const value = (name: string, saved?: string | number | null): string | undefined => draftValue(draft, name) ?? (saved === undefined || saved === null ? undefined : String(saved));
   const [provider, setProvider] = useState(value('provider', rule?.provider) ?? config.providers[0]?.key);
-  const [mode, setMode] = useState((value('mode', rule?.mode) ?? 'preferred') as Rule['mode']);
+  const [mode, setMode] = useState<Rule['mode']>(value('mode', rule?.mode) === 'required' ? 'required' : 'preferred');
   const [fallback, setFallback] = useState((value('fallback_mode', rule?.fallback_mode) ?? 'never') as Rule['fallback_mode']);
   const savedMethods = draft ? (draft.fallback_methods ?? []) : rule?.fallback_methods;
   const upstream = config.providers.find((item) => item.key === provider);
@@ -75,7 +93,6 @@ export function RuleFields({ config, rule, hasEmergency, draft }: { config: Conf
       </label>
       <label>Sign-in mode
         <select name="mode" className={selectStyle} value={mode} onChange={(event) => setMode(event.target.value as Rule['mode'])}>
-          <option value="optional">Optional</option>
           <option value="preferred">Preferred</option>
           <option value="required" disabled={!ready && rule?.mode !== 'required'}>Required</option>
         </select>

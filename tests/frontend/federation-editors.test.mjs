@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { changedFields, providerInput, ruleInput } from '../../resources/js/admin-federation/configuration.ts';
+import { changedFields, providerInput, ruleInput, typeSettingName } from '../../resources/js/admin-federation/configuration.ts';
 
 test('a provider update cannot change the permanent key, send a secret value or enable automatic linking', () => {
   const form = new FormData();
@@ -23,6 +23,21 @@ test('a provider update cannot change the permanent key, send a secret value or 
   assert.deepEqual(providerInput(form, true), {
     ...expected, key: 'partner', type: 'auth_manager', client_secret_reference: 'partner', enabled: true,
   });
+});
+
+test('a provider sends its type and exactly the settings its type shows', () => {
+  const form = new FormData();
+  form.set('key', 'partner');
+  form.set('type', 'synthetic');
+  form.set('type_settings.tenant', ' synthetic-tenant ');
+  form.set('type_settings.hint', '');
+  const created = providerInput(form, true);
+  assert.equal(created.type, 'synthetic');
+  assert.deepEqual(created.type_settings, { tenant: 'synthetic-tenant' });
+  const edited = providerInput(form, false);
+  assert.equal('type' in edited, false);
+  assert.deepEqual(changedFields({ type_settings: edited.type_settings }, { type_settings: { tenant: 'synthetic-tenant' } }), {});
+  assert.equal(typeSettingName({ name: 'tenant' }), 'type_settings.tenant');
 });
 
 test('rule changes preserve explicit aliases and outage methods, and clear lists when removed', () => {

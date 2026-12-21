@@ -17,6 +17,8 @@ use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Federation\LinkedIdentities;
+use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderType;
+use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderTypes;
 use BWH\AuthManager\Services\Federation\SignInRules;
 use BWH\AuthManager\Support\SignInApplicationContext;
 use Illuminate\Http\Client\ConnectionException;
@@ -45,6 +47,7 @@ class FederatedSignInController extends Controller
     public function __construct(
         private readonly FederatedSignIn $signIn,
         private readonly LinkedIdentities $links,
+        private readonly ProviderTypes $types,
     ) {}
 
     /**
@@ -206,11 +209,15 @@ class FederatedSignInController extends Controller
 
     private function complete(Request $request, IdentityProvider $provider, FederatedIdentity $result, ?string $intended): RedirectResponse
     {
+        $type = $this->types->find($provider->type);
+        abort_unless($type instanceof ProviderType, 404);
         $issuer = $result->issuer;
-        $subject = $result->identity->subject;
-        if (! hash_equals($provider->issuer, $issuer) || ! LinkedIdentities::validSubject($provider->type, $subject)
-            || in_array(AuthenticationContext::AMR_FEDERATED, $result->identity->amr, true)) {
-            $this->auditLoginFailed($request, null, null, 'Federated sign-in returned an unusable identity', 'federated');
+        $subject = $type->subjectFrom($result->identity);
+        $refused = hash_equals($provider->issuer, $issuer) && LinkedIdentities::validSubject($provider->type, $subject)
+            ? $type->refuse($provider, $result->identity)
+            : 'Federated sign-in returned an unusable identity';
+        if ($refused !== null) {
+            $this->auditLoginFailed($request, null, null, $refused, 'federated');
 
             return $this->failed("We couldn't complete sign-in with {$provider->display_name}. Start again.");
         }
@@ -251,7 +258,7 @@ class FederatedSignInController extends Controller
             'issuer' => $issuer,
             'subject' => $subject,
             'email' => $result->identity->email,
-            'email_verified' => $result->identity->emailVerified === true,
+            'email_verified' => $type->emailVerifiedFrom($result->identity),
             'intended' => $intended,
         ]);
         $request->session()->put('url.intended', route('auth-manager.settings.linked-identities.confirm'));
