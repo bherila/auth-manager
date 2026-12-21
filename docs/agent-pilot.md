@@ -56,7 +56,9 @@ the client registered itself, shows where it sends the person back, and lists
 each scope's catalog description, calling out sensitive and connection scopes.
 Approval covers every requested scope; there is no partial approval. A later
 request covered by an unrevoked consent skips the screen, unless it sends
-`prompt=consent` or returns to a loopback address. It is covered only when every
+`prompt=consent` (alone or in a list such as `login consent`), returns to a loopback
+address, or the consent dates from before a restore (an earlier
+[recovery epoch](recovery.md#recovery-epoch)). It is covered only when every
 scope it asks for was approved at the exact redirect URI it names: approvals at
 several redirect URIs are kept side by side, and none lends its scopes to another.
 Existing connections keep renewing whichever redirect URI they started from. A code

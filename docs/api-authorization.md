@@ -534,8 +534,9 @@ authentication).
   registration when they reconnect, so a ceiling frozen at registration turns every scope
   added to the catalog later into `invalid_scope` before sign-in for every existing
   connector. Some clients then report that as an opaque setup error, which has caused a real
-  outage on a relying application. Scopes the client asked for at registration are recorded
-  for display only. Removing a scope from the catalog takes effect at the next refresh;
+  outage on a relying application. The registration response repeats the scopes the client
+  named; one that named none gets no `scope`, because a list of every API's scopes would make it
+  ask one API for all of them. Removing a scope from the catalog takes effect at the next refresh;
   adding one needs fresh consent, never a re-registration or an operator repair.
 
 ### User-scoped dynamic registrations

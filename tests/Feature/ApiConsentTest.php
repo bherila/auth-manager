@@ -9,6 +9,7 @@ use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\ApiAuthorization\AgentAccess;
 use BWH\AuthManager\Services\ApiAuthorization\ApiConsents;
+use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Services\OAuthTokenRevocationService;
 use Closure;
@@ -366,6 +367,39 @@ final class ApiConsentTest extends TestCase
         $this->screen()->assertForbidden();
         $this->assertCount(2, $reasons());
         $this->assertDatabaseCount('api_grants', 2);
+    }
+
+    public function test_prompt_is_a_list_and_consent_in_it_is_kept_through_a_sign_in(): void
+    {
+        $this->approve([]);
+        $this->screen()->assertStatus(303);
+        $this->screen(['prompt' => 'consent select_account'])->assertOk();
+
+        // Without a recorded sign-in the person signs in first, and is then still asked.
+        $location = $this->actingAs($this->owner)->withSession([AuthenticationContext::SESSION_KEY => null])
+            ->get($this->authorize(['prompt' => 'consent']))->assertRedirect()->headers->get('Location');
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+        $this->assertSame('consent login', $query['prompt']);
+    }
+
+    public function test_a_consent_from_before_a_restore_asks_again(): void
+    {
+        $this->approve(['scope' => 'mcp:use records:read']);
+        $this->screen(['scope' => 'mcp:use'])->assertStatus(303);
+
+        config(['auth-manager.recovery.epoch' => 2]);
+        $this->approve(['scope' => 'mcp:use']);
+        // The restored consent does not lend its scopes to the new one.
+        $this->assertSame(['mcp:use'], ApiConsent::sole()->scopes);
+        $this->screen(['scope' => 'mcp:use'])->assertStatus(303);
+        $this->screen(['scope' => 'mcp:use records:read'])->assertOk();
+    }
+
+    public function test_a_registration_reports_only_the_scopes_the_client_named(): void
+    {
+        $register = fn (array $more): TestResponse => $this->postJson('/oauth/agents/register', ['client_name' => 'My agent', 'redirect_uris' => [self::CALLBACK], ...$more])->assertCreated();
+        $register([])->assertJsonMissingPath('scope');
+        $register(['scope' => 'mcp:use records:read'])->assertJsonPath('scope', 'mcp:use records:read');
     }
 
     public function test_a_loopback_client_is_always_asked(): void

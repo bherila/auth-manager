@@ -102,7 +102,14 @@ final class AgentOAuthController
             $lock->release();
         }
 
-        return response()->json($client->responseMetadata($id, now()->timestamp), 201, self::PRIVATE_HEADERS);
+        $metadata = $client->responseMetadata($id, now()->timestamp);
+        if ($request->json('scope') === null) {
+            // The validator fills in every API's scopes. A client told it holds those asks one API for
+            // all of them and gets invalid_scope, so leave them to that API's own documents.
+            unset($metadata['scope']);
+        }
+
+        return response()->json($metadata, 201, self::PRIVATE_HEADERS);
     }
 
     public function authorize(Request $request, AgentAccess $access, ApplicationEligibility $eligibility, ApiConsents $consents, AgentCredentials $oauth): Response|JsonResponse|RedirectResponse
@@ -147,11 +154,13 @@ final class AgentOAuthController
             return $this->refuse($request, $input, $target, $client->name,
                 'Your account already has '.AgentCredentials::REGISTRATION_LIMIT.' registered clients, the most it may have. Disconnect or forget one, then connect again.', connections: true);
         }
+        // A space-separated list, such as `login consent`.
+        $prompts = $request->string('prompt')->explode(' ')->filter()->values()->all();
         $authentication = AuthenticationContext::for($request, $user);
         if (! $authentication) {
-            abort_if($request->query('prompt') === 'login', 403);
+            abort_if(in_array('login', $prompts, true), 403);
 
-            return redirect()->to($request->fullUrlWithQuery(['prompt' => 'login']));
+            return redirect()->to($request->fullUrlWithQuery(['prompt' => implode(' ', [...$prompts, 'login'])]));
         }
         unset($authentication['presentation']);
         $decision = $eligibility->fresh($user, $target, $scopes);
@@ -164,7 +173,7 @@ final class AgentOAuthController
         ];
         // An unrevoked consent for the same text, scopes and redirect covers the request. Dynamic
         // clients never skip a first consent, whatever the API's first-party policy says.
-        if ($decision->scopes !== [] && $request->query('prompt') !== 'consent'
+        if ($decision->scopes !== [] && ! in_array('consent', $prompts, true)
             && $consents->skipsScreen($user, $client->id, $target['api'], $target['definition'], $decision->scopes, $input['redirect_uri'])) {
             $code = $oauth->authorize($user, $pending, $decision);
             // The event AuditOAuthAuthorization records for an approval, with why no screen was shown.

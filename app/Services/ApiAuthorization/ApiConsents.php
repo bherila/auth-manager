@@ -7,6 +7,7 @@ use BWH\Auth\Support\ClientIp;
 use BWH\AuthManager\Models\ApiConsent;
 use BWH\AuthManager\Models\ApiGrant;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\RecoveryHighWater;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +28,8 @@ final class ApiConsents
 
     /** The audit reason on a code issued without the screen, under an earlier consent. */
     public const ALREADY_GIVEN = 'consent_already_given';
+
+    public function __construct(private readonly RecoveryHighWater $recovery) {}
 
     /**
      * The scopes one request asks for, sorted, or null when this resource cannot give them.
@@ -83,7 +86,7 @@ final class ApiConsents
     {
         $consent = $this->current($user, $client, $key);
 
-        return $consent !== null && self::stands($consent, $key, $api) && ! array_diff($scopes, $consent->scopes);
+        return $consent !== null && $this->stands($consent, $key, $api) && ! array_diff($scopes, $consent->scopes);
     }
 
     /**
@@ -96,7 +99,7 @@ final class ApiConsents
     public function skipsScreen(User $user, string $client, string $key, array $api, array $scopes, string $redirect): bool
     {
         $consent = $this->current($user, $client, $key);
-        if ($consent === null || self::alwaysAsks($redirect) || ! self::stands($consent, $key, $api)) {
+        if ($consent === null || self::alwaysAsks($redirect) || ! $this->stands($consent, $key, $api)) {
             return false;
         }
         $approved = $consent->redirects[$redirect] ?? null;
@@ -182,13 +185,14 @@ final class ApiConsents
     }
 
     /**
-     * Unrevoked, and given for the text shown now.
+     * Unrevoked, given for the text shown now, and given since the last restore: a restored backup may
+     * bring back a consent revoked after it was made.
      *
      * @param  array<string, mixed>  $api
      */
-    private static function stands(ApiConsent $consent, string $key, array $api): bool
+    private function stands(ApiConsent $consent, string $key, array $api): bool
     {
-        return $consent->revoked_at === null
+        return $consent->revoked_at === null && $consent->recovery_epoch === $this->recovery->epoch()
             && hash_equals($consent->text_hash, self::textHash($key, $api, $consent->scopes));
     }
 
@@ -208,7 +212,7 @@ final class ApiConsents
             $consent = ApiConsent::where('user_id', $user->id)->where('client_id', $client)->where('api', $key)
                 ->lockForUpdate()->first();
             $now = now();
-            $valid = $consent && self::stands($consent, $key, $api);
+            $valid = $consent && $this->stands($consent, $key, $api);
             $redirects = $valid ? $consent->redirects ?? [] : [];
             // Exact registered URIs only, so at most ten: a loopback redirect may use any port.
             if (! self::alwaysAsks($redirect)) {
@@ -223,6 +227,7 @@ final class ApiConsents
             sort($scopes);
             $consent->forceFill([
                 'scopes' => $scopes, 'text_hash' => self::textHash($key, $api, $scopes), 'redirects' => $redirects,
+                'recovery_epoch' => $this->recovery->epoch(),
                 'last_granted_at' => $now, 'revoked_at' => null,
             ])->save();
         });
