@@ -1,5 +1,6 @@
 <?php
 
+use BWH\AuthManager\Support\ProviderSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -20,7 +21,7 @@ return new class extends Migration
             $table->timestamp('last_used_at')->nullable();
             $table->timestamp('revoked_at')->nullable()->index();
             $table->timestamps();
-            $table->unique(['user_id', 'client_id', 'api'], 'api_consents_subject_client_api');
+            $table->unique(['user_id', 'client_id', 'api'], ProviderSchema::name('api_consents_subject_client_api'));
         });
 
         // Grants made before consent records carried only the connection scope.
