@@ -11,6 +11,7 @@ use BWH\Auth\OAuth\Server\ResourceAccessToken;
 use BWH\AuthManager\Auth\EmailKeyUserProvider;
 use BWH\AuthManager\Http\Controllers\LoginController;
 use BWH\AuthManager\Http\Controllers\OAuthAuthorizationController;
+use BWH\AuthManager\Http\Middleware\ApplicationAccessResponse;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Listeners\LockDownReportedAccount;
@@ -162,6 +163,20 @@ class AppServiceProvider extends ServiceProvider
                     ->response($blocked),
             ];
         });
+
+        // Default budgets for signed-in administration, per person: writes only, so reading and
+        // browsing the directory spend nothing. Saving in the directory sends one request per
+        // staged change, so the first leaves room for a large batch.
+        $person = static fn (Request $request): string => (string) ($request->user()?->getAuthIdentifier() ?? $request->ip());
+        RateLimiter::for('auth-manager.admin-writes', static fn (Request $request): Limit => $request->isMethodSafe()
+            ? Limit::none()
+            : Limit::perMinute(300)->by('admin-writes:'.$person($request)));
+        // An application's access pages: plain forms, answered on the page they came from.
+        RateLimiter::for('auth-manager.access-writes', static fn (Request $request): Limit => $request->isMethodSafe()
+            ? Limit::none()
+            : Limit::perMinute(120)->by('access-writes:'.$person($request))->response(
+                static fn (Request $request, array $headers) => ApplicationAccessResponse::refused($request, 'Too many requests in a short time, so nothing was changed. Wait a minute, then try again.')->withHeaders($headers),
+            ));
 
         // Self-service password reset. The address budgets apply whether or not an account
         // exists, so being throttled reveals nothing about the address.

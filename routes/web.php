@@ -46,7 +46,7 @@ Route::get('/', HomeController::class)->name('home');
 Route::get('/login', [LoginController::class, 'show'])->name('login');
 Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:auth-manager.password-login');
 Route::post('/login/challenge/resend', [LoginController::class, 'resendPasswordChallenge'])->middleware('throttle:10,1,auth-manager.login.challenge.resend')->name('login.challenge.resend');
-Route::post('/login/challenge/cancel', [LoginController::class, 'cancelPasswordChallenge'])->name('login.challenge.cancel');
+Route::post('/login/challenge/cancel', [LoginController::class, 'cancelPasswordChallenge'])->middleware('throttle:30,1,auth-manager.login.challenge.cancel')->name('login.challenge.cancel');
 Route::post('/login/email-code', [LoginController::class, 'requestEmailCode'])->middleware('throttle:auth-manager.email-code')->name('login.email-code');
 // Identity federation's sign-in steps (docs/federation.md, "Signing in"). 404 while federation is off.
 Route::middleware(RequireFederation::class)->group(function (): void {
@@ -67,8 +67,8 @@ Route::middleware('throttle:30,1,auth-manager.email-proof')->prefix('/email/conf
     Route::get('/', [EmailProofController::class, 'show'])->name('email-proof');
     Route::post('/', [EmailProofController::class, 'confirm'])->name('email-proof.confirm');
 });
-Route::post('/login/dev', [LoginController::class, 'devLogin'])->name('login.dev');
-Route::post('/login/dev-by-id', [LoginController::class, 'devLoginById'])->name('login.dev.by-id');
+Route::post('/login/dev', [LoginController::class, 'devLogin'])->middleware('throttle:60,1,auth-manager.login.dev')->name('login.dev');
+Route::post('/login/dev-by-id', [LoginController::class, 'devLoginById'])->middleware('throttle:60,1,auth-manager.login.dev')->name('login.dev.by-id');
 
 Route::post('/logout', function (Request $request) {
     Auth::logout();
@@ -86,8 +86,8 @@ Route::middleware([Authenticate::class, RequireActiveUser::class])->group(functi
     Route::post('/settings/password/verify', [AccountSettingsController::class, 'verifyPasswordChange'])->middleware('throttle:5,1,auth-manager.settings.password.verify')->name('settings.password.verify');
     Route::delete('/settings/password', [AccountSettingsController::class, 'removePassword'])->middleware('throttle:5,1,auth-manager.settings.password.remove')->name('settings.password.remove');
     Route::put('/settings/password', [AccountSettingsController::class, 'changePassword'])->middleware('throttle:5,1,auth-manager.settings.password.change')->name('settings.password');
-    Route::delete('/settings/trusted-devices', [AccountSettingsController::class, 'revokeTrustedDevices'])->name('settings.trusted-devices.destroy-all');
-    Route::delete('/settings/trusted-devices/{device}', [AccountSettingsController::class, 'revokeTrustedDevice'])->whereNumber('device')->name('settings.trusted-devices.destroy');
+    Route::delete('/settings/trusted-devices', [AccountSettingsController::class, 'revokeTrustedDevices'])->middleware('throttle:30,1,auth-manager.settings.trusted-devices')->name('settings.trusted-devices.destroy-all');
+    Route::delete('/settings/trusted-devices/{device}', [AccountSettingsController::class, 'revokeTrustedDevice'])->whereNumber('device')->middleware('throttle:30,1,auth-manager.settings.trusted-devices')->name('settings.trusted-devices.destroy');
     // Signing in again before an action that needs a recent sign-in (docs/account-security.md).
     Route::get('/sign-in-again', [SignInAgainController::class, 'start'])->middleware('throttle:20,1,auth-manager.sign-in-again')->name('sign-in-again');
     Route::get('/sign-in-again/return', [SignInAgainController::class, 'finish'])->middleware('throttle:30,1,auth-manager.sign-in-again.return')->name('sign-in-again.return');
@@ -113,14 +113,17 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
     Route::get('/admin/mail-delivery', [MailDeliveryController::class, 'page'])->name('admin.mail-delivery');
     Route::get('/admin/audit-log', [AuditLogController::class, 'page'])->name('admin.audit-log');
 
-    Route::prefix('/api/admin')->group(function (): void {
+    // Every write here spends the administrator's default write budget; a route that sends mail, fetches
+    // or decides sign-in also has a tighter one of its own.
+    Route::prefix('/api/admin')->middleware('throttle:auth-manager.admin-writes')->group(function (): void {
         Route::get('/applications', [ApplicationRegistryController::class, 'index'])->name('admin.applications.index');
         Route::post('/applications', [ApplicationRegistryController::class, 'store'])->name('admin.applications.store');
         Route::put('/applications/{application}', [ApplicationRegistryController::class, 'update'])->name('admin.applications.update');
         Route::get('/identity-lifecycle', [IdentityLifecycleController::class, 'index']);
         Route::get('/users', [DirectoryAdminController::class, 'index']);
         Route::get('/users/{user}', [DirectoryAdminController::class, 'show'])->whereNumber('user');
-        Route::post('/users', [DirectoryAdminController::class, 'store']);
+        // Creating an account emails its address.
+        Route::post('/users', [DirectoryAdminController::class, 'store'])->middleware('throttle:20,1,auth-manager.admin.users.store');
         Route::patch('/users/{user}/name', [DirectoryAdminController::class, 'updateName']);
         Route::patch('/users/{user}/email', [DirectoryAdminController::class, 'updateEmail']);
         Route::put('/users/{user}/provider-administrator', [DirectoryAdminController::class, 'updateAdministrator']);
@@ -218,7 +221,7 @@ Route::get('/applications/manage', [ApplicationAccessController::class, 'directo
     ->middleware([Authenticate::class, RequireActiveUser::class, ApplicationAccessResponse::class])
     ->name('applications.manage');
 
-Route::middleware([Authenticate::class, RequireActiveUser::class, ApplicationAccessResponse::class])
+Route::middleware([Authenticate::class, RequireActiveUser::class, ApplicationAccessResponse::class, 'throttle:auth-manager.access-writes'])
     ->prefix('/applications/{application}/access')->group(function (): void {
         Route::get('/', [ApplicationAccessController::class, 'index'])->name('applications.access');
         Route::post('/browse', [ApplicationAccessController::class, 'browse'])->name('applications.access.browse');

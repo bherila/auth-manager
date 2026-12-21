@@ -7,6 +7,7 @@ use BWH\AuthManager\Http\Controllers\ApplicationAccessController;
 use BWH\AuthManager\Services\DelegatedAccess\DelegatedAccessTransport;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use Closure;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -20,6 +21,18 @@ class ApplicationAccessResponse
         $response->headers->set('Cache-Control', 'private, no-store');
 
         return $response;
+    }
+
+    /** Back to the application's access page, showing the same person and searches, with why nothing came of the form. */
+    public static function refused(Request $request, string $message): RedirectResponse
+    {
+        $subject = $request->input('subject');
+
+        return redirect()->route('auth-manager.applications.access', array_filter([
+            'application' => $request->route('application'),
+            'subject' => is_string($subject) && $subject !== '' ? $subject : null,
+            ...ApplicationAccessController::keptSearches($request),
+        ]))->with('access_failure', $message);
     }
 
     public static function failure(DelegatedAccessException $exception, Request $request): Response
@@ -40,13 +53,7 @@ class ApplicationAccessResponse
         // URL invites a refresh, which resubmits the write; when the first outcome is
         // unknown, that second write is exactly the retry the contract forbids.
         if ($request->routeIs('auth-manager.applications.access.update', 'auth-manager.applications.access.remove', 'auth-manager.applications.access.provision', 'auth-manager.applications.access.invitations.*')) {
-            $subject = $request->input('subject');
-
-            return redirect()->route('auth-manager.applications.access', array_filter([
-                'application' => $request->route('application'),
-                'subject' => is_string($subject) && $subject !== '' ? $subject : null,
-                ...ApplicationAccessController::keptSearches($request),
-            ]))->with('access_failure', $message);
+            return self::refused($request, $message);
         }
 
         return response()->view('applications.access-error', [
