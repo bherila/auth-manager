@@ -25,14 +25,15 @@ return [
     // BWH\AuthManager\Support\DelegatedAccessKeys.
     'keys_environment' => env('AUTH_MANAGER_DELEGATED_ACCESS_KEYS'),
     // Deployment-owned map: application key => ['endpoint' => absolute HTTPS URL,
-    // 'contract_version' => 3 (required)]. Version 3 is the only one spoken; an entry naming 1 or 2
+    // 'contract_version' => 3 (required), 'eligibility' => true (optional: the application decides who
+    // may use its APIs)]. Version 3 is the only one spoken; an entry naming 1 or 2
     // makes the map malformed. Never negotiated at runtime; see bherila/auth-laravel's contract.
     // Never derive entries from launch URLs, OAuth redirects, or browser input.
     // Normally empty: the map comes from applications_environment below. A literal map here
     // takes precedence over it. Both are validated at use time by
     // BWH\AuthManager\Support\DelegatedAccessApplications, never while configuration loads.
     'applications' => [],
-    // Raw comma-separated key|https://endpoint|contract_version entries; empty or unset means
+    // Raw comma-separated key|https://endpoint|contract_version[|eligibility] entries; empty or unset means
     // none. A malformed value disables delegated access only: every delegated call is refused
     // with invalid_configuration. Check it with `php artisan auth-manager:delegated-access:check`.
     'applications_environment' => env('AUTH_MANAGER_DELEGATED_ACCESS_APPLICATIONS'),

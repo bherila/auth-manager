@@ -53,13 +53,18 @@ class CheckDelegatedAccessApplications extends Command
                 $this->components->warn("Writes are listed for {$application}, but it has no key of its own in ".DelegatedAccessKeys::ENVIRONMENT.', so its writes stay off.');
             }
         }
+        foreach ($applications as $application => $entry) {
+            if (isset($entry[DelegatedAccessApplications::ELIGIBILITY]) && ! array_key_exists($application, $keys)) {
+                $this->components->warn("Eligibility is listed for {$application}, but it has no key of its own in ".DelegatedAccessKeys::ENVIRONMENT.', so it is never asked and its APIs issue no tokens.');
+            }
+        }
         $this->components->info(sprintf('Delegated access applications are valid: %d configured, %d with their own signing key.', count($applications), count($keys)));
 
         if ($this->option('show')) {
             // Keys, endpoints and versions are deployment routing, not secrets.
             // Key ids name public keys; the private key paths are not printed.
             $this->table(['Application', 'Endpoint', 'Contract version', 'Signing key'], array_map(
-                static fn (string $key, array $entry): array => [$key, $entry['endpoint'], (string) $entry['contract_version'], $keys[$key]['key_id'] ?? 'shared (reads only)'],
+                static fn (string $key, array $entry): array => [$key, $entry['endpoint'], $entry['contract_version'].(isset($entry[DelegatedAccessApplications::ELIGIBILITY]) ? ' + eligibility' : ''), $keys[$key]['key_id'] ?? 'shared (reads only)'],
                 array_keys($applications),
                 $applications,
             ));

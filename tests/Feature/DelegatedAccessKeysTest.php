@@ -100,6 +100,20 @@ class DelegatedAccessKeysTest extends TestCase
         });
 
         $this->withEnvironment([
+            'AUTH_MANAGER_DELEGATED_ACCESS_APPLICATIONS' => 'example-app|https://app.example.test/access|3|eligibility,other-app|https://other.example.test/access|3|eligibility',
+            DelegatedAccessKeys::ENVIRONMENT => 'example-app|example-v2|/keys/synthetic-private.pem',
+        ], function (): void {
+            $this->artisan('auth-manager:delegated-access:check', ['--show' => true])
+                ->expectsOutputToContain('Eligibility is listed for other-app, but it has no key of its own')
+                ->doesntExpectOutputToContain('Eligibility is listed for example-app')
+                ->expectsTable(['Application', 'Endpoint', 'Contract version', 'Signing key'], [
+                    ['example-app', 'https://app.example.test/access', '3 + eligibility', 'example-v2'],
+                    ['other-app', 'https://other.example.test/access', '3 + eligibility', 'shared (reads only)'],
+                ])
+                ->assertExitCode(0);
+        });
+
+        $this->withEnvironment([
             'AUTH_MANAGER_DELEGATED_ACCESS_APPLICATIONS' => 'example-app|https://app.example.test/access|3',
             DelegatedAccessKeys::ENVIRONMENT => 'missing-app|missing-v1|/keys/synthetic-private.pem',
         ], function (): void {

@@ -32,6 +32,15 @@ final class DelegatedAccessTransport
      */
     public const STILL_UNKNOWN = 'outcome_still_unknown';
 
+    /** The whole eligibility exchange, connection included: it sits on the token endpoint. */
+    public const ELIGIBILITY_SECONDS = 2;
+
+    /**
+     * Curl bounds a buffered exchange as a whole; the stream handler bounds each step, so one could
+     * last several times its timeout. Undecoded, so the size bound holds for what is buffered.
+     */
+    private const BUFFERED = ['stream' => false, 'decode_content' => false];
+
     public function __construct(private readonly ActorAssertion $assertions, private readonly DelegatedContract $contract, private readonly TransportClock $clock) {}
 
     /**
@@ -68,6 +77,60 @@ final class DelegatedAccessTransport
         return $this->dispatch($application, $operation, fn (bool $write): User => $this->inviter($inviter, $credentialVersion, $application), $correlation, 'invitation', $capabilities);
     }
 
+    /**
+     * Ask an application whether a person may use one of its APIs with these scopes.
+     *
+     * The second path without a session, and the only one without an actor: a refresh has no
+     * provider session, so the provider asks as itself. The assertion's subject is its issuer and
+     * the person is a parameter, which lets the application tell this question from a person's
+     * request. It is a read, sent once, and reads nothing about the person here: the caller has
+     * already checked the provider's own records.
+     *
+     * Every failure raises, whatever its cause. Only the returned answer may deny anyone.
+     *
+     * @param  list<string>  $scopes
+     * @return array{allowed_scopes: list<string>, reason: string|null}
+     *
+     * @throws DelegatedAccessException
+     */
+    public function eligibility(string $application, string $subject, string $api, string $resource, array $scopes): array
+    {
+        [$entry, $signing] = $this->eligibilityRoute($application);
+        $payload = $this->contract->request($application, [
+            'operation' => DelegatedContract::ELIGIBILITY, 'subject' => $subject,
+            'api' => $api, 'resource' => $resource, 'scopes' => $scopes,
+        ], DelegatedContract::VERSION_3);
+        [$endpoint, $assertion, $body, $nonce] = $this->prepare($entry, $signing, null, $application, $payload, null);
+
+        return $this->contract->eligibility($this->exchange($endpoint, $assertion, $body, $application, $payload, false), $application, $payload, $nonce);
+    }
+
+    /**
+     * The application's entry and own key for {@see eligibility()}, or the configuration that is
+     * missing. The catalog release check calls it too, so the two cannot disagree.
+     *
+     * @return array{0: array{endpoint: string, contract_version: int, eligibility: true}, 1: array{key_id: string, private_key_path: string, own: true}}
+     *
+     * @throws DelegatedAccessException `integration_disabled`, `invalid_configuration`, `eligibility_not_offered` or `own_key_required`
+     */
+    public function eligibilityRoute(string $application): array
+    {
+        if (! config('delegated-access.enabled', false)) {
+            throw new DelegatedAccessException('integration_disabled');
+        }
+        $entry = app(DelegatedAccessApplications::class)->find($application);
+        if (! isset($entry[DelegatedAccessApplications::ELIGIBILITY])) {
+            throw new DelegatedAccessException('eligibility_not_offered');
+        }
+        $signing = app(DelegatedAccessKeys::class)->for($application);
+        // Whoever holds the shared key could ask any application about anyone.
+        if (! $signing['own']) {
+            throw new DelegatedAccessException('own_key_required');
+        }
+
+        return [$entry, $signing];
+    }
+
     private function dispatch(string $application, array $operation, Closure $resolveActor, ?string $correlation = null, ?string $via = null, ?array $capabilities = null): array
     {
         if (! config('delegated-access.enabled', false)) {
@@ -87,7 +150,7 @@ final class DelegatedAccessTransport
         if ($write && ! $signing['own']) {
             throw new DelegatedAccessException('not_authorized', 403);
         }
-        [$endpoint, $assertion, $body, $correlation] = $this->prepare($entry, $signing, $actor, $application, $payload, $correlation);
+        [$endpoint, $assertion, $body, $correlation] = $this->prepare($entry, $signing, $actor->providerSubject(), $application, $payload, $correlation);
 
         if ($write) {
             $this->audit($actor, $payload, $correlation, 'attempt', $via);
@@ -163,7 +226,7 @@ final class DelegatedAccessTransport
         $answer = null;
         try {
             $ask = $this->contract->request($application, ['operation' => 'receipt', 'operation_id' => $write['operation_id']], DelegatedContract::VERSION_3);
-            [$endpoint, $assertion, $body] = $this->prepare($entry, $signing, $actor, $application, $ask, null);
+            [$endpoint, $assertion, $body] = $this->prepare($entry, $signing, $actor->providerSubject(), $application, $ask, null);
             $receipt = $this->contract->receipt($this->exchange($endpoint, $assertion, $body, $application, $ask, false), $application, $write);
             if ($receipt['status'] === 'known' && $receipt['response_status'] === 200) {
                 // A stored answer that does not fit the capabilities settles nothing either.
@@ -211,12 +274,13 @@ final class DelegatedAccessTransport
      *
      * @param  array{endpoint: string, contract_version: int}|null  $entry
      * @param  array<string, mixed>  $signing
+     * @param  string|null  $subject  the actor's provider subject; null when the provider asks as itself
      * @param  array<string, mixed>  $payload
      * @return array{0: string, 1: string, 2: string, 3: string}
      *
      * @throws DelegatedAccessException
      */
-    private function prepare(?array $entry, array $signing, User $actor, string $application, array $payload, ?string $correlation): array
+    private function prepare(?array $entry, array $signing, ?string $subject, string $application, array $payload, ?string $correlation): array
     {
         $endpoint = $entry['endpoint'] ?? null;
         $issuer = config('delegated-access.issuer');
@@ -239,7 +303,7 @@ final class DelegatedAccessTransport
                 throw new DelegatedAccessException('invalid_configuration');
             }
             $correlation ??= bin2hex(random_bytes(32));
-            $assertion = $this->assertions->issue($issuer, $actor->providerSubject(), $endpoint, $application, $body, $keyId, $key, $correlation);
+            $assertion = $this->assertions->issue($issuer, $subject ?? $issuer, $endpoint, $application, $body, $keyId, $key, $correlation);
         } catch (DelegatedAccessException $exception) {
             throw $exception;
         } catch (Throwable) {
@@ -350,11 +414,13 @@ final class DelegatedAccessTransport
 
     private function exchange(string $endpoint, #[\SensitiveParameter] string $assertion, string $body, string $application, array $payload, bool $write): array
     {
-        $deadline = $this->clock->now() + 10;
+        $eligibility = $payload['operation'] === DelegatedContract::ELIGIBILITY;
+        $seconds = $eligibility ? self::ELIGIBILITY_SECONDS : 10;
+        $deadline = $this->clock->now() + $seconds;
         try {
             // Never retry writes or follow redirects. Read at most the contract bound.
-            $response = Http::connectTimeout(3)->timeout(10)->withoutRedirecting()
-                ->withOptions(self::requestOptions())
+            $response = Http::connectTimeout(min(3, $seconds))->timeout($seconds)->withoutRedirecting()
+                ->withOptions([...self::requestOptions(), ...($eligibility ? self::BUFFERED : [])])
                 ->withHeaders(['Authorization' => 'Bearer '.$assertion, 'Accept' => 'application/json'])
                 ->withBody($body, 'application/json')->post($endpoint);
         } catch (Throwable) {
@@ -372,7 +438,7 @@ final class DelegatedAccessTransport
                     422 => 'invalid_request',
                 }, $response->status());
             }
-            if (! $response->successful()) {
+            if (! $response->successful() || ($eligibility && $response->status() !== 200)) {
                 throw new DelegatedAccessException($write ? 'unknown_outcome' : 'unavailable');
             }
             try {
