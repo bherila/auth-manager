@@ -12,6 +12,7 @@ use BWH\AuthManager\Services\ApiAuthorization\AgentAccess;
 use BWH\AuthManager\Services\ApiAuthorization\AgentCredentials;
 use BWH\AuthManager\Services\ApiAuthorization\ApiConsents;
 use BWH\AuthManager\Services\ApiAuthorization\ApplicationEligibility;
+use BWH\AuthManager\Services\ApiAuthorization\ClientFingerprint;
 use BWH\AuthManager\Services\ApiAuthorization\EligibilityDecision;
 use BWH\AuthManager\Services\ApiAuthorization\PersonalTokens;
 use BWH\AuthManager\Services\AuthenticationContext;
@@ -75,6 +76,11 @@ final class AgentOAuthController
                 return $this->error('invalid_redirect_uri');
             }
         }
+        $software = ClientFingerprint::softwareId($request->json('software_id'));
+        $fingerprint = ClientFingerprint::of($software, $client->clientName, $client->redirectUris);
+        if (ClientFingerprint::denied($fingerprint)) {
+            return response()->json(['error' => 'invalid_client_metadata', 'error_description' => 'This server does not accept this client.'], 400, self::PRIVATE_HEADERS);
+        }
         $id = (string) Str::uuid();
         $lock = Cache::lock('api-registration:'.hash('sha256', config('auth-manager.issuer')), 10);
         abort_unless($lock->get(), 429, '', ['Retry-After' => '60']);
@@ -87,6 +93,7 @@ final class AgentOAuthController
             DB::table('api_agents')->insert([
                 'id' => $id, 'name' => $client->clientName,
                 'redirect_uris' => json_encode($client->redirectUris, JSON_THROW_ON_ERROR),
+                'software_id' => $software, 'fingerprint' => $fingerprint,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
         } finally {
@@ -353,10 +360,7 @@ final class AgentOAuthController
         if ($subject) {
             $consents->revoke($user, $subject->client_id, $subject->api, $request);
             // Disconnecting a registration's last API removes it, so its next refresh gets invalid_client.
-            DB::table('api_agents')->where('id', $subject->client_id)->where('user_id', $user->id)
-                ->whereNotExists(fn ($query) => $query->from('api_consents')->whereColumn('api_consents.client_id', 'api_agents.id')->whereNull('revoked_at'))
-                ->whereNotExists(fn ($query) => $query->from('api_grants')->whereColumn('api_grants.client_id', 'api_agents.id'))
-                ->delete();
+            $consents->removeUnused($user, $subject->client_id);
         }
 
         return redirect()->to(Mount::path('/oauth/agents/connections'), 303);
@@ -375,9 +379,8 @@ final class AgentOAuthController
         if (! DynamicClientRegistrationValidator::acceptableRedirectUri($uri, null)) {
             return false;
         }
-        $normalize = static fn (string $url) => preg_replace('~\Ahttp://(127\.0\.0\.1|\[::1\]):\d+(?=[/?]|\z)~', 'http://$1', $url);
         foreach (json_decode($registered, true, flags: JSON_THROW_ON_ERROR) as $candidate) {
-            if ($normalize($candidate) === $normalize($uri)) {
+            if (ClientFingerprint::withoutLoopbackPort($candidate) === ClientFingerprint::withoutLoopbackPort($uri)) {
                 return true;
             }
         }

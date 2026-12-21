@@ -97,20 +97,27 @@ final class ApiConsents
         }
     }
 
-    /** Revoke the consent and every grant made under it. Returns whether anything was live. */
-    public function revoke(User $user, string $client, string $key, Request $request): bool
+    /**
+     * Revoke the consent and every grant made under it, for the person or for an administrator
+     * acting on their account. Returns whether anything was live.
+     */
+    public function revoke(User $user, string $client, string $key, Request $request, ?User $administrator = null): bool
     {
         $ended = DB::transaction(function () use ($user, $client, $key): bool {
+            // The order AgentCredentials::exchange() locks in, so a refresh in progress finishes
+            // first and its grant is then deleted, or waits and finds none.
+            User::whereKey($user->id)->lockForUpdate()->first();
+            DB::table('api_agents')->where('id', $client)->lockForUpdate()->first();
             $consents = ApiConsent::where('user_id', $user->id)->where('client_id', $client)->where('api', $key)
                 ->whereNull('revoked_at')->update(['revoked_at' => now(), 'updated_at' => now()]);
             $grants = ApiGrant::where('user_id', $user->id)->where('client_id', $client)->where('api', $key)->delete();
 
             return $consents + $grants > 0;
-        });
+        }, 3);
         if ($ended) {
             AuthAuditLog::create([
-                'user_id' => $user->getKey(), 'acting_user_id' => $user->getKey(), 'email' => $user->email,
-                'event' => self::REVOKED_EVENT, 'succeeded' => true,
+                'user_id' => $user->getKey(), 'acting_user_id' => ($administrator ?? $user)->getKey(), 'email' => $user->email,
+                'event' => self::REVOKED_EVENT, 'succeeded' => true, 'auth_method' => $administrator ? 'admin' : null,
                 'ip_address' => ClientIp::resolve($request), 'user_agent' => $request->userAgent(),
                 'session_id' => $request->session()->getId(),
                 'metadata' => ['client_id' => $client, 'api' => $key],
@@ -118,6 +125,16 @@ final class ApiConsents
         }
 
         return $ended;
+    }
+
+    /** Delete the person's registrations that no API is connected through any more, or just this one. */
+    public function removeUnused(User $user, ?string $client = null): int
+    {
+        return DB::table('api_agents')->where('user_id', $user->id)
+            ->when($client !== null, fn ($query) => $query->where('id', $client))
+            ->whereNotExists(fn ($query) => $query->from('api_consents')->whereColumn('api_consents.client_id', 'api_agents.id')->whereNull('revoked_at'))
+            ->whereNotExists(fn ($query) => $query->from('api_grants')->whereColumn('api_grants.client_id', 'api_agents.id'))
+            ->delete();
     }
 
     /** Note use at most every five minutes, so a busy client does not write on every refresh. */

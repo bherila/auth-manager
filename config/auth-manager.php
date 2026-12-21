@@ -252,6 +252,9 @@ return [
         'cache_store' => env('AUTH_MANAGER_API_CACHE_STORE') ?: null,
         'per_minute' => (int) env('AUTH_MANAGER_API_ELIGIBILITY_PER_MINUTE', 600),
     ],
+    // Comma-separated client fingerprints refused at registration, copied from the API clients page.
+    // Read by ClientFingerprint, which ignores an entry that isn't one.
+    'api_denied_clients' => (string) env('AUTH_MANAGER_API_DENIED_CLIENTS', ''),
     'resource' => $resource,
     'scopes' => $profile->scopes(),
     'resource_required_scopes' => $profile->resourceRequiredScopes(),
