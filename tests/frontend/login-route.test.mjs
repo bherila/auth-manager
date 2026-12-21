@@ -4,7 +4,7 @@ import { mayCollapse, routableDomain } from '../../resources/js/auth/login-route
 
 test('only an address whose domain has a dot is routed', () => {
   assert.equal(routableDomain('alex@staff.example.test'), 'staff.example.test');
-  assert.equal(routableDomain('Alex@Staff.Example.Test '), 'staff.example.test');
+  assert.equal(routableDomain(`${'alex@staff.example.test'.toUpperCase()} `), 'staff.example.test', 'case and trailing space');
   assert.equal(routableDomain('alex@staff'), null, 'still typing the domain');
   assert.equal(routableDomain('alex@staff.'), null);
   assert.equal(routableDomain('alex@'), null);
