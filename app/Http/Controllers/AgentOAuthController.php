@@ -5,9 +5,12 @@ namespace BWH\AuthManager\Http\Controllers;
 use BWH\Auth\OAuth\Server\DynamicClientRegistrationValidator;
 use BWH\Auth\OAuth\Server\InvalidClientMetadata;
 use BWH\Auth\OAuth\Server\OAuthResourceIndicator;
+use BWH\AuthManager\Models\ApiConsent;
 use BWH\AuthManager\Models\ApiGrant;
+use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Services\ApiAuthorization\AgentAccess;
 use BWH\AuthManager\Services\ApiAuthorization\AgentCredentials;
+use BWH\AuthManager\Services\ApiAuthorization\ApiConsents;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Support\Mount;
@@ -48,19 +51,19 @@ final class AgentOAuthController
             'introspection_endpoint_auth_methods_supported' => ['client_secret_basic', 'client_secret_post'],
             'code_challenge_methods_supported' => ['S256'],
             'authorization_response_iss_parameter_supported' => true,
-            'scopes_supported' => ['mcp:use'],
+            'scopes_supported' => AgentAccess::offeredScopes(),
         ], 200, ['Cache-Control' => 'public, max-age=300']);
     }
 
     public function register(Request $request, DynamicClientRegistrationValidator $validator): JsonResponse
     {
-        $scopes = ['mcp:use'];
         try {
-            $client = $validator->validate($request, $scopes);
+            $client = $validator->validate($request, AgentAccess::offeredScopes());
         } catch (InvalidClientMetadata $e) {
             return response()->json(['error' => 'invalid_client_metadata', 'error_description' => $e->getMessage()], 400, self::PRIVATE_HEADERS);
         }
-        if ($client->scopes !== $scopes) {
+        // A registration is not bound to an API, but one that cannot connect is useless.
+        if (! in_array('mcp:use', $client->scopes, true)) {
             return $this->error('invalid_scope');
         }
 
@@ -90,9 +93,8 @@ final class AgentOAuthController
         return response()->json($client->responseMetadata($id, now()->timestamp), 201, self::PRIVATE_HEADERS);
     }
 
-    public function authorize(Request $request, AgentAccess $access): Response|JsonResponse|RedirectResponse
+    public function authorize(Request $request, AgentAccess $access, ApiConsents $consents, AgentCredentials $oauth): Response|JsonResponse|RedirectResponse
     {
-
         $validator = Validator::make($request->query(), [
             'client_id' => ['required', 'uuid'],
             'response_type' => ['required', 'string', 'in:code'],
@@ -111,6 +113,10 @@ final class AgentOAuthController
         $target = $access->target($request);
         if (! $target) {
             return $this->error('invalid_target');
+        }
+        $scopes = ApiConsents::requested($request->query('scope'), $target);
+        if ($scopes === null) {
+            return $this->error('invalid_scope');
         }
         $input = $validator->validated();
         $client = DB::table('api_agents')->find($input['client_id']);
@@ -132,26 +138,37 @@ final class AgentOAuthController
             return redirect()->to($request->fullUrlWithQuery(['prompt' => 'login']));
         }
         unset($authentication['presentation']);
+        $pending = [
+            'version' => (int) $user->credential_version,
+            'owner' => $request->user()->id, 'input' => $input,
+            'authentication' => $authentication, 'scopes' => $scopes,
+            'resource' => $target['resource'], 'api' => $target['api'], 'policy_hash' => $target['policy_hash'],
+        ];
+        // An unrevoked consent for the same text covers the request. Dynamic clients never skip
+        // a first consent, whatever the API's first-party policy says.
+        if ($request->query('prompt') !== 'consent'
+            && $consents->covers($user, $client->id, $target['api'], $target['definition'], $scopes)) {
+            return $this->respond($input, ['code' => $oauth->authorize($user, $pending)]);
+        }
+
         // Only the nonce returns through the browser. Bind the exact displayed request to this session.
         $nonce = Str::random(64);
-        $request->session()->put('api_agent_consent', [
-            'version' => (int) $user->credential_version,
-            'nonce' => $nonce, 'owner' => $request->user()->id, 'input' => $input,
-            'authentication' => $authentication,
-            'resource' => $target['resource'], 'api' => $target['api'], 'policy_hash' => $target['policy_hash'],
-            'expires' => now()->addMinutes(10)->timestamp,
-        ]);
+        $request->session()->put('api_agent_consent', [...$pending, 'nonce' => $nonce, 'expires' => now()->addMinutes(10)->timestamp]);
+        $api = $target['definition'];
 
         return response()->view('oauth.agent-consent', [
-            'api' => $target['definition'], 'resource' => $target['resource'],
-            'client' => $client->name, 'redirect' => $input['redirect_uri'], 'nonce' => $nonce,
+            'api' => $api, 'resource' => $target['resource'], 'nonce' => $nonce,
+            'application' => RegisteredApplication::where('key', $api['application'])->value('name'),
+            'scopes' => array_map(fn (string $scope) => ['name' => $scope, ...$api['scopes'][$scope]], $scopes),
+            'client' => $client->name, 'redirect' => $input['redirect_uri'],
+            'redirectHost' => (string) parse_url($input['redirect_uri'], PHP_URL_HOST),
         ], 200, self::PRIVATE_HEADERS);
     }
 
-    public function decide(Request $request, AgentCredentials $oauth, AgentAccess $access): RedirectResponse
+    public function decide(Request $request, AgentCredentials $oauth, AgentAccess $access, ApiConsents $consents): RedirectResponse
     {
         $pending = $request->session()->pull('api_agent_consent');
-        abort_unless($pending && $pending['owner'] === $request->user()->id && $pending['version'] === (int) $request->user()->credential_version
+        abort_unless($pending && isset($pending['scopes']) && $pending['owner'] === $request->user()->id && $pending['version'] === (int) $request->user()->credential_version
             && $pending['expires'] > now()->timestamp && $pending['nonce'] === $request->post('nonce')
             && in_array($request->post('decision'), ['approve', 'deny'], true), 403);
 
@@ -159,10 +176,17 @@ final class AgentOAuthController
         abort_unless($target && $target['policy_hash'] === $pending['policy_hash']
             && ! app(FederationPolicy::class)->websiteOnly($request)
             && $access->eligible($request->user(), $target), 403);
-        $input = $pending['input'];
-        $params = $request->post('decision') === 'approve'
-            ? ['code' => $oauth->authorize($request->user(), $pending)]
-            : ['error' => 'access_denied'];
+        if ($request->post('decision') !== 'approve') {
+            return $this->respond($pending['input'], ['error' => 'access_denied']);
+        }
+        $consents->record($request->user(), $pending['input']['client_id'], $pending['api'], $target['definition'], $pending['scopes']);
+
+        return $this->respond($pending['input'], ['code' => $oauth->authorize($request->user(), $pending)]);
+    }
+
+    /** Send the browser back to the client with the authorization response. */
+    private function respond(array $input, array $params): RedirectResponse
+    {
         $params['iss'] = config('auth-manager.issuer');
         $params['state'] = $input['state'] ?? null;
         $uri = $input['redirect_uri'];
@@ -200,7 +224,15 @@ final class AgentOAuthController
             return $this->error('invalid_request');
         }
 
-        $tokens = $oauth->exchange($request, $validator->validated());
+        $scopes = null;
+        if ($request->has('scope')) {
+            $scopes = is_string($request->post('scope')) ? array_values(array_unique(preg_split('/ +/', trim($request->post('scope'))))) : [''];
+            sort($scopes);
+        }
+        $tokens = $oauth->exchange($request, $validator->validated(), $scopes);
+        if (is_string($tokens)) {
+            return $this->error($tokens);
+        }
 
         return $tokens ? response()->json($tokens, 200, self::PRIVATE_HEADERS) : $this->error('invalid_grant');
     }
@@ -221,19 +253,47 @@ final class AgentOAuthController
 
     public function connections(Request $request): Response
     {
+        $user = $request->user()->id;
+        $apis = config('auth-manager.api_catalog.apis');
+        $consented = ApiConsent::where('api_consents.user_id', $user)->whereNull('revoked_at')
+            ->join('api_agents as clients', 'clients.id', '=', 'api_consents.client_id')
+            ->orderBy('clients.name')->orderBy('api')
+            ->get(['api_consents.id', 'api_consents.client_id', 'clients.name', 'api', 'scopes', 'first_granted_at', 'last_used_at']);
+
         return response()->view('oauth.agent-connections', [
-            'unused' => DB::table('api_agents')->where('user_id', $request->user()->id)
-                ->whereNotIn('id', ApiGrant::select('client_id')->where('expires_at', '>', now()))->get(['id', 'name']),
-            'connections' => ApiGrant::where('api_grants.user_id', $request->user()->id)
+            'unused' => DB::table('api_agents')->where('user_id', $user)
+                ->whereNotIn('id', ApiGrant::select('client_id')->where('expires_at', '>', now()))
+                ->whereNotIn('id', ApiConsent::select('client_id')->where('user_id', $user)->whereNull('revoked_at'))
+                ->get(['id', 'name']),
+            'connections' => $consented->map(fn (ApiConsent $consent) => [
+                'id' => $consent->id, 'client' => $consent->getAttribute('name'),
+                'api' => $apis[$consent->api]['name'] ?? $consent->api,
+                'scopes' => array_map(fn (string $scope) => $apis[$consent->api]['scopes'][$scope]['description'] ?? $scope, $consent->scopes),
+                'since' => $consent->first_granted_at, 'used' => $consent->last_used_at,
+            ])->groupBy('client'),
+            // Grants made before consent records gain one at their next renewal.
+            'older' => ApiGrant::where('api_grants.user_id', $user)->whereNull('scopes')->where('expires_at', '>', now())
                 ->join('api_agents as clients', 'clients.id', '=', 'api_grants.client_id')
-                ->where('expires_at', '>', now())->latest('api_grants.created_at')
-                ->get(['api_grants.id', 'clients.name', 'resource', 'redirect_uri', 'api_grants.created_at']),
+                ->whereNotExists(fn ($query) => $query->from('api_consents')->whereColumn('api_consents.client_id', 'api_grants.client_id')
+                    ->whereColumn('api_consents.user_id', 'api_grants.user_id')->whereColumn('api_consents.api', 'api_grants.api'))
+                ->get(['api_grants.id', 'clients.name', 'resource']),
         ], 200, self::PRIVATE_HEADERS);
     }
 
-    public function disconnect(Request $request, string $id): RedirectResponse
+    /** Disconnect one client from one API: the consent, and every grant made under it. */
+    public function disconnect(Request $request, ApiConsents $consents, string $id): RedirectResponse
     {
-        ApiGrant::whereKey($id)->where('user_id', $request->user()->id)->delete();
+        $user = $request->user();
+        $subject = ApiConsent::whereKey($id)->where('user_id', $user->id)->first(['client_id', 'api'])
+            ?? ApiGrant::whereKey($id)->where('user_id', $user->id)->first(['client_id', 'api']);
+        if ($subject) {
+            $consents->revoke($user, $subject->client_id, $subject->api, $request);
+            // Disconnecting a registration's last API removes it, so its next refresh gets invalid_client.
+            DB::table('api_agents')->where('id', $subject->client_id)->where('user_id', $user->id)
+                ->whereNotExists(fn ($query) => $query->from('api_consents')->whereColumn('api_consents.client_id', 'api_agents.id')->whereNull('revoked_at'))
+                ->whereNotExists(fn ($query) => $query->from('api_grants')->whereColumn('api_grants.client_id', 'api_agents.id'))
+                ->delete();
+        }
 
         return redirect()->to(Mount::path('/oauth/agents/connections'), 303);
     }
@@ -269,14 +329,7 @@ final class AgentOAuthController
 
     private function targetError(Request $request): ?JsonResponse
     {
-        if (OAuthResourceIndicator::repeatsResource($request)) {
-            return $this->error('invalid_target');
-        }
-        if ($request->has('scope') && $request->input('scope') !== 'mcp:use') {
-            return $this->error('invalid_scope');
-        }
-
-        return null;
+        return OAuthResourceIndicator::repeatsResource($request) ? $this->error('invalid_target') : null;
     }
 
     private function error(string $error): JsonResponse

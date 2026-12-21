@@ -15,6 +15,10 @@ class OAuthTokenRevocationService
             ? DB::table('api_grants')->where('user_id', $subject)->delete() : 0;
         $agents += Schema::hasTable('api_personal_tokens')
             ? DB::table('api_personal_tokens')->where('user_id', $subject)->delete() : 0;
+        // A revoked connection asks for consent again rather than reconnecting silently.
+        $agents += Schema::hasTable('api_consents')
+            ? DB::table('api_consents')->where('user_id', $subject)->whereNull('revoked_at')
+                ->update(['revoked_at' => now(), 'updated_at' => now()]) : 0;
         $authCodes = DB::table('oauth_auth_codes')
             ->where('user_id', $subject)
             ->where('revoked', false)

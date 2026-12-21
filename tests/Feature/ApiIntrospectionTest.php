@@ -76,6 +76,9 @@ final class ApiIntrospectionTest extends TestCase
         $this->introspect($tokens['access_token'])->assertJsonPath('active', true);
         $this->browser()->post('/oauth/agents/connections/'.ApiGrant::where('access_hash', hash('sha256', $tokens['access_token']))->sole()->id.'/revoke')->assertStatus(303);
         $this->introspect($tokens['access_token'])->assertExactJson(['active' => false]);
+        // Disconnecting the registration's last API removed it, so the client registers again.
+        $this->assertDatabaseMissing('api_agents', ['id' => $this->client]);
+        $this->client = $this->register();
 
         // The account's current state is read on every call, without asking the application.
         $tokens = $this->token();

@@ -70,7 +70,7 @@ final class AgentOAuthTest extends TestCase
     {
         $tokens = $this->exchange($this->code())->assertOk()->json();
         $id = ApiGrant::sole()->id;
-        $this->get('/oauth/agents/connections')->assertOk()->assertSee('My agent')->assertSee(self::RESOURCE);
+        $this->get('/oauth/agents/connections')->assertOk()->assertSee('My agent')->assertSee('Records')->assertSee('Read file metadata');
         $owner = $this->owner;
         $this->owner = User::factory()->create(['user_role' => 'user']);
         $this->browser()->get($this->authorize())->assertForbidden();

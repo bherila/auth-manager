@@ -26,7 +26,7 @@ final readonly class AgentAccess
         return config('auth-manager.api_agents') === true && config('auth-manager.profile') === 'identity';
     }
 
-    /** Only connection-only MCP resources participate in the initial rollout. */
+    /** The one MCP resource of one enabled API that this request names. */
     public function target(Request $request, ?string $bound = null): ?array
     {
         $catalog = config('auth-manager.api_catalog');
@@ -42,21 +42,52 @@ final readonly class AgentAccess
         if (! $id || ($bound !== null && $id !== $bound)) {
             return null;
         }
-        foreach ($catalog['apis'] as $key => $api) {
-            if (! $api['enabled'] || ! $api['policy']['dynamic_registration'] || ($api['legacy'] ?? false)
-                || ! in_array($api['policy']['user_access'], ['open', 'granted'], true)
-                || ($api['scopes']['mcp:use']['sensitive'] ?? false)) {
-                continue;
-            }
+        foreach (self::connectable($catalog) as $key => $api) {
             foreach ($api['resources'] as $resource) {
-                if ($resource['identifier'] === $id && ($resource['scopes'] ?? []) === ['mcp:use']
-                    && ($resource['requires'] ?? []) === ['mcp:use']) {
-                    return ['api' => $key, 'resource' => $id, 'definition' => $api, 'policy_hash' => self::policyHash($key, $api)];
+                if ($resource['identifier'] === $id && self::connection($resource)) {
+                    return [
+                        'api' => $key, 'resource' => $id, 'definition' => $api, 'policy_hash' => self::policyHash($key, $api),
+                        'scopes' => $resource['scopes'], 'requires' => $resource['requires'],
+                    ];
                 }
             }
         }
 
         return null;
+    }
+
+    /**
+     * Every scope a connection could ask for, for discovery and registration.
+     *
+     * @return list<string>
+     */
+    public static function offeredScopes(): array
+    {
+        $scopes = ['mcp:use'];
+        foreach (self::connectable(config('auth-manager.api_catalog')) as $api) {
+            foreach ($api['resources'] as $resource) {
+                if (self::connection($resource)) {
+                    array_push($scopes, ...$resource['scopes']);
+                }
+            }
+        }
+        $scopes = array_values(array_unique($scopes));
+        sort($scopes);
+
+        return $scopes;
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    private static function connectable(array $catalog): array
+    {
+        return array_filter($catalog['apis'], static fn (array $api): bool => $api['enabled'] && $api['policy']['dynamic_registration']
+            && ! ($api['legacy'] ?? false) && in_array($api['policy']['user_access'], ['open', 'granted'], true));
+    }
+
+    /** An MCP resource: it requires the connection scope. Its other scopes are consented one by one. */
+    private static function connection(array $resource): bool
+    {
+        return isset($resource['scopes']) && in_array('mcp:use', $resource['requires'] ?? [], true);
     }
 
     /** Any change to an API's catalog entry ends the grants made under it. */

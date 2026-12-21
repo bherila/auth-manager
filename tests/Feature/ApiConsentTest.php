@@ -1,0 +1,236 @@
+<?php
+
+namespace Tests\Feature;
+
+use BWH\Auth\Models\AuthAuditLog;
+use BWH\AuthManager\Models\ApiConsent;
+use BWH\AuthManager\Models\ApiGrant;
+use BWH\AuthManager\Models\RegisteredApplication;
+use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\ApiAuthorization\ApiConsents;
+use BWH\AuthManager\Services\OAuthClientGrantService;
+use BWH\AuthManager\Services\OAuthTokenRevocationService;
+use Firebase\JWT\JWK;
+use Firebase\JWT\JWT;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use Tests\Concerns\IssuesAgentTokens;
+use Tests\TestCase;
+
+final class ApiConsentTest extends TestCase
+{
+    use IssuesAgentTokens {
+        setUp as agentSetUp;
+    }
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        $this->agentSetUp();
+        $this->scopedCatalog();
+    }
+
+    /** One MCP resource that requires the connection scope and offers two more. */
+    private function scopedCatalog(array $policy = [], ?string $readText = null): void
+    {
+        $api = $this->connectionApi('records', self::RESOURCE);
+        $api['resources']['mcp']['scopes'] = ['mcp:use', 'records:read', 'records:write'];
+        $api['scopes'] += [
+            'records:read' => ['description' => $readText ?? 'Read your records'],
+            'records:write' => ['description' => 'Change your records', 'sensitive' => true],
+        ];
+        $api['policy'] = [...$api['policy'], ...$policy];
+        config(['auth-manager.api_catalog' => $this->agentCatalog(['records' => $api])]);
+    }
+
+    private function screen(array $changes = []): TestResponse
+    {
+        return $this->browser()->get($this->authorize($changes));
+    }
+
+    private function claims(array $tokens): object
+    {
+        return JWT::decode($tokens['access_token'], JWK::parseKey($this->getJson('/.well-known/jwks.json')->json('keys.0')));
+    }
+
+    public function test_the_screen_shows_catalog_text_and_one_approval_covers_later_requests(): void
+    {
+        $this->getJson('/.well-known/oauth-authorization-server')
+            ->assertJsonPath('scopes_supported', ['mcp:use', 'records:read', 'records:write']);
+
+        $this->screen(['scope' => 'mcp:use records:write'])->assertOk()
+            ->assertSee('Records')->assertSee('belongs to', false)
+            ->assertSee('Change your records')->assertSee('data-sensitive', false)->assertSee('Required to connect.')
+            ->assertSee('client.example.test')->assertSee('registered itself automatically')
+            ->assertDontSee('Read your records');
+
+        // An omitted scope asks for what the resource requires, and nothing more.
+        $tokens = $this->exchange($this->code(['scope' => null]))->assertOk()->assertJsonPath('scope', 'mcp:use')->json();
+        $this->assertSame('mcp:use', $this->claims($tokens)->scope);
+        $consent = ApiConsent::sole();
+        $this->assertSame(['mcp:use'], $consent->scopes);
+        $this->assertNotNull($consent->last_used_at);
+
+        // The same request no longer shows the screen; prompt=consent asks again.
+        $this->screen(['scope' => null])->assertStatus(303)->assertHeader('Location');
+        $this->screen(['scope' => null, 'prompt' => 'consent'])->assertOk();
+
+        // More scopes ask again, and the record keeps both decisions.
+        $this->screen(['scope' => 'records:read mcp:use'])->assertOk()->assertSee('Read your records');
+        $tokens = $this->exchange($this->code(['scope' => 'records:read mcp:use records:read']))->assertOk()->json();
+        $this->assertSame('mcp:use records:read', $this->claims($tokens)->scope);
+        $this->assertSame(['mcp:use', 'records:read'], ApiConsent::sole()->scopes);
+        $this->screen(['scope' => 'mcp:use'])->assertStatus(303);
+
+        // A token request may repeat the grant's scopes but not change them.
+        $this->renew($tokens, ['scope' => 'mcp:use'])->assertBadRequest()->assertJsonPath('error', 'invalid_scope');
+        $tokens = $this->renew($tokens, ['scope' => 'records:read mcp:use'])->assertOk()->assertJsonPath('scope', 'mcp:use records:read')->json();
+        $this->renew($tokens)->assertOk();
+    }
+
+    public function test_scopes_outside_the_resource_or_without_the_connection_scope_are_refused(): void
+    {
+        foreach (['records:read', 'mcp:use identity:read', 'mcp:use records:delete', 'mcp:use  records:read records:'] as $scope) {
+            $this->screen(['scope' => $scope])->assertBadRequest()->assertJsonPath('error', 'invalid_scope');
+        }
+        $this->assertDatabaseCount('api_consents', 0);
+        // Registering for scopes the instance does not offer, or without the connection scope, is refused.
+        $this->postJson('/oauth/agents/register', ['client_name' => 'Other', 'redirect_uris' => [self::CALLBACK], 'scope' => 'records:read'])
+            ->assertBadRequest();
+        $this->postJson('/oauth/agents/register', ['client_name' => 'Other', 'redirect_uris' => [self::CALLBACK], 'scope' => 'mcp:use other:scope'])
+            ->assertBadRequest();
+        $this->postJson('/oauth/agents/register', ['client_name' => 'Other', 'redirect_uris' => [self::CALLBACK], 'scope' => 'mcp:use records:read'])
+            ->assertCreated();
+    }
+
+    public function test_changed_consent_text_asks_again_and_ends_old_grants(): void
+    {
+        $tokens = $this->exchange($this->code(['scope' => 'mcp:use records:read']))->assertOk()->json();
+        $this->scopedCatalog(readText: 'Read and export your records');
+        $this->renew($tokens)->assertBadRequest();
+        $this->screen(['scope' => 'mcp:use records:read'])->assertOk()->assertSee('Read and export your records');
+        // Text for a scope the person never consented to does not matter to this consent.
+        $this->exchange($this->code(['scope' => 'mcp:use records:read']))->assertOk();
+        $this->scopedCatalog(readText: 'Read and export your records', policy: ['refresh_idle' => 'P10D']);
+        $this->screen(['scope' => 'mcp:use records:read'])->assertStatus(303);
+    }
+
+    public function test_disconnecting_revokes_the_consent_and_its_grants_and_is_audited(): void
+    {
+        $tokens = $this->exchange($this->code(['scope' => 'mcp:use records:read']))->assertOk()->json();
+        $second = $this->exchange($this->code(['scope' => 'mcp:use records:read']))->assertOk()->json();
+        $this->get('/oauth/agents/connections')->assertOk()->assertSee('My agent')->assertSee('Records')
+            ->assertSee('Read your records')->assertSee('last used');
+        $consent = ApiConsent::sole();
+
+        // Another person cannot disconnect it.
+        $owner = $this->owner;
+        $this->owner = User::factory()->create(['user_role' => 'user']);
+        $this->browser()->post('/oauth/agents/connections/'.$consent->id.'/revoke')->assertStatus(303);
+        $this->assertNull($consent->fresh()->revoked_at);
+        $this->owner = $owner;
+
+        $this->browser()->post('/oauth/agents/connections/'.$consent->id.'/revoke')->assertStatus(303);
+        $this->assertDatabaseCount('api_grants', 0);
+        $this->renew($tokens)->assertBadRequest();
+        $this->renew($second)->assertBadRequest();
+        $audit = AuthAuditLog::where('event', ApiConsents::REVOKED_EVENT)->sole();
+        $this->assertSame(['client_id' => $this->client, 'api' => 'records'], $audit->metadata);
+        $this->assertSame((int) $owner->id, (int) $audit->user_id);
+        // Its last API gone, the registration is removed too.
+        $this->assertDatabaseMissing('api_agents', ['id' => $this->client]);
+        $this->assertDatabaseCount('api_consents', 0);
+    }
+
+    public function test_disconnecting_one_api_keeps_the_registration_for_another(): void
+    {
+        $billing = $this->connectionApi('billing', 'https://billing.example.test/mcp');
+        $catalog = config('auth-manager.api_catalog');
+        $catalog['apis']['billing'] = $this->agentCatalog(['billing' => $billing])['apis']['billing'];
+        config(['auth-manager.api_catalog' => $catalog]);
+        RegisteredApplication::create(['key' => 'billing', 'name' => 'Billing', 'launch_url' => 'https://billing.example.test', 'enabled' => true]);
+
+        $this->exchange($this->code())->assertOk();
+        $other = $this->exchange($this->code(['resource' => 'https://billing.example.test/mcp']), ['resource' => 'https://billing.example.test/mcp'])->assertOk()->json();
+        $this->assertDatabaseCount('api_consents', 2);
+        $records = ApiConsent::where('api', 'records')->sole();
+        $this->browser()->post('/oauth/agents/connections/'.$records->id.'/revoke')->assertStatus(303);
+        $this->assertNotNull($records->fresh()->revoked_at);
+        $this->assertDatabaseHas('api_agents', ['id' => $this->client]);
+        $this->renew($other)->assertOk();
+        $this->screen()->assertOk();
+    }
+
+    public function test_binding_removes_consents_other_people_gave_the_registration(): void
+    {
+        $owner = $this->owner;
+        $this->owner = User::factory()->create(['user_role' => 'user']);
+        $this->code();
+        $this->owner = $owner;
+        $this->exchange($this->code())->assertOk();
+        $this->assertSame([(int) $owner->id], ApiConsent::pluck('user_id')->map(fn ($id) => (int) $id)->all());
+    }
+
+    public function test_first_party_skip_never_applies_to_a_dynamic_client(): void
+    {
+        $this->scopedCatalog(['first_party_consent_skip' => true]);
+        $this->screen()->assertOk()->assertSee('name="decision"', false);
+    }
+
+    public function test_granted_access_is_required_before_consent_is_shown(): void
+    {
+        $this->scopedCatalog(['user_access' => 'granted']);
+        $this->screen()->assertForbidden();
+
+        $client = (string) Str::uuid();
+        DB::table('oauth_clients')->insert([
+            'id' => $client, 'name' => 'Records', 'secret' => null, 'redirect_uris' => json_encode([self::RESOURCE]),
+            'grant_types' => json_encode(['authorization_code', 'refresh_token']), 'revoked' => false,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        RegisteredApplication::where('key', 'records')->sole()->clients()->attach($client);
+        app(OAuthClientGrantService::class)->grant((string) $this->owner->id, $client);
+        $this->screen()->assertOk();
+    }
+
+    public function test_a_grant_from_before_consent_records_gains_one_at_renewal(): void
+    {
+        $tokens = $this->exchange($this->code())->assertOk()->json();
+        ApiConsent::query()->delete();
+        ApiGrant::query()->update(['scopes' => null]);
+        $this->get('/oauth/agents/connections')->assertOk()->assertSee('My agent')->assertSee(self::RESOURCE);
+        $this->introspectionCredentials(['records']);
+        $this->introspect($tokens['access_token'])->assertJsonPath('active', true);
+
+        $tokens = $this->renew($tokens)->assertOk()->assertJsonPath('scope', 'mcp:use')->json();
+        $this->assertSame(['mcp:use'], ApiConsent::sole()->scopes);
+        $this->introspect($tokens['access_token'])->assertJsonPath('active', true);
+        $this->screen()->assertStatus(303);
+
+        // A revoked consent is not recreated for an unrecorded grant.
+        $tokens = $this->exchange($this->code())->assertOk()->json();
+        ApiConsent::query()->update(['revoked_at' => now()]);
+        ApiGrant::query()->update(['scopes' => null]);
+        $this->renew($tokens)->assertBadRequest();
+    }
+
+    public function test_revoking_everything_a_person_holds_asks_for_consent_again(): void
+    {
+        $tokens = $this->exchange($this->code())->assertOk()->json();
+        $this->assertTrue(app(OAuthTokenRevocationService::class)->forSubject((string) $this->owner->id));
+        $this->renew($tokens)->assertBadRequest();
+        $this->assertNotNull(ApiConsent::sole()->revoked_at);
+        $this->screen()->assertOk();
+    }
+
+    public function test_revoked_consents_are_pruned_after_ninety_days(): void
+    {
+        $this->exchange($this->code())->assertOk();
+        $consent = ApiConsent::sole();
+        $consent->forceFill(['revoked_at' => now()->subDays(91)])->save();
+        ApiConsents::prune();
+        $this->assertDatabaseCount('api_consents', 0);
+    }
+}

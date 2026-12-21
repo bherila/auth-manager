@@ -21,6 +21,7 @@ final readonly class ApiTokenIntrospection
         private AgentAccess $access,
         private RecoveryHighWater $recovery,
         private PersonalTokens $personal,
+        private ApiConsents $consents,
     ) {}
 
     /**
@@ -46,6 +47,7 @@ final readonly class ApiTokenIntrospection
         $grant = ApiGrant::find($grantId);
         $user = $grant ? User::find($grant->user_id) : null;
         $target = ['api' => $key, 'resource' => $audience, 'definition' => $api, 'policy_hash' => AgentAccess::policyHash($key, $api)];
+        $scopes = $grant?->grantedScopes() ?? [];
         if (! $grant || ! $user || $grant->expires_at->isPast() || $grant->access_hash === null
             || $grant->api !== $key || $grant->resource !== $audience
             || $grant->client_id !== ($claims['client_id'] ?? null)
@@ -55,6 +57,9 @@ final readonly class ApiTokenIntrospection
             || $grant->recovery_epoch !== ($claims['recovery_epoch'] ?? null)
             || $grant->recovery_epoch !== $this->recovery->epoch()
             || ! hash_equals($grant->policy_hash, $target['policy_hash'])
+            || implode(' ', $scopes) !== ($claims['scope'] ?? null)
+            // A grant from before consent records gains one at its next renewal, within one token lifetime.
+            || ($grant->scopes !== null && ! $this->consents->covers($user, $grant->client_id, $key, $api, $scopes))
             || ! DB::table('api_agents')->where('id', $grant->client_id)->where('user_id', $user->id)->exists()
             || ! $this->access->eligible($user, $target)) {
             return null;

@@ -2,8 +2,9 @@
 
 **Status: Approved (owner, 2026-10-27)**, after an independent adversarial review (see Review dispositions). The sign-in authentication
 context (P2, except catalog requirements) and the catalog loader, checker and
-public metadata (P1), the API signing key set (P3), per-API introspection (P8) and personal tokens (P9) are implemented.
-An opt-in pilot issues tokens for connection-only MCP resources.
+public metadata (P1), the API signing key set (P3), consent records (P5), per-API introspection (P8) and personal tokens (P9) are implemented.
+An opt-in pilot issues tokens for MCP resources under `open` or `granted` user access; P5's
+first-party skip waits for static API clients, which no flow issues yet.
 The wider catalog rollout below remains planned. This replaces the direction of #68
 (retire the `resource` profile): its pieces become the starting point instead.
 

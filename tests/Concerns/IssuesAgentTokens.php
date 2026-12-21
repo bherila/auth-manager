@@ -86,7 +86,12 @@ trait IssuesAgentTokens
         $this->owner = User::factory()->make(['user_role' => 'user']);
         $this->owner->forceFill(['subject' => 'OpaqueSubjectA'])->save();
         $this->verifier = Str::random(64);
-        $this->client = $this->postJson('/oauth/agents/register', [
+        $this->client = $this->register();
+    }
+
+    private function register(): string
+    {
+        return $this->postJson('/oauth/agents/register', [
             'client_name' => 'My agent', 'redirect_uris' => [self::CALLBACK],
         ])->assertCreated()->assertJsonPath('token_endpoint_auth_method', 'none')->json('client_id');
     }
@@ -144,11 +149,15 @@ trait IssuesAgentTokens
             ->assertSee('Read file metadata')->assertSee('name="decision"', false)->viewData('nonce');
     }
 
-    private function code(): string
+    /** A code, through the consent screen unless an earlier consent covers the request. */
+    private function code(array $changes = []): string
     {
-        $nonce = $this->consent();
-        $response = $this->post('/oauth/agents/authorize', ['nonce' => $nonce, 'decision' => 'approve'])
-            ->assertStatus(303);
+        $response = $this->browser()->get($this->authorize($changes));
+        if ($response->status() === 200) {
+            $response->assertSee('My agent')->assertSee(self::CALLBACK, false);
+            $response = $this->post('/oauth/agents/authorize', ['nonce' => $response->viewData('nonce'), 'decision' => 'approve']);
+        }
+        $response->assertStatus(303);
         $url = $response->headers->get('Location');
         $this->assertStringStartsWith(self::CALLBACK.'&', $url);
         parse_str(parse_url($url, PHP_URL_QUERY), $query);

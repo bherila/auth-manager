@@ -14,8 +14,9 @@ code. A person grants access in the provider's browser session.
    `AUTH_MANAGER_API_CATALOG_JSON`. Rebuild configuration and run
    `php artisan auth-manager:apis:check`. Check the issuer's
    `/.well-known/api-catalog/{api}` document. Descriptions are public consent text.
-3. Use a resource that allows and requires exactly `mcp:use`, marked as a
-   connection scope. Enable dynamic registration. Use `granted` to require
+3. Use a resource that requires `mcp:use`, marked as a connection scope. It may
+   offer more scopes; each scope's description is the text people approve.
+   Enable dynamic registration. Use `granted` to require
    access to a mapped sign-in client, or `open` for an active account on an
    open instance. The application still checks local eligibility on each call.
    Leave `omitted_resource_api` unset on shared instances unless one application
@@ -36,8 +37,26 @@ code. A person grants access in the provider's browser session.
 Use the application's MCP URL. The application advertises the provider in
 its protected-resource document. A public client registers, uses S256 PKCE,
 requests the exact endpoint as its resource and presents the access token
-only there. A registration binds to one person on first exchange. Each consent
-has its own renewal history. Clients must atomically replace their refresh
+only there. A request without `scope` asks for the scopes the resource
+requires; one with `scope` must include them and stay within the resource's
+scopes. A registration binds to one person on first exchange, and consents
+other people gave it are then removed. Each authorization has its own renewal
+history. A token request may repeat the grant's `scope` but not change it.
+
+## Consent
+
+The provider records one consent per person, client and API, with the scopes
+approved. The screen names the API, its application and the client, warns that
+the client registered itself, shows where it sends the person back, and lists
+each scope's catalog description, calling out sensitive and connection scopes.
+Approval covers every requested scope; there is no partial approval. A later
+request covered by an unrevoked consent skips the screen, unless it sends
+`prompt=consent`. Changing the text a person approved (the API's name, its
+application, or a consented scope's description or flags) asks again. Dynamic
+clients never skip a first consent, whatever `first_party_consent_skip` says.
+
+Grants made before consent records gain one at their next renewal, for
+`mcp:use` only, while their catalog entry is unchanged. Clients must atomically replace their refresh
 token, serialize refresh calls and retain their existing token on a 503.
 Reusing a spent refresh token ends that connection.
 
@@ -47,9 +66,14 @@ credential generation, recovery epoch and application eligibility. Catalog
 changes to an API require a new consent for that API. An operator can pause
 an API by disabling its catalog entry. Requests to renew then return 503.
 
-People can disconnect at the issuer's `/oauth/agents/connections`.
-Disconnecting stops renewal. Already issued access tokens can last until
-expiry, unless the application introspects them.
+People can see and disconnect connections at the issuer's
+`/oauth/agents/connections`, grouped by client, then API, with scopes and last
+use. Disconnecting revokes the consent and every grant made under it, and is
+audited as `api_consent_revoked`. Disconnecting a registration's last API
+removes the registration, so its next refresh fails and it registers again.
+Already issued access tokens can last until expiry, unless the application
+introspects them. Revoking everything a person holds revokes their consents
+too. Revoked consents are kept for 90 days, then pruned.
 
 ## Introspection
 
