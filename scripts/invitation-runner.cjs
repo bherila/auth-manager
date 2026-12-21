@@ -1,6 +1,6 @@
 // One invocation, one disposable QuickJS runtime. Never evaluate guest source in Node.
 const fs = require('node:fs');
-const { newQuickJSWASMModuleFromVariant } = require('quickjs-emscripten-core');
+const { newQuickJSWASMModuleFromVariant, newVariant } = require('quickjs-emscripten-core');
 const variant = require('@jitl/quickjs-singlefile-cjs-release-sync').default;
 
 function receive() {
@@ -19,7 +19,10 @@ function receive() {
 
 async function main() {
     const { code, catalog, management } = JSON.parse(receive());
-    const module = await newQuickJSWASMModuleFromVariant(variant);
+    // The engine's own limit counts allocations rather than bytes on this build. The cap that holds
+    // is the WebAssembly memory: 32 MiB in total, including the 16 MiB the engine starts with.
+    const wasmMemory = new WebAssembly.Memory({ initial: 256, maximum: 512 });
+    const module = await newQuickJSWASMModuleFromVariant(newVariant(variant, { wasmMemory }));
     const runtime = module.newRuntime();
     runtime.setMemoryLimit(16 * 1024 * 1024);
     runtime.setMaxStackSize(256 * 1024);

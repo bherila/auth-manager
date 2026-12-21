@@ -14,12 +14,17 @@ final class Runner
         if ($node !== null && (! is_string($node) || ! str_starts_with($node, '/') || ! is_executable($node))) {
             throw new RuntimeException;
         }
-        $file = Mount::packagePath('bootstrap/invitation-agent/runner.cjs');
-        if (! is_file($file) || ! function_exists('proc_open')) {
+        // Node checks permissions against the real path, and a release directory may be a link.
+        $file = realpath(Mount::packagePath('bootstrap/invitation-agent/runner.cjs'));
+        if ($file === false || ! is_file($file) || ! function_exists('proc_open')) {
             throw new RuntimeException;
         }
         // No shell, inherited environment, bearer, application state or PHP callbacks in the guest.
-        $process = proc_open([$node ?? 'node', '--max-old-space-size=64', $file], [
+        // Node itself may read only the runner, and start no process, worker or addon.
+        $process = proc_open([
+            $node ?? 'node', '--permission', '--allow-fs-read='.$file, '--disallow-code-generation-from-strings',
+            '--max-old-space-size=64', '--disable-wasm-trap-handler', $file,
+        ], [
             ['pipe', 'r'], ['pipe', 'w'], ['file', '/dev/null', 'a'],
         ], $pipes, dirname($file), ['PATH' => getenv('PATH') ?: '/usr/bin:/bin']);
         if (! is_resource($process)) {
