@@ -87,8 +87,9 @@ class ResourceOAuthTest extends TestCase
         $this->assertNull(Route::getRoutes()->getByName('oauth.metadata.protected-resource'));
         $this->assertNotNull(Route::getRoutes()->getByName('oauth.register'));
         $this->assertNotNull(Route::getRoutes()->getByName('oauth.introspect'));
-        $this->assertContains('throttle:10,1', Route::getRoutes()->getByName('oauth.register')?->gatherMiddleware() ?? []);
-        $this->assertContains('throttle:300,1', Route::getRoutes()->getByName('oauth.introspect')?->gatherMiddleware() ?? []);
+        $this->assertContains('throttle:10,1,auth-manager.oauth.register', Route::getRoutes()->getByName('oauth.register')?->gatherMiddleware() ?? []);
+        $this->assertContains('throttle:300,1,auth-manager.oauth.introspect', Route::getRoutes()->getByName('oauth.introspect')?->gatherMiddleware() ?? []);
+        $this->assertContains('throttle:60,1,auth-manager.oauth.token', Route::getRoutes()->getByName('passport.token')?->gatherMiddleware() ?? []);
         $this->assertInstanceOf(ResourceAccessTokenRepository::class, app(AccessTokenRepository::class));
 
         foreach (['passport.authorizations.authorize', 'passport.authorizations.approve', 'passport.authorizations.deny', 'passport.token'] as $name) {
