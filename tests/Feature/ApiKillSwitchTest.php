@@ -198,12 +198,14 @@ final class ApiKillSwitchTest extends TestCase
             'records' => $this->connectionApi('records', self::RESOURCE), 'billing' => $this->connectionApi('billing', self::BILLING),
         ]]);
         $set = ['AUTH_MANAGER_API_CATALOG_JSON' => $source, 'AUTH_MANAGER_APIS_DISABLED' => 'records,Not a key'];
-        $before = array_intersect_key($_ENV, $set);
+        // env() reads $_SERVER first, where a .env copied from the example already holds an empty value.
+        [$server, $environment] = [$_SERVER, $_ENV];
         try {
+            $_SERVER = [...$_SERVER, ...$set];
             $_ENV = [...$_ENV, ...$set];
             $catalog = (require config_path('auth-manager.php'))['api_catalog'];
         } finally {
-            $_ENV = [...array_diff_key($_ENV, $set), ...$before];
+            [$_SERVER, $_ENV] = [$server, $environment];
         }
         $this->assertFalse($catalog['apis']['records']['enabled']);
         $this->assertTrue($catalog['apis']['billing']['enabled']);
