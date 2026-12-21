@@ -348,7 +348,8 @@ All are under `/api/admin`, for active provider administrators. Every write need
 authentication, as a change of provider-administrator authority does: a sign-in, local or upstream,
 within the [fresh sign-in window](account-security.md#signing-in-again). While it is stale the
 federation page disables its controls and offers **Sign in again**. Every write route has its own
-throttle bucket, per administrator.
+throttle bucket, per administrator, and also spends the administrator API's
+[default write budget](account-management-contract.md#write-limits).
 
 | Route | Throttle bucket | Notes |
 | --- | --- | --- |

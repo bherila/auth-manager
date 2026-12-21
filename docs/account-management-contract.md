@@ -98,7 +98,15 @@ they manage their own passkeys from account settings.
   password. The reset broker's per-person throttle applies. Elsewhere, set a
   temporary password instead.
 
-Both actions are audited with the acting administrator. `GET /api/admin/users`
+Changing a person's address (`PATCH /api/admin/users/{user}/email`) signs them out
+everywhere too, so that nothing opened under the former address outlives it once
+the address belongs to someone else. It advances the credential generation and
+ends the same sessions and credentials as removing passkeys. An application ends
+its own session at its next [identity status](identity-status.md) check, and a
+connected assistant has to be connected again. Changing only the capitalization
+ends nothing. An administrator who changes their own address signs in again.
+
+These actions are audited with the acting administrator. `GET /api/admin/users`
 reports each person's `subject`, `passkey_count` and `email_verified`, and
 `password_reset_available` for the instance.
 
@@ -132,6 +140,13 @@ an email address. The page shows only that person, with a link back to everyone.
 number of queries however large the directory is. `GET /api/admin/users/{user}` returns one
 person. The page shows a searchable, paginated list beside the selected person's details, and
 keeps the search, filters, page and open person in its address.
+
+### Write limits
+
+Each administrator can make 300 writes a minute through `/api/admin`; reads don't count. The
+directory sends one request per staged change, so a very large save can reach it; the page then
+says how many changes were applied. Actions that send mail have smaller limits of their own:
+creating accounts 20 a minute, recovery and address confirmation 10 each.
 
 ## Provider administrator management
 

@@ -108,6 +108,13 @@ class DirectoryAdminService
         }, 3);
     }
 
+    /**
+     * Give a person another address. Applications know people by it, so nothing opened under the
+     * former address may outlive the change: whoever is given that address next must not be
+     * confused with this person. A new address therefore ends every session, remembered browser
+     * and OAuth credential, as a password reset does. Another spelling of the same address
+     * ({@see User::emailKey()}) ends nothing.
+     */
     public function changeEmail(Request $request, User $actor, User $target, string $email): User
     {
         return DB::transaction(function () use ($request, $actor, $target, $email): User {
@@ -119,6 +126,9 @@ class DirectoryAdminService
                     'email' => $email,
                     'email_verified_at' => null,
                 ])->save();
+                if (User::emailKey($formerEmail) !== User::emailKey($email)) {
+                    $this->administrators->invalidateAuthority($locked);
+                }
                 // Codes and reset links mailed to the former address must neither finish a
                 // sign-in nor prove the new one.
                 $this->emailProof->forgetAddress($locked, $formerEmail);

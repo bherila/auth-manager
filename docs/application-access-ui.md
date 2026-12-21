@@ -153,6 +153,8 @@ share another way; that hand-over is audited, since whoever opens the link can t
 days, and can be revoked. **Send again with a new link** replaces the token, so the old link stops
 working, and makes whoever resends it the inviter. Invitations are rate-limited to 20 per inviter per hour and 5 per recipient address per
 day, counted the same whether or not the address has an account. Opening a link is limited per IP.
+Every form on these pages, searches included, shares a limit of 120 requests a minute per person; past it,
+the page says nothing was changed.
 
 **Accepting.** The page names the application and the invited address.
 
