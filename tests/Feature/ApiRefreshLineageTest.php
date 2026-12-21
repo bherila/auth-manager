@@ -35,6 +35,19 @@ final class ApiRefreshLineageTest extends TestCase
         $this->assertSame(['client_id' => $this->client, 'api' => 'records'], $audit->metadata);
     }
 
+    public function test_naming_other_scopes_does_not_hide_a_replay(): void
+    {
+        $first = $this->exchange($this->code())->assertOk()->json();
+        $rotated = $this->renew($first)->assertOk()->json();
+        // On the current token it is only a bad request.
+        $this->renew($rotated, ['scope' => 'records:write'])->assertBadRequest()->assertJsonPath('error', 'invalid_scope');
+        $this->assertDatabaseCount('api_grants', 1);
+
+        $this->renew($first, ['scope' => 'records:write'])->assertBadRequest()->assertJsonPath('error', 'invalid_grant');
+        $this->assertDatabaseCount('api_grants', 0);
+        $this->assertDatabaseHas('auth_audit_log', ['event' => AgentCredentials::REUSE_EVENT]);
+    }
+
     public function test_replaying_a_code_revokes_the_lineage_it_started(): void
     {
         $code = $this->code();

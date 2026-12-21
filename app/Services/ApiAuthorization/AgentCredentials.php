@@ -166,9 +166,8 @@ final readonly class AgentCredentials
         }
         // A spent code or refresh token, presented again.
         $spent = $refresh ? $grant->refresh_hash !== $digest : $grant->access_hash !== null;
-        // Narrowing changes the lineage's scopes, so naming the earlier ones must not hide a replay.
-        if ($scopes !== null && $scopes !== $grant->grantedScopes()
-            && ! ($spent && ApplicationEligibility::decides(self::api($grant)))) {
+        // Naming other scopes must not hide a replay: a narrowing changes the lineage's own.
+        if (! $spent && $scopes !== null && $scopes !== $grant->grantedScopes()) {
             return ['invalid_scope', null, false];
         }
         $target = $this->access->target($request, $grant->resource);
