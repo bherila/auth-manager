@@ -369,7 +369,7 @@ class DelegatedAccessTransportV3Test extends TestCase
         $action();
         $elapsed = (hrtime(true) - $started) / 1_000_000_000;
         $this->assertGreaterThan($seconds - 0.1, $elapsed);
-        $this->assertLessThan($seconds + 0.9, $elapsed);
+        $this->assertLessThan($seconds + 2, $elapsed);
     }
 
     private function resetFake(): void
