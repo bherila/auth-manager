@@ -2,10 +2,13 @@
 
 namespace BWH\AuthManager\Services\ApiAuthorization;
 
+use BWH\Auth\Models\AuthAuditLog;
+use BWH\Auth\Support\ClientIp;
 use BWH\AuthManager\Models\ApiPersonalToken;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\RecoveryHighWater;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -23,11 +26,27 @@ final readonly class PersonalTokens
 
     public const LIMIT = 25;
 
+    public const CREATED_EVENT = 'api_token_created';
+
+    public const REVOKED_EVENT = 'api_token_revoked';
+
     public function __construct(
         private AgentAccess $access,
         private RecoveryHighWater $recovery,
         private ApplicationEligibility $eligibility,
     ) {}
+
+    /** Whether any API offers personal tokens, by the catalog alone: whom it offers them to is not asked. */
+    public static function offered(): bool
+    {
+        foreach (config('auth-manager.api_catalog.apis') as $key => $api) {
+            if (self::offer($key, $api)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /**
      * The APIs this person may create a token for, with their scopes and lifetimes. An application
@@ -39,7 +58,7 @@ final readonly class PersonalTokens
     {
         $available = [];
         foreach (config('auth-manager.api_catalog.apis') as $key => $api) {
-            $offer = $this->offer($key, $api);
+            $offer = self::offer($key, $api);
             if ($offer && $this->access->eligible($user, $this->target($key, $api, $offer))) {
                 $available[$key] = $offer;
             }
@@ -52,7 +71,7 @@ final readonly class PersonalTokens
      * @param  list<string>  $scopes
      * @return array{token: string, record: ApiPersonalToken}
      */
-    public function create(User $user, string $api, string $name, array $scopes, string $lifetime): array
+    public function create(User $user, string $api, string $name, array $scopes, string $lifetime, Request $request): array
     {
         $offer = $this->available($user)[$api] ?? null;
         $scopes = array_values(array_unique($scopes));
@@ -72,7 +91,7 @@ final readonly class PersonalTokens
         $definition = config('auth-manager.api_catalog.apis')[$api];
         $this->assertAllowed($this->eligibility->fresh($user, $this->target($api, $definition, $offer), $scopes), $definition);
 
-        return DB::transaction(function () use ($user, $api, $name, $scopes, $lifetime, $offer): array {
+        return DB::transaction(function () use ($user, $api, $name, $scopes, $lifetime, $offer, $request): array {
             User::whereKey($user->id)->lockForUpdate()->first();
             if (ApiPersonalToken::where('user_id', $user->id)->where('expires_at', '>', now())->count() >= self::LIMIT) {
                 throw new InvalidArgumentException('Revoke a token before creating another.');
@@ -85,9 +104,43 @@ final readonly class PersonalTokens
                 'credential_version' => (int) $user->credential_version, 'recovery_epoch' => $this->recovery->epoch(),
                 'expires_at' => now()->addSeconds($offer['lifetimes'][$lifetime]),
             ])->save();
+            $this->audit($request, $user, $record, self::CREATED_EVENT, ['lifetime' => $lifetime]);
 
             return ['token' => $token, 'record' => $record];
         });
+    }
+
+    /** Revoke one of the person's own unexpired tokens. Returns whether there was one. */
+    public function revoke(User $user, string $id, Request $request): bool
+    {
+        return DB::transaction(function () use ($user, $id, $request): bool {
+            $record = ApiPersonalToken::whereKey($id)->where('user_id', $user->id)->where('expires_at', '>', now())
+                ->lockForUpdate()->first();
+            if (! $record) {
+                return false;
+            }
+            $record->delete();
+            $this->audit($request, $user, $record, self::REVOKED_EVENT);
+
+            return true;
+        });
+    }
+
+    /**
+     * Never the token, its hash, or its name: the name is the person's own free text.
+     *
+     * @param  array<string, string>  $more
+     */
+    private function audit(Request $request, User $user, ApiPersonalToken $token, string $event, array $more = []): void
+    {
+        AuthAuditLog::create([
+            'user_id' => $user->getKey(), 'acting_user_id' => $user->getKey(), 'email' => $user->email,
+            'event' => $event, 'succeeded' => true,
+            'ip_address' => ClientIp::resolve($request), 'user_agent' => $request->userAgent(),
+            'session_id' => $request->session()->getId(),
+            'metadata' => ['api' => $token->api, 'token_id' => $token->id, 'scopes' => $token->scopes,
+                'expires_at' => $token->expires_at->toIso8601String(), ...$more],
+        ]);
     }
 
     /** The token carries exactly the scopes the person chose, so one the application withholds refuses it. */
@@ -113,7 +166,7 @@ final readonly class PersonalTokens
     public function active(string $key, array $api, string $token): ?array
     {
         $record = strlen($token) <= 128 ? ApiPersonalToken::where('token_hash', hash('sha256', $token))->first() : null;
-        $offer = $this->offer($key, $api);
+        $offer = self::offer($key, $api);
         $user = $record ? User::find($record->user_id) : null;
         if (! $record || ! $offer || ! $user || $record->api !== $key || $record->expires_at->isPast()
             || $record->resource !== $offer['resource'] || array_diff($record->scopes, array_keys($offer['scopes']))
@@ -149,7 +202,7 @@ final readonly class PersonalTokens
      *
      * @return array{name: string, resource: string, scopes: array<string, array<string, mixed>>, requires: list<string>, lifetimes: array<string, int>}|null
      */
-    private function offer(string $key, array $api): ?array
+    private static function offer(string $key, array $api): ?array
     {
         $policy = $api['policy']['personal_tokens'] ?? ['enabled' => false];
         $resource = $api['resources'][$policy['resource'] ?? ''] ?? null;

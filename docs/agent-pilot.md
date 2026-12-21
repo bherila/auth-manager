@@ -42,7 +42,9 @@ requests the exact endpoint as its resource and presents the access token
 only there. A request without `scope` asks for the scopes the resource
 requires; one with `scope` must include them and stay within the resource's
 scopes. A registration binds to one person on first exchange, and consents
-other people gave it are then removed. Each authorization has its own renewal
+other people gave it are then removed. Someone else who authorizes with it is told
+that it belongs to another account. A person may own 25 registrations; at the limit,
+a new client is refused before consent, with a link to the connections page. Each authorization has its own renewal
 history. A token request may repeat the grant's `scope` but not change it. If
 the application narrows a connection, that is the `scope` in the last response.
 
@@ -79,13 +81,14 @@ changes to an API require a new consent for that API. An operator can pause
 an API by [switching it off](#switching-an-api-off). Requests to renew then return 503.
 
 People can see and disconnect connections at the issuer's
-`/oauth/agents/connections`, grouped by client, then API, with scopes and last
+`/oauth/agents/connections`, linked from account settings, grouped by client, then API, with scopes and last
 use. Disconnecting revokes the consent and every grant made under it, and is
 audited as `api_consent_revoked`. Disconnecting a registration's last API
 removes the registration, so its next refresh fails and it registers again.
 Already issued access tokens can last until expiry, unless the application
 introspects them. Revoking everything a person holds revokes their consents
-too. Revoked consents are kept for 90 days, then pruned.
+too. Revoked consents are kept for 90 days, then pruned. A registration with no
+connection for 30 days is removed and audited as `dynamic_client_pruned`.
 
 ## Introspection
 
@@ -135,7 +138,9 @@ when the person's credential generation or the recovery epoch changes, when the
 account can no longer sign in, when the API stops offering personal tokens, or
 when any of its scopes leaves that resource. The answer carries `scope`, `sub`,
 `aud`, `resource`, `exp` and `jti` (the token's ID); it has no `client_id`.
-Revoking everything a person holds also deletes their personal tokens.
+Revoking everything a person holds also deletes their personal tokens. Creating and
+revoking a token are audited as `api_token_created` and `api_token_revoked`, never
+with the token, its hash or its name.
 
 ## Switching an API off
 

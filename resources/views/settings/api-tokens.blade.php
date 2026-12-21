@@ -1,9 +1,10 @@
-@extends('layouts.app')
+@extends('layouts.shell')
 @section('title', 'API tokens')
-@section('content')
+@section('page')
 <main class="mx-auto max-w-xl space-y-5 px-4 py-12">
     <h1 class="text-2xl font-semibold">API tokens</h1>
     <p>A token lets a script or connector call one API as you, with the scopes you choose. Revoke it as soon as you no longer need it.</p>
+    <p class="text-sm">Agents that connected through your browser are under <a href="{{ route('auth-manager.agents.connections') }}" class="underline">Connected agents</a>.</p>
     @if($error)
         <p role="alert">{{ $error }}</p>
     @endif

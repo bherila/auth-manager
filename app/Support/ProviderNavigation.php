@@ -36,7 +36,7 @@ final class ProviderNavigation
 
         $you = [
             $this->item($request, 'home', 'Your applications', 'auth-manager.applications', 'grid', ['auth-manager.applications', 'auth-manager.home']),
-            $this->item($request, 'account', 'Account and security', 'auth-manager.settings.account', 'user', ['auth-manager.settings.*']),
+            $this->item($request, 'account', 'Account and security', 'auth-manager.settings.account', 'user', ['auth-manager.settings.*', 'auth-manager.api-tokens.*', 'auth-manager.agents.connections']),
         ];
         if (config('delegated-access.enabled') && config('application-registry.launch_enabled')) {
             $you[] = $this->item($request, 'application-access', 'Application access', 'auth-manager.applications.manage', 'key', ['auth-manager.applications.manage', 'auth-manager.applications.access*']);

@@ -8,6 +8,9 @@ Every signed-in provider page shares one frame:
   administrators only: People, Groups, Applications, Audit log, Identity lifecycle and Mail delivery.
   On a narrow screen the sidebar opens from the menu button.
 
+Connected agents and API tokens belong to account and security: its page links to them where the
+[agent flow](agent-pilot.md) is on, and each links to the other.
+
 Someone who came from an application gets a **Back to {application}** link at the top of the
 sidebar. It opens that application's registered launch URL, and only for an application the person
 may launch. The provider knows where they came from in one of two ways: the application links with

@@ -13,6 +13,7 @@ use BWH\AuthManager\Services\ApiAuthorization\AgentCredentials;
 use BWH\AuthManager\Services\ApiAuthorization\ApiConsents;
 use BWH\AuthManager\Services\ApiAuthorization\ApplicationEligibility;
 use BWH\AuthManager\Services\ApiAuthorization\EligibilityDecision;
+use BWH\AuthManager\Services\ApiAuthorization\PersonalTokens;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Support\Mount;
@@ -128,10 +129,14 @@ final class AgentOAuthController
         }
 
         $user = $request->user();
-        abort_if(app(FederationPolicy::class)->websiteOnly($request) || ! $access->eligible($user, $target)
-            || ($client->user_id !== null && (string) $client->user_id !== (string) $user->id), 403);
-        if (! $client->user_id && DB::table('api_agents')->where('user_id', $user->id)->count() >= 25) {
-            return redirect()->to(Mount::path('/oauth/agents/connections'))->with('limit', true);
+        abort_if(app(FederationPolicy::class)->websiteOnly($request) || ! $access->eligible($user, $target), 403);
+        if ($client->user_id !== null && (string) $client->user_id !== (string) $user->id) {
+            return $this->refuse($request, $input, $target, $client->name,
+                'This connection belongs to another account. Connect again from the client so that it registers for yours.');
+        }
+        if ($client->user_id === null && DB::table('api_agents')->where('user_id', $user->id)->count() >= AgentCredentials::REGISTRATION_LIMIT) {
+            return $this->refuse($request, $input, $target, $client->name,
+                'Your account already has '.AgentCredentials::REGISTRATION_LIMIT.' registered clients, the most it may have. Disconnect or forget one, then connect again.', connections: true);
         }
         $authentication = AuthenticationContext::for($request, $user);
         if (! $authentication) {
@@ -157,6 +162,20 @@ final class AgentOAuthController
         }
 
         return $this->present($request, $pending, $target, $decision, $client->name);
+    }
+
+    /** A page saying why this registration cannot be used. Its button returns `access_denied` to the client. */
+    private function refuse(Request $request, array $input, array $target, string $client, string $explanation, bool $connections = false): Response
+    {
+        $user = $request->user();
+        $nonce = Str::random(64);
+        $request->session()->put('api_agent_consent', [
+            'version' => (int) $user->credential_version, 'owner' => $user->id, 'input' => $input, 'scopes' => [],
+            'resource' => $target['resource'], 'api' => $target['api'], 'policy_hash' => $target['policy_hash'],
+            'refused' => true, 'nonce' => $nonce, 'expires' => now()->addMinutes(10)->timestamp,
+        ]);
+
+        return response()->view('oauth.agent-refused', compact('explanation', 'client', 'nonce', 'connections'), 403, self::PRIVATE_HEADERS);
     }
 
     /** The consent screen for what may be allowed, or the page that says why nothing can be. */
@@ -303,6 +322,7 @@ final class AgentOAuthController
             ->get(['api_consents.id', 'api_consents.client_id', 'clients.name', 'api', 'scopes', 'first_granted_at', 'last_used_at']);
 
         return response()->view('oauth.agent-connections', [
+            'personalTokens' => PersonalTokens::offered(),
             'unused' => DB::table('api_agents')->where('user_id', $user)
                 ->whereNotIn('id', ApiGrant::select('client_id')->where('expires_at', '>', now()))
                 ->whereNotIn('id', ApiConsent::select('client_id')->where('user_id', $user)->whereNull('revoked_at'))

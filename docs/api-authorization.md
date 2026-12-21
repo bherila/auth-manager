@@ -2,7 +2,7 @@
 
 **Status: Approved (owner, 2026-10-27)**, after an independent adversarial review (see Review dispositions). The sign-in authentication
 context (P2, except catalog requirements) and the catalog loader, checker and
-public metadata (P1), the API signing key set (P3), consent records (P5), refresh lineages (P6), application-owned eligibility (P6a), per-API introspection (P8), personal tokens (P9) and P7's API kill switch are implemented.
+public metadata (P1), the API signing key set (P3), consent records (P5), refresh lineages (P6), application-owned eligibility (P6a), per-API introspection (P8), personal tokens (P9), and P7's API kill switch and the person's own side of connections are implemented.
 An opt-in pilot issues tokens for MCP resources under every user-access policy; P5's
 first-party skip waits for static API clients, which no flow issues yet.
 The wider catalog rollout below remains planned. This replaces the direction of #68
@@ -547,13 +547,15 @@ person who completes an authorization with it**:
   the exchange with `invalid_grant`.
 - **Only the owner afterwards.** Authorization by anyone else is refused before consent, with a
   provider page saying the connection belongs to another account and the client should
-  connect again, and `error=access_denied` to the client.
+  connect again, and `error=access_denied` to the client. Implemented: the page's button
+  returns the error, so the person reads the reason first.
 - **Other people's pending consents are removed.** Consent is recorded when a person approves,
   before the code exchange. When the owner is set, consents other people gave the same
   registration are deleted with their unexchanged codes, so only the owner's remains.
 - **Per-person caps:** at most 25 bound dynamic registrations per person per instance. Binding
   a further one is refused with a page linking to the connections list; nothing is revoked
-  silently.
+  silently. Implemented at authorization, before consent. The exchange checks again and
+  answers `invalid_grant` if the last place was taken in between.
 - **Fingerprints group; they never merge.** A registration's fingerprint is its `software_id`
   when present, otherwise its normalized `client_name`, plus its sorted redirect URIs (loopback
   ports excluded) and token-endpoint auth method. Hosted clients register one client per server
@@ -567,7 +569,10 @@ person who completes an authorization with it**:
   audited (`dynamic_client_pruned`). Any bound registration with no live lineage for 30 days is
   deleted the same way. Returning an existing `client_id` at registration is rejected:
   anonymous callers would then share one unbound registration, and the first to bind would
-  take it from the others.
+  take it from the others. Implemented: the 30-day rule, hourly, in batches of 500 with one
+  audit event per registration (the person, the client ID and the reason `idle`). The
+  seven-day rule waits for fingerprints. Expired unbound registrations have no owner and are
+  not audited.
 
 **Why binding cannot be used to steal tokens.** Binding needs a valid authorization code
 delivered to one of the registration's redirect URIs (fixed at registration) and the PKCE
@@ -729,6 +734,10 @@ and it registers again if the person reconnects. Access tokens already issued re
 until `exp` (at most five minutes); operations requiring a `sensitive` scope refuse within the
 status check's cache.
 
+Implemented at `/oauth/agents/connections`. Account settings links to it while the agent flow is
+on, and to `/settings/api-tokens` while an enabled API offers personal tokens; the two pages link
+to each other on the same terms.
+
 **Administration.** Directory administrators see dynamic registrations as aggregates, not
 rows: per fingerprint (`software_id` or client name), the number of bound registrations,
 people with live connections, unbound registrations pending expiry, and registrations in the
@@ -761,6 +770,10 @@ The account page says so ("may keep working for up to five minutes").
   API's personal-token ceiling, and a lifetime from its list. The secret is shown once,
   `Cache-Control: no-store`, with a recognisable prefix (`amp_`) so secret scanners find
   leaks.
+- Creating and revoking one is audited in the same transaction, as `api_token_created` and
+  `api_token_revoked`, with the API, token ID, scopes and expiry (and the chosen lifetime at
+  creation). The token, its hash and its name, which is the person's own text, are left out.
+  Revoking a token that is already gone or expired records nothing.
 - Bound to the API's `personal_tokens.resource`, which must be a resource that `requires`
   no connection scope. Any other scope it `requires` is in every token: the page checks it,
   the issuer refuses a selection without it, and introspection answers inactive for a token
@@ -1008,7 +1021,7 @@ behind each provider capability.
 | P5 | Consent store, consent screen from catalog text, `user_access` policy, first-party skip rule. | P4 |
 | P6 | Refresh rules: lineage reuse revocation, idle/absolute limits, refusal checks. Includes an explicit **lineage cutover** step: refresh tokens issued before lineages are recorded for an API are either assigned a lineage at their next refresh (with the credential generation and authentication context they already carry) or retired, chosen and tested before any lineage-dependent revocation is relied on. | P4 |
 | P6a | `user_access: application`: eligibility operation on the application-access channel, authorize-time check and no-consent page, refresh-time check with lineage revocation, scope narrowing, personal-token creation check. Implemented. | P5, P6 |
-| P7 | Account connections page, administrator views, instance-wide client revocation, API kill switch. The kill switch is implemented. | P5 |
+| P7 | Account connections page (implemented), administrator views, instance-wide client revocation, API kill switch (implemented). | P5 |
 | P8 | Per-API introspection credentials and `active` rules for API tokens, including `active: false` for another API's token; introspection never calls an eligibility endpoint. | P4 |
 | P9 | Personal tokens: issuance page, opaque format, introspection path, connection-scope refusals. | P8 |
 | P10 | DCR hardening: redirect rules, caps, pruning. | — |

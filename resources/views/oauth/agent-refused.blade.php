@@ -6,6 +6,9 @@
         <h1 class="text-xl font-semibold"><bdi>{{ $client }}</bdi> can’t be connected</h1>
         <p>Signed in as <bdi>{{ auth()->user()->email }}</bdi></p>
         <p>{{ $explanation }}</p>
+        @if($connections ?? false)
+            <p><a href="{{ route('auth-manager.agents.connections') }}" class="underline">Connected agents</a></p>
+        @endif
         <form method="POST" action="{{ route('auth-manager.agents.decide') }}">
             @csrf
             <input type="hidden" name="nonce" value="{{ $nonce }}">

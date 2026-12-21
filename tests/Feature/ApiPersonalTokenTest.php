@@ -2,12 +2,16 @@
 
 namespace Tests\Feature;
 
+use BWH\Auth\Models\AuthAuditLog;
 use BWH\AuthManager\Models\ApiPersonalToken;
+use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\ApiAuthorization\ApiCatalog;
+use BWH\AuthManager\Services\ApiAuthorization\PersonalTokens;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\OAuthTokenRevocationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
+use RuntimeException;
 use Tests\Concerns\IssuesAgentTokens;
 use Tests\TestCase;
 
@@ -177,5 +181,61 @@ final class ApiPersonalTokenTest extends TestCase
         $this->browser()->get('/settings/api-tokens')->assertOk()->assertSee('Revoke one to create another.');
         $this->create()->assertStatus(422)->assertSee('Revoke a token before creating another.');
         $this->assertDatabaseCount('api_personal_tokens', 25);
+    }
+
+    public function test_creation_and_revocation_are_audited_without_the_token_or_its_name(): void
+    {
+        $this->create(['scopes' => ['records:admin']])->assertStatus(422);
+        $this->assertDatabaseMissing(AuthAuditLog::class, ['event' => PersonalTokens::CREATED_EVENT]);
+        $token = $this->secret($this->create(['scopes' => ['records:write', 'records:read']]));
+        $record = ApiPersonalToken::sole();
+        $details = ['api' => 'records', 'token_id' => $record->id, 'scopes' => ['records:read', 'records:write'],
+            'expires_at' => $record->expires_at->toIso8601String()];
+        $created = AuthAuditLog::where('event', PersonalTokens::CREATED_EVENT)->sole();
+        $this->assertEquals([...$details, 'lifetime' => 'P30D'], $created->metadata);
+
+        // Another person's attempt, and a second one by the owner, change nothing and record nothing.
+        $owner = $this->owner;
+        $this->owner = User::factory()->create(['user_role' => 'user']);
+        $this->browser()->post('/settings/api-tokens/'.$record->id.'/revoke')->assertStatus(303);
+        $this->assertDatabaseCount('api_personal_tokens', 1);
+        $this->owner = $owner;
+        $this->browser()->post('/settings/api-tokens/'.$record->id.'/revoke')->assertStatus(303);
+        $this->browser()->post('/settings/api-tokens/'.$record->id.'/revoke')->assertStatus(303);
+        $revoked = AuthAuditLog::where('event', PersonalTokens::REVOKED_EVENT)->sole();
+        $this->assertEquals($details, $revoked->metadata);
+
+        foreach ([$created, $revoked] as $event) {
+            $this->assertTrue($event->succeeded);
+            $this->assertSame([(int) $owner->id, (int) $owner->id], [(int) $event->user_id, (int) $event->acting_user_id]);
+            foreach ([$token, hash('sha256', $token), 'Nightly export'] as $private) {
+                $this->assertStringNotContainsString($private, $event->toJson());
+            }
+        }
+    }
+
+    public function test_a_change_that_cannot_be_audited_does_not_happen(): void
+    {
+        $this->create()->assertCreated();
+        AuthAuditLog::creating(static fn () => throw new RuntimeException('The audit log is unavailable.'));
+        $this->create()->assertStatus(500);
+        $this->browser()->post('/settings/api-tokens/'.ApiPersonalToken::sole()->id.'/revoke')->assertStatus(500);
+        $this->assertDatabaseCount('api_personal_tokens', 1);
+    }
+
+    public function test_the_account_pages_link_to_each_other_only_where_they_apply(): void
+    {
+        $connections = 'href="'.route('auth-manager.agents.connections').'"';
+        $tokens = 'href="'.route('auth-manager.api-tokens.index').'"';
+        $this->browser()->get('/settings')->assertOk()->assertSee($connections, false)->assertSee($tokens, false);
+        $this->browser()->get('/oauth/agents/connections')->assertOk()->assertSee($tokens, false)->assertSee('data-provider-shell', false);
+        $this->browser()->get('/settings/api-tokens')->assertOk()->assertSee($connections, false)->assertSee('data-provider-shell', false);
+
+        config(['auth-manager.api_catalog' => $this->catalog(personal: false)]);
+        $this->browser()->get('/settings')->assertOk()->assertSee($connections, false)->assertDontSee($tokens, false);
+        $this->browser()->get('/oauth/agents/connections')->assertOk()->assertDontSee($tokens, false);
+
+        config(['auth-manager.api_agents' => false]);
+        $this->browser()->get('/settings')->assertOk()->assertDontSee($connections, false)->assertDontSee($tokens, false);
     }
 }

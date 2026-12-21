@@ -9,7 +9,9 @@ use BWH\AuthManager\Models\ApiConsent;
 use BWH\AuthManager\Models\ApiGrant;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\RecoveryHighWater;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use LogicException;
@@ -17,6 +19,12 @@ use Throwable;
 
 final readonly class AgentCredentials
 {
+    /** The most registrations one person may own. */
+    public const REGISTRATION_LIMIT = 25;
+
+    /** A registration nobody uses any more was removed. */
+    public const PRUNED_EVENT = 'dynamic_client_pruned';
+
     public const REUSE_EVENT = 'api_grant_reuse_revoked';
 
     /** The API's application no longer allows the person: the lineage ended. */
@@ -113,7 +121,7 @@ final readonly class AgentCredentials
             }
 
             if ($client->user_id === null) {
-                if (DB::table('api_agents')->where('user_id', $user->id)->count() >= 25) {
+                if (DB::table('api_agents')->where('user_id', $user->id)->count() >= self::REGISTRATION_LIMIT) {
                     return null;
                 }
                 ApiGrant::where('client_id', $client->id)->where('user_id', '!=', $user->id)->delete();
@@ -249,8 +257,31 @@ final readonly class AgentCredentials
     {
         ApiGrant::where('expires_at', '<=', now())->delete();
         DB::table('api_agents')->whereNull('user_id')->where('created_at', '<', now()->subDay())->delete();
-        DB::table('api_agents')->whereNotNull('user_id')->where('updated_at', '<', now()->subDays(30))
-            ->whereNotIn('id', ApiGrant::select('client_id'))->delete();
+        self::pruneIdle();
         ApiConsents::prune();
+    }
+
+    /** Owned registrations with no grant for 30 days, removed and audited in batches. */
+    private static function pruneIdle(): void
+    {
+        $before = now()->subDays(30);
+        $idle = static fn (): Builder => DB::table('api_agents')->whereNotNull('user_id')->where('updated_at', '<', $before)
+            ->whereNotIn('id', ApiGrant::select('client_id'));
+
+        $idle()->select('id')->chunkById(500, static function (Collection $found) use ($idle): void {
+            DB::transaction(static function () use ($idle, $found): void {
+                $ids = $found->pluck('id');
+                $locked = DB::table('api_agents')->whereIn('id', $ids)->lockForUpdate()->pluck('user_id', 'id');
+                // One may have gained a grant since it was found, so the deletion decides again.
+                $idle()->whereIn('id', $ids)->delete();
+                $kept = DB::table('api_agents')->whereIn('id', $ids)->pluck('id', 'id');
+                $now = now();
+                AuthAuditLog::insert($locked->diffKeys($kept)->map(static fn (mixed $user, string $id): array => [
+                    'user_id' => $user, 'event' => self::PRUNED_EVENT, 'succeeded' => true, 'reason' => 'idle',
+                    'metadata' => json_encode(['client_id' => $id], JSON_THROW_ON_ERROR),
+                    'created_at' => $now, 'updated_at' => $now,
+                ])->values()->all());
+            }, 3);
+        });
     }
 }

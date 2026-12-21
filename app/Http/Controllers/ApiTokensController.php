@@ -55,7 +55,7 @@ final class ApiTokensController
         }
         $input = $validator->validated();
         try {
-            $created = $tokens->create($user, $input['api'], trim($input['name']), $input['scopes'], $input['lifetime']);
+            $created = $tokens->create($user, $input['api'], trim($input['name']), $input['scopes'], $input['lifetime'], $request);
         } catch (InvalidArgumentException $refused) {
             return $this->page($request, $tokens, error: $refused->getMessage(), status: 422);
         }
@@ -64,9 +64,9 @@ final class ApiTokensController
         return $this->page($request, $tokens, secret: $created['token'], status: 201);
     }
 
-    public function destroy(Request $request, string $id): RedirectResponse
+    public function destroy(Request $request, PersonalTokens $tokens, string $id): RedirectResponse
     {
-        ApiPersonalToken::whereKey($id)->where('user_id', $request->user()->id)->delete();
+        $tokens->revoke($request->user(), $id, $request);
 
         return redirect()->to(Mount::path('/settings/api-tokens'), 303);
     }

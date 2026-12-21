@@ -57,6 +57,10 @@ class AuditLogBrowserTest extends TestCase
         $this->assertSame('Admin Example', $all[1]['actor']['name']);
 
         $this->assertSame([$admin], $this->ids(['category' => 'access']));
+        $token = $this->event('api_token_created', ['user_id' => $this->person->id]);
+        $pruned = $this->event('dynamic_client_pruned', ['user_id' => $this->person->id]);
+        $this->assertSame([$pruned, $token, $admin], $this->ids(['category' => 'access']));
+        AuthAuditLog::whereKey([$token, $pruned])->delete();
         $this->assertSame([$failed], $this->ids(['outcome' => 'failed']));
         $this->assertSame([$failed], $this->ids(['q' => '203.0.113.9']));
         $this->assertSame([$sameSession, $admin, $failed, $signIn], $this->ids(['q' => 'pat example']));

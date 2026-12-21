@@ -1,12 +1,12 @@
-@extends('layouts.app')
+@extends('layouts.shell')
 @section('title', 'Connected agents')
-@section('content')
+@section('page')
 <main class="mx-auto max-w-xl space-y-5 px-4 py-12">
     <h1 class="text-2xl font-semibold">Connected agents</h1>
-    @if(session('limit'))
-        <p role="alert">You’ve reached the limit of 25 registered clients. Forget an inactive registration to make room for another client.</p>
-    @endif
     <p>Disconnecting stops renewal at once. A token already issued may keep working until it expires, within 15 minutes.</p>
+    @if($personalTokens)
+        <p class="text-sm">Tokens you created for scripts are under <a href="{{ route('auth-manager.api-tokens.index') }}" class="underline">API tokens</a>.</p>
+    @endif
     @forelse($connections as $client => $apis)
         <section class="space-y-3 rounded-xl border border-border bg-card p-5">
             <h2 class="font-semibold"><bdi>{{ $client }}</bdi></h2>
