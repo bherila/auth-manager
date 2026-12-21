@@ -36,6 +36,9 @@ final class ProviderSchedule
             $schedule->command('auth-manager:audit-export')->hourly()->withoutOverlapping();
         }
 
+        // Always registered: it does nothing until a retention period is set (docs/audit-log.md).
+        $schedule->command('auth-manager:prune-audit-log')->daily()->withoutOverlapping();
+
         // Expiry is enforced by the model immediately; this revokes residual
         // credentials and marks a bounded batch disabled if the scheduler runs.
         $schedule->command('auth-manager:test-logins expire')->everyMinute()->withoutOverlapping();

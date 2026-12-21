@@ -95,6 +95,16 @@ final class OffboxAuditExport
         ];
     }
 
+    /**
+     * The last id the off-box copy holds, 0 before the first export. Retention keeps this row and
+     * everything after it: the next run checks that this row is still here. Refuses like an export
+     * when the database was rolled back.
+     */
+    public function exportedThrough(): int
+    {
+        return $this->start($this->newest($this->disk()));
+    }
+
     public function configuredDisk(): ?string
     {
         $disk = config('auth-manager.recovery.audit_export.disk');
