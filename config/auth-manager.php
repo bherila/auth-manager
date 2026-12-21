@@ -244,6 +244,13 @@ return [
         'credentials' => ApiIntrospectionCredentials::load(env('AUTH_MANAGER_API_INTROSPECTION_CREDENTIALS')),
         'per_minute' => (int) env('AUTH_MANAGER_API_INTROSPECTION_PER_MINUTE', 600),
     ],
+    // Applications that decide who may use their APIs (`user_access: application`).
+    'api_eligibility' => [
+        // Keeps an allowance for 60 seconds, for refreshes only. A dedicated Redis store, never
+        // `database` or `file`, and not the limiter's store; unset means every refresh asks.
+        'cache_store' => env('AUTH_MANAGER_API_CACHE_STORE') ?: null,
+        'per_minute' => (int) env('AUTH_MANAGER_API_ELIGIBILITY_PER_MINUTE', 600),
+    ],
     'resource' => $resource,
     'scopes' => $profile->scopes(),
     'resource_required_scopes' => $profile->resourceRequiredScopes(),

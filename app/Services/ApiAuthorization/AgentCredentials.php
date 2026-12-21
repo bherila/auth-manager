@@ -12,28 +12,41 @@ use BWH\AuthManager\Services\RecoveryHighWater;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use LogicException;
 use Throwable;
 
 final readonly class AgentCredentials
 {
     public const REUSE_EVENT = 'api_grant_reuse_revoked';
 
+    /** The API's application no longer allows the person: the lineage ended. */
+    public const ELIGIBILITY_EVENT = 'api_eligibility_revoked';
+
     public function __construct(
         private AgentAccess $access,
         private ApiSigningKeys $keys,
         private RecoveryHighWater $recovery,
         private ApiConsents $consents,
+        private ApplicationEligibility $eligibility,
     ) {}
 
-    public function authorize(User $user, array $pending): string
+    /**
+     * Start a grant for the scopes this decision allows.
+     *
+     * @param  array<string, mixed>  $pending
+     */
+    public function authorize(User $user, array $pending, EligibilityDecision $decision): string
     {
+        if ($decision->scopes === [] || ! $decision->concerns($user, $pending)) {
+            throw new LogicException('A grant needs a decision that allows it.');
+        }
         $code = Str::random(64);
         $input = $pending['input'];
         $grant = new ApiGrant;
         $grant->forceFill([
             'user_id' => $user->id, 'client_id' => $input['client_id'],
             'api' => $pending['api'], 'resource' => $pending['resource'], 'policy_hash' => $pending['policy_hash'],
-            'scopes' => $pending['scopes'],
+            'scopes' => $decision->scopes,
             'credential_version' => (int) $user->credential_version, 'recovery_epoch' => $this->recovery->epoch(),
             'authentication' => $pending['authentication'],
             'redirect_uri' => $input['redirect_uri'], 'challenge' => $input['code_challenge'],
@@ -43,7 +56,12 @@ final readonly class AgentCredentials
         return $code;
     }
 
-    /** Tokens, `invalid_scope` for a request naming other scopes than the grant's, or null. */
+    /**
+     * Tokens, `invalid_scope` for a request naming other scopes than the grant's, or null.
+     *
+     * A refresh the application decides asks it first: the transaction below holds row locks and
+     * may be retried, so it only applies the answer, after repeating every check under lock.
+     */
     public function exchange(Request $request, array $input, ?array $scopes): array|string|null
     {
         $refresh = $input['grant_type'] === 'refresh_token';
@@ -55,60 +73,43 @@ final readonly class AgentCredentials
         if (! $candidate || $candidate->client_id !== $input['client_id']) {
             return null;
         }
+        $decision = $refresh && ApplicationEligibility::decides(self::api($candidate))
+            ? $this->askBeforeRefresh($request, $input, $digest, $scopes, $candidate) : null;
 
-        return DB::transaction(function () use ($request, $candidate, $input, $refresh, $digest, $scopes): array|string|null {
+        return DB::transaction(function () use ($request, $candidate, $input, $refresh, $digest, $scopes, $decision): array|string|null {
             // Serialize new registrations by owner, then lock the registration and its lineage.
             $user = User::whereKey($candidate->user_id)->lockForUpdate()->first();
             $client = DB::table('api_agents')->where('id', $candidate->client_id)->lockForUpdate()->first();
             $grant = ApiGrant::whereKey($candidate->id)->lockForUpdate()->first();
-            if (! $user || ! $client || ! $grant || $grant->expires_at->isPast()
-                || ($client->user_id !== null && (string) $client->user_id !== (string) $user->id)) {
+            [$state, $target, $unrecorded] = $this->assess($request, $input, $digest, $scopes, $user, $client, $grant);
+            if ($state === 'reused' || $state === 'ended') {
+                // Return normally so the deletion commits.
+                $grant->delete();
+                if ($state === 'reused') {
+                    $this->audit($request, $user, $grant, self::REUSE_EVENT, $refresh ? 'refresh_token' : 'authorization_code');
+                }
+
                 return null;
             }
+            if ($state !== 'valid') {
+                return $state === 'invalid_scope' ? $state : null;
+            }
 
-            if (! $refresh) {
-                $challenge = rtrim(strtr(base64_encode(hash('sha256', $input['code_verifier'], true)), '+/', '-_'), '=');
-                if ($grant->created_at->copy()->addMinutes(5)->isPast() || $grant->redirect_uri !== $input['redirect_uri']
-                    || ! hash_equals($grant->challenge, $challenge)) {
+            if ($refresh && ApplicationEligibility::decides($target['definition'])) {
+                // No usable answer refuses nobody, and an answer to another question is not one: the
+                // grant may have become valid, or changed, since the application was asked.
+                abort_unless($decision?->answered && $decision->concerns($user, $target) && $decision->asked === $grant->grantedScopes(),
+                    503, '', ['Retry-After' => '60']);
+                if ($decision->refused()) {
+                    $grant->delete();
+                    $this->audit($request, $user, $grant, self::ELIGIBILITY_EVENT, $decision->reason);
+
                     return null;
                 }
-            }
-
-            if ($request->has('resource') && OAuthResourceIndicator::canonicalize($request->input('resource')) !== $grant->resource) {
-                return null;
-            }
-            if ($scopes !== null && $scopes !== $grant->grantedScopes()) {
-                return 'invalid_scope';
-            }
-            $target = $this->access->target($request, $grant->resource);
-            abort_unless($target, 503, '', ['Retry-After' => '60']);
-
-            // A grant made before consent records was approved on a screen showing only the
-            // connection scope. Its unchanged policy hash means unchanged text; it is recorded below.
-            $unrecorded = $grant->scopes === null
-                && ! ApiConsent::where('user_id', $user->id)->where('client_id', $client->id)->where('api', $grant->api)->exists();
-
-            // A grant is one lineage: the code, and every refresh token rotated from it. A spent
-            // code or refresh token presented again revokes the whole lineage (RFC 9700, 4.14).
-            // Return normally so the deletion commits.
-            $reused = $refresh ? $grant->refresh_hash !== $digest : $grant->access_hash !== null;
-            if ($reused || ! hash_equals($grant->policy_hash, $target['policy_hash'])
-                || $grant->credential_version !== (int) $user->credential_version
-                || $grant->recovery_epoch !== $this->recovery->epoch()
-                || array_diff($grant->grantedScopes(), $target['scopes'])
-                || ! ($unrecorded || $this->consents->covers($user, $client->id, $grant->api, $target['definition'], $grant->grantedScopes()))) {
-                $grant->delete();
-                if ($reused) {
-                    $this->reused($request, $user, $grant, $refresh);
+                // Recorded on the lineage, so a later allowance cannot widen it again.
+                if ($decision->withheld()) {
+                    $grant->scopes = $decision->scopes;
                 }
-
-                return null;
-            }
-            // Refused without consuming the token: a suspended account, an expired federation
-            // window, a paused application or withdrawn access can come back, and the same
-            // refresh token then works again until the lineage's idle or absolute limit.
-            if (! $this->access->eligible($user, $target)) {
-                return null;
             }
 
             if ($client->user_id === null) {
@@ -129,11 +130,85 @@ final readonly class AgentCredentials
         }, 3);
     }
 
-    private function reused(Request $request, User $user, ApiGrant $grant, bool $refresh): void
+    /** The application is asked only about a refresh that would otherwise succeed: never for a replay. */
+    private function askBeforeRefresh(Request $request, array $input, string $digest, ?array $scopes, ApiGrant $grant): ?EligibilityDecision
+    {
+        $user = User::find($grant->user_id);
+        $client = DB::table('api_agents')->where('id', $grant->client_id)->first();
+        [$state, $target] = $this->assess($request, $input, $digest, $scopes, $user, $client, $grant);
+
+        return $state === 'valid' ? $this->eligibility->forRefresh($user, $target, $grant->grantedScopes()) : null;
+    }
+
+    /**
+     * What this request may do with this grant, by the provider's own records. Changes nothing.
+     *
+     * @return array{0: 'refused'|'invalid_scope'|'reused'|'ended'|'valid', 1: array<string, mixed>|null, 2: bool}
+     */
+    private function assess(Request $request, array $input, string $digest, ?array $scopes, ?User $user, ?object $client, ?ApiGrant $grant): array
+    {
+        $refresh = $input['grant_type'] === 'refresh_token';
+        if (! $user || ! $client || ! $grant || $grant->expires_at->isPast()
+            || ($client->user_id !== null && (string) $client->user_id !== (string) $user->id)) {
+            return ['refused', null, false];
+        }
+
+        if (! $refresh) {
+            $challenge = rtrim(strtr(base64_encode(hash('sha256', $input['code_verifier'], true)), '+/', '-_'), '=');
+            if ($grant->created_at->copy()->addMinutes(5)->isPast() || $grant->redirect_uri !== $input['redirect_uri']
+                || ! hash_equals($grant->challenge, $challenge)) {
+                return ['refused', null, false];
+            }
+        }
+
+        if ($request->has('resource') && OAuthResourceIndicator::canonicalize($request->input('resource')) !== $grant->resource) {
+            return ['refused', null, false];
+        }
+        // A spent code or refresh token, presented again.
+        $spent = $refresh ? $grant->refresh_hash !== $digest : $grant->access_hash !== null;
+        // Narrowing changes the lineage's scopes, so naming the earlier ones must not hide a replay.
+        if ($scopes !== null && $scopes !== $grant->grantedScopes()
+            && ! ($spent && ApplicationEligibility::decides(self::api($grant)))) {
+            return ['invalid_scope', null, false];
+        }
+        $target = $this->access->target($request, $grant->resource);
+        abort_unless($target, 503, '', ['Retry-After' => '60']);
+
+        // A grant made before consent records was approved on a screen showing only the
+        // connection scope. Its unchanged policy hash means unchanged text; it is recorded later.
+        $unrecorded = $grant->scopes === null
+            && ! ApiConsent::where('user_id', $user->id)->where('client_id', $client->id)->where('api', $grant->api)->exists();
+
+        // A grant is one lineage: the code, and every refresh token rotated from it. Reuse
+        // revokes the whole lineage (RFC 9700, 4.14).
+        if ($spent) {
+            return ['reused', $target, $unrecorded];
+        }
+        if (! hash_equals($grant->policy_hash, $target['policy_hash'])
+            || $grant->credential_version !== (int) $user->credential_version
+            || $grant->recovery_epoch !== $this->recovery->epoch()
+            || array_diff($grant->grantedScopes(), $target['scopes'])
+            || ! ($unrecorded || $this->consents->covers($user, $client->id, $grant->api, $target['definition'], $grant->grantedScopes()))) {
+            return ['ended', $target, $unrecorded];
+        }
+
+        // Refused without consuming the token: a suspended account, an expired federation
+        // window, a paused application or withdrawn access can come back, and the same
+        // refresh token then works again until the lineage's idle or absolute limit.
+        return [$this->access->eligible($user, $target) ? 'valid' : 'refused', $target, $unrecorded];
+    }
+
+    /** @return array<string, mixed> the grant's API as the catalog has it now, or nothing */
+    private static function api(ApiGrant $grant): array
+    {
+        return config('auth-manager.api_catalog.apis')[$grant->api] ?? [];
+    }
+
+    private function audit(Request $request, User $user, ApiGrant $grant, string $event, ?string $reason): void
     {
         AuthAuditLog::create([
             'user_id' => $user->getKey(), 'email' => $user->email,
-            'event' => self::REUSE_EVENT, 'succeeded' => false, 'reason' => $refresh ? 'refresh_token' : 'authorization_code',
+            'event' => $event, 'succeeded' => false, 'reason' => $reason,
             'ip_address' => ClientIp::resolve($request), 'user_agent' => $request->userAgent(),
             'metadata' => ['client_id' => $grant->client_id, 'api' => $grant->api],
         ]);

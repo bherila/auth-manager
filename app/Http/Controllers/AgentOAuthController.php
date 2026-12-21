@@ -11,6 +11,8 @@ use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Services\ApiAuthorization\AgentAccess;
 use BWH\AuthManager\Services\ApiAuthorization\AgentCredentials;
 use BWH\AuthManager\Services\ApiAuthorization\ApiConsents;
+use BWH\AuthManager\Services\ApiAuthorization\ApplicationEligibility;
+use BWH\AuthManager\Services\ApiAuthorization\EligibilityDecision;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Support\Mount;
@@ -93,7 +95,7 @@ final class AgentOAuthController
         return response()->json($client->responseMetadata($id, now()->timestamp), 201, self::PRIVATE_HEADERS);
     }
 
-    public function authorize(Request $request, AgentAccess $access, ApiConsents $consents, AgentCredentials $oauth): Response|JsonResponse|RedirectResponse
+    public function authorize(Request $request, AgentAccess $access, ApplicationEligibility $eligibility, ApiConsents $consents, AgentCredentials $oauth): Response|JsonResponse|RedirectResponse
     {
         $validator = Validator::make($request->query(), [
             'client_id' => ['required', 'uuid'],
@@ -138,34 +140,52 @@ final class AgentOAuthController
             return redirect()->to($request->fullUrlWithQuery(['prompt' => 'login']));
         }
         unset($authentication['presentation']);
+        $decision = $eligibility->fresh($user, $target, $scopes);
         $pending = [
             'version' => (int) $user->credential_version,
             'owner' => $request->user()->id, 'input' => $input,
-            'authentication' => $authentication, 'scopes' => $scopes,
+            'authentication' => $authentication, 'scopes' => $decision->scopes,
             'resource' => $target['resource'], 'api' => $target['api'], 'policy_hash' => $target['policy_hash'],
         ];
         // An unrevoked consent for the same text covers the request. Dynamic clients never skip
         // a first consent, whatever the API's first-party policy says.
-        if ($request->query('prompt') !== 'consent'
-            && $consents->covers($user, $client->id, $target['api'], $target['definition'], $scopes)) {
-            return $this->respond($input, ['code' => $oauth->authorize($user, $pending)]);
+        if ($decision->scopes !== [] && $request->query('prompt') !== 'consent'
+            && $consents->covers($user, $client->id, $target['api'], $target['definition'], $decision->scopes)) {
+            return $this->respond($input, ['code' => $oauth->authorize($user, $pending, $decision)]);
+        }
+
+        return $this->present($request, $pending, $target, $decision, $client->name);
+    }
+
+    /** The consent screen for what may be allowed, or the page that says why nothing can be. */
+    private function present(Request $request, array $pending, array $target, EligibilityDecision $decision, string $client): Response
+    {
+        $api = $target['definition'];
+        $application = RegisteredApplication::where('key', $api['application'])->value('name');
+        if (! $decision->answered) {
+            return response()->view('oauth.agent-unavailable', ['application' => $application, 'client' => $client],
+                503, [...self::PRIVATE_HEADERS, 'Retry-After' => '60']);
         }
 
         // Only the nonce returns through the browser. Bind the exact displayed request to this session.
         $nonce = Str::random(64);
-        $request->session()->put('api_agent_consent', [...$pending, 'nonce' => $nonce, 'expires' => now()->addMinutes(10)->timestamp]);
-        $api = $target['definition'];
+        $request->session()->put('api_agent_consent', [...$pending, 'refused' => $decision->refused(), 'nonce' => $nonce, 'expires' => now()->addMinutes(10)->timestamp]);
+        if ($decision->refused()) {
+            return response()->view('oauth.agent-refused', [
+                'explanation' => $decision->explanation($application, $api['name']), 'client' => $client, 'nonce' => $nonce,
+            ], 403, self::PRIVATE_HEADERS);
+        }
 
         return response()->view('oauth.agent-consent', [
             'api' => $api, 'resource' => $target['resource'], 'nonce' => $nonce,
-            'application' => RegisteredApplication::where('key', $api['application'])->value('name'),
-            'scopes' => array_map(fn (string $scope) => ['name' => $scope, ...$api['scopes'][$scope]], $scopes),
-            'client' => $client->name, 'redirect' => $input['redirect_uri'],
-            'redirectHost' => (string) parse_url($input['redirect_uri'], PHP_URL_HOST),
+            'application' => $application, 'withheld' => $decision->withheld() !== [],
+            'scopes' => array_map(fn (string $scope) => ['name' => $scope, ...$api['scopes'][$scope]], $decision->scopes),
+            'client' => $client, 'redirect' => $pending['input']['redirect_uri'],
+            'redirectHost' => (string) parse_url($pending['input']['redirect_uri'], PHP_URL_HOST),
         ], 200, self::PRIVATE_HEADERS);
     }
 
-    public function decide(Request $request, AgentCredentials $oauth, AgentAccess $access, ApiConsents $consents): RedirectResponse
+    public function decide(Request $request, AgentCredentials $oauth, AgentAccess $access, ApplicationEligibility $eligibility, ApiConsents $consents): Response|RedirectResponse
     {
         $pending = $request->session()->pull('api_agent_consent');
         abort_unless($pending && isset($pending['scopes']) && $pending['owner'] === $request->user()->id && $pending['version'] === (int) $request->user()->credential_version
@@ -179,9 +199,23 @@ final class AgentOAuthController
         if ($request->post('decision') !== 'approve') {
             return $this->respond($pending['input'], ['error' => 'access_denied']);
         }
+        abort_if($pending['refused'] ?? false, 403);
+
+        // The screen may be ten minutes old, so the application is asked again about what it showed.
+        $decision = $eligibility->fresh($request->user(), $target, $pending['scopes']);
+        if (! $decision->answered || $decision->withheld()) {
+            $client = DB::table('api_agents')->where('id', $pending['input']['client_id'])->value('name');
+            abort_unless($client, 403);
+            if (! $decision->answered) {
+                // Nothing was decided: the same approval works again once the application answers.
+                $request->session()->put('api_agent_consent', $pending);
+            }
+
+            return $this->present($request, [...$pending, 'scopes' => $decision->scopes], $target, $decision, $client);
+        }
         $consents->record($request->user(), $pending['input']['client_id'], $pending['api'], $target['definition'], $pending['scopes']);
 
-        return $this->respond($pending['input'], ['code' => $oauth->authorize($request->user(), $pending)]);
+        return $this->respond($pending['input'], ['code' => $oauth->authorize($request->user(), $pending, $decision)]);
     }
 
     /** Send the browser back to the client with the authorization response. */

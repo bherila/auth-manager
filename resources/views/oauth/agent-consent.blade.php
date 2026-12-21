@@ -23,6 +23,9 @@
                     </li>
                 @endforeach
             </ul>
+            @if($withheld)
+                <p class="text-sm" data-withheld>The client asked for more. <bdi>{{ $application }}</bdi> does not allow your account the rest, so it is not included.</p>
+            @endif
         </div>
         <p class="break-all text-sm text-muted-foreground">{{ $resource }}</p>
         <p>This client registered itself automatically and chose its own name. Allow access only if you

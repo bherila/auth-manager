@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Services\ApiAuthorization;
 
 use BWH\AuthManager\Models\ApiPersonalToken;
+use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\RecoveryHighWater;
 use Illuminate\Support\Facades\DB;
@@ -22,10 +23,15 @@ final readonly class PersonalTokens
 
     public const LIMIT = 25;
 
-    public function __construct(private AgentAccess $access, private RecoveryHighWater $recovery) {}
+    public function __construct(
+        private AgentAccess $access,
+        private RecoveryHighWater $recovery,
+        private ApplicationEligibility $eligibility,
+    ) {}
 
     /**
-     * The APIs this person may create a token for, with their scopes and lifetimes.
+     * The APIs this person may create a token for, with their scopes and lifetimes. An application
+     * that decides for itself is asked at creation, not here.
      *
      * @return array<string, array{name: string, resource: string, scopes: array<string, array<string, mixed>>, requires: list<string>, lifetimes: array<string, int>}>
      */
@@ -34,7 +40,7 @@ final readonly class PersonalTokens
         $available = [];
         foreach (config('auth-manager.api_catalog.apis') as $key => $api) {
             $offer = $this->offer($key, $api);
-            if ($offer && $this->access->eligible($user, $this->target($key, $api, $offer['resource']))) {
+            if ($offer && $this->access->eligible($user, $this->target($key, $api, $offer))) {
                 $available[$key] = $offer;
             }
         }
@@ -63,6 +69,8 @@ final readonly class PersonalTokens
                 throw new InvalidArgumentException('Connection scopes are never issued as personal tokens.');
             }
         }
+        $definition = config('auth-manager.api_catalog.apis')[$api];
+        $this->assertAllowed($this->eligibility->fresh($user, $this->target($api, $definition, $offer), $scopes), $definition);
 
         return DB::transaction(function () use ($user, $api, $name, $scopes, $lifetime, $offer): array {
             User::whereKey($user->id)->lockForUpdate()->first();
@@ -82,6 +90,20 @@ final readonly class PersonalTokens
         });
     }
 
+    /** The token carries exactly the scopes the person chose, so one the application withholds refuses it. */
+    private function assertAllowed(EligibilityDecision $decision, array $api): void
+    {
+        $application = RegisteredApplication::where('key', $api['application'])->value('name') ?? $api['name'];
+        if (! $decision->answered) {
+            throw new InvalidArgumentException("{$application} could not confirm your access just now. Try again in a minute.");
+        }
+        if ($decision->withheld()) {
+            throw new InvalidArgumentException($decision->reason === 'not_permitted'
+                ? "{$application} does not allow your account: ".implode(', ', $decision->withheld()).'. Leave that out, or ask its administrator.'
+                : $decision->explanation($application, $api['name']));
+        }
+    }
+
     /**
      * The token's description when it is active for this API, otherwise null.
      *
@@ -98,7 +120,7 @@ final readonly class PersonalTokens
             || array_diff($offer['requires'], $record->scopes)
             || $record->credential_version !== (int) $user->credential_version
             || $record->recovery_epoch !== $this->recovery->epoch()
-            || ! $this->access->eligible($user, $this->target($key, $api, $offer['resource']))) {
+            || ! $this->access->eligible($user, $this->target($key, $api, $offer))) {
             return null;
         }
         if (! $record->last_used_at || $record->last_used_at->addMinutes(5)->isPast()) {
@@ -132,7 +154,7 @@ final readonly class PersonalTokens
         $policy = $api['policy']['personal_tokens'] ?? ['enabled' => false];
         $resource = $api['resources'][$policy['resource'] ?? ''] ?? null;
         if (! $api['enabled'] || ($api['legacy'] ?? false) || ! $policy['enabled'] || ! isset($resource['scopes'])
-            || ! in_array($api['policy']['user_access'], ['open', 'granted'], true)) {
+            || ! in_array($api['policy']['user_access'], AgentAccess::USER_ACCESS, true)) {
             return null;
         }
         $scopes = [];
@@ -152,8 +174,9 @@ final readonly class PersonalTokens
             'requires' => array_values($resource['requires'] ?? []), 'lifetimes' => $lifetimes];
     }
 
-    private function target(string $key, array $api, string $resource): array
+    private function target(string $key, array $api, array $offer): array
     {
-        return ['api' => $key, 'resource' => $resource, 'definition' => $api, 'policy_hash' => AgentAccess::policyHash($key, $api)];
+        return ['api' => $key, 'resource' => $offer['resource'], 'requires' => $offer['requires'],
+            'definition' => $api, 'policy_hash' => AgentAccess::policyHash($key, $api)];
     }
 }

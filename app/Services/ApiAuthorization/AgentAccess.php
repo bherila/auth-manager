@@ -14,6 +14,9 @@ use Illuminate\Http\Request;
 
 final readonly class AgentAccess
 {
+    /** The `user_access` policies this instance can issue tokens under. */
+    public const USER_ACCESS = ['open', 'granted', 'application'];
+
     public function __construct(
         private OAuthClientGrantService $grants,
         private StaticApplicationClients $staticClients,
@@ -81,7 +84,7 @@ final readonly class AgentAccess
     private static function connectable(array $catalog): array
     {
         return array_filter($catalog['apis'], static fn (array $api): bool => $api['enabled'] && $api['policy']['dynamic_registration']
-            && ! ($api['legacy'] ?? false) && in_array($api['policy']['user_access'], ['open', 'granted'], true));
+            && ! ($api['legacy'] ?? false) && in_array($api['policy']['user_access'], self::USER_ACCESS, true));
     }
 
     /** An MCP resource: it requires the connection scope. Its other scopes are consented one by one. */
@@ -96,7 +99,12 @@ final readonly class AgentAccess
         return hash('sha256', serialize([config('auth-manager.issuer'), $key, $api]));
     }
 
-    /** Asks only the provider's own records, never an application endpoint. */
+    /**
+     * Asks only the provider's own records, never an application endpoint, so introspection may use it.
+     *
+     * Under `application` that is an active account and an enabled application. It is not enough to
+     * issue anything: an issuer also needs an {@see EligibilityDecision} from {@see ApplicationEligibility}.
+     */
     public function eligible(User $user, array $target): bool
     {
         abort_unless($this->recovery->current(), 503, '', ['Retry-After' => '60']);
@@ -110,7 +118,7 @@ final readonly class AgentAccess
             return false;
         }
 
-        return $api['policy']['user_access'] === 'open' || $application->clients->contains(
+        return in_array($api['policy']['user_access'], ['open', 'application'], true) || $application->clients->contains(
             fn (PassportClient $client) => $this->staticClients->eligible($client) && $this->grants->allows($subject, (string) $client->getKey())
         );
     }
