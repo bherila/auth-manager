@@ -16,6 +16,8 @@ return new class extends Migration
             $table->string('api', 64);
             $table->json('scopes');
             $table->char('text_hash', 64);
+            // The scopes approved at each redirect URI. Without it, the consent screen is shown again.
+            $table->json('redirects')->nullable();
             $table->dateTime('first_granted_at');
             $table->dateTime('last_granted_at');
             $table->timestamp('last_used_at')->nullable();

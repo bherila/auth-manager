@@ -109,10 +109,15 @@ final class ApiIntrospectionTest extends TestCase
             ->assertBadRequest();
         $this->introspect('')->assertBadRequest();
 
+        $fail = fn () => $this->post('/oauth/agents/introspect', ['token' => 'x', 'client_id' => $records['client_id'], 'client_secret' => 'wrong'], $form);
         for ($i = 0; $i < 28; $i++) {
-            $this->post('/oauth/agents/introspect', ['token' => 'x', 'client_id' => $records['client_id'], 'client_secret' => 'wrong'], $form)->assertUnauthorized();
+            $fail()->assertUnauthorized();
         }
-        $this->introspect($tokens['access_token'])->assertStatus(429)->assertHeader('Retry-After');
+        $fail()->assertStatus(429)->assertHeader('Retry-After')->assertJsonPath('error', 'slow_down');
+        // Valid credentials from the same address still work, and do not reset the limit on failures.
+        $this->introspect($tokens['access_token'])->assertOk()->assertJsonPath('active', true);
+        $this->introspect($tokens['access_token'], 'billing')->assertOk();
+        $fail()->assertStatus(429);
     }
 
     public function test_a_disabled_api_is_unavailable_and_each_credential_has_a_budget(): void

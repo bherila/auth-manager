@@ -2,9 +2,11 @@
 
 namespace BWH\AuthManager\Http\Controllers;
 
+use BWH\Auth\Models\AuthAuditLog;
 use BWH\Auth\OAuth\Server\DynamicClientRegistrationValidator;
 use BWH\Auth\OAuth\Server\InvalidClientMetadata;
 use BWH\Auth\OAuth\Server\OAuthResourceIndicator;
+use BWH\Auth\Support\ClientIp;
 use BWH\AuthManager\Models\ApiConsent;
 use BWH\AuthManager\Models\ApiGrant;
 use BWH\AuthManager\Models\RegisteredApplication;
@@ -160,13 +162,22 @@ final class AgentOAuthController
             'resource' => $target['resource'], 'api' => $target['api'], 'policy_hash' => $target['policy_hash'],
             'entry_hash' => AgentAccess::entryHash($target['api'], $target['definition']),
         ];
-        // An unrevoked consent for the same text covers the request. Dynamic clients never skip
-        // a first consent, whatever the API's first-party policy says. Any program on the person's
-        // computer can receive a loopback redirect, so those are always asked (RFC 8252, 8.6).
+        // An unrevoked consent for the same text, scopes and redirect covers the request. Dynamic
+        // clients never skip a first consent, whatever the API's first-party policy says.
         if ($decision->scopes !== [] && $request->query('prompt') !== 'consent'
-            && ! str_starts_with(strtolower($input['redirect_uri']), 'http:')
-            && $consents->covers($user, $client->id, $target['api'], $target['definition'], $decision->scopes)) {
-            return $this->respond($input, ['code' => $oauth->authorize($user, $pending, $decision)]);
+            && $consents->skipsScreen($user, $client->id, $target['api'], $target['definition'], $decision->scopes, $input['redirect_uri'])) {
+            $code = $oauth->authorize($user, $pending, $decision);
+            // The event AuditOAuthAuthorization records for an approval, with why no screen was shown.
+            AuthAuditLog::create([
+                'user_id' => $user->getKey(), 'email' => $user->email,
+                'event' => AuthAuditLog::EVENT_LOGIN_SUCCEEDED, 'auth_method' => 'oauth_authorize', 'succeeded' => true,
+                'reason' => ApiConsents::ALREADY_GIVEN,
+                'ip_address' => ClientIp::resolve($request), 'user_agent' => $request->userAgent(),
+                'session_id' => $request->session()->getId(),
+                'metadata' => ['client_id' => $client->id, 'api' => $target['api']],
+            ]);
+
+            return $this->respond($input, ['code' => $code]);
         }
 
         return $this->present($request, $pending, $target, $decision, $client->name);
@@ -249,7 +260,7 @@ final class AgentOAuthController
 
             return $this->present($request, [...$pending, 'scopes' => $decision->scopes], $target, $decision, $client->name);
         }
-        $consents->record($request->user(), $pending['input']['client_id'], $pending['api'], $target['definition'], $pending['scopes']);
+        $consents->record($request->user(), $pending['input']['client_id'], $pending['api'], $target['definition'], $pending['scopes'], $pending['input']['redirect_uri']);
 
         return $this->respond($pending['input'], ['code' => $oauth->authorize($request->user(), $pending, $decision)]);
     }

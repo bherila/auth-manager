@@ -56,7 +56,12 @@ the client registered itself, shows where it sends the person back, and lists
 each scope's catalog description, calling out sensitive and connection scopes.
 Approval covers every requested scope; there is no partial approval. A later
 request covered by an unrevoked consent skips the screen, unless it sends
-`prompt=consent` or returns to a loopback address. Changing the text a person approved (the API's name, its
+`prompt=consent` or returns to a loopback address. It is covered only when every
+scope it asks for was approved at the exact redirect URI it names: approvals at
+several redirect URIs are kept side by side, and none lends its scopes to another.
+Existing connections keep renewing whichever redirect URI they started from. A code
+issued without the screen is audited like an approval (a `login_succeeded` event with
+method `oauth_authorize`), with the reason `consent_already_given`. Changing the text a person approved (the API's name, its
 application, or a consented scope's description or flags) asks again. Dynamic
 clients never skip a first consent, whatever `first_party_consent_skip` says.
 
@@ -117,9 +122,9 @@ what the connection stands on. A credential learns nothing about another API's t
 eligibility; the application checks its own on the operations that introspect.
 A disabled API answers 503 with `Retry-After`. Each credential may make
 `AUTH_MANAGER_API_INTROSPECTION_PER_MINUTE` calls a minute (600 by default);
-beyond that, and after repeated failed authentication from one address, the
-endpoint answers 429 with `Retry-After`, which the application treats as a
-source that cannot answer. Rotate a credential by adding the new entry,
+beyond that, the endpoint answers 429 with `Retry-After`, which the application
+treats as a source that cannot answer. Repeated failed authentication from one
+address also gets 429, but never refuses a valid credential from that address. Rotate a credential by adding the new entry,
 updating the application, then removing the old entry.
 
 ## Personal tokens

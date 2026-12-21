@@ -17,10 +17,16 @@ use Illuminate\Support\Facades\DB;
  * A consent is all-or-nothing for the scopes one request asks for. It stays valid while the
  * text the person saw is unchanged: an edited description, a scope newly marked sensitive or a
  * renamed API asks again.
+ *
+ * It lets existing grants continue whatever their redirect. Issuing a code without the screen
+ * needs more: every requested scope approved at the exact redirect URI the code would go to.
  */
 final class ApiConsents
 {
     public const REVOKED_EVENT = 'api_consent_revoked';
+
+    /** The audit reason on a code issued without the screen, under an earlier consent. */
+    public const ALREADY_GIVEN = 'consent_already_given';
 
     /**
      * The scopes one request asks for, sorted, or null when this resource cannot give them.
@@ -77,23 +83,41 @@ final class ApiConsents
     {
         $consent = $this->current($user, $client, $key);
 
-        return $consent !== null && $consent->revoked_at === null && ! array_diff($scopes, $consent->scopes)
-            && hash_equals($consent->text_hash, self::textHash($key, $api, $consent->scopes));
+        return $consent !== null && self::stands($consent, $key, $api) && ! array_diff($scopes, $consent->scopes);
     }
 
     /**
-     * Record approval of these scopes. A still-valid consent keeps its earlier scopes too.
+     * Whether a code for these scopes may go to this redirect URI without showing the screen:
+     * the person approved every one of them there, in a consent that still stands.
      *
      * @param  array<string, mixed>  $api
      * @param  list<string>  $scopes
      */
-    public function record(User $user, string $client, string $key, array $api, array $scopes): void
+    public function skipsScreen(User $user, string $client, string $key, array $api, array $scopes, string $redirect): bool
+    {
+        $consent = $this->current($user, $client, $key);
+        if ($consent === null || self::alwaysAsks($redirect) || ! self::stands($consent, $key, $api)) {
+            return false;
+        }
+        $approved = $consent->redirects[$redirect] ?? null;
+
+        return $approved !== null && ! array_diff($scopes, $approved);
+    }
+
+    /**
+     * Record approval of these scopes at this redirect URI. A still-valid consent keeps its
+     * earlier scopes and redirects too, but never lends one redirect's scopes to another.
+     *
+     * @param  array<string, mixed>  $api
+     * @param  list<string>  $scopes
+     */
+    public function record(User $user, string $client, string $key, array $api, array $scopes, string $redirect): void
     {
         try {
-            $this->write($user, $client, $key, $api, $scopes);
+            $this->write($user, $client, $key, $api, $scopes, $redirect);
         } catch (UniqueConstraintViolationException) {
             // A concurrent first approval created the row; update it instead.
-            $this->write($user, $client, $key, $api, $scopes);
+            $this->write($user, $client, $key, $api, $scopes, $redirect);
         }
     }
 
@@ -158,17 +182,38 @@ final class ApiConsents
     }
 
     /**
+     * Unrevoked, and given for the text shown now.
+     *
+     * @param  array<string, mixed>  $api
+     */
+    private static function stands(ApiConsent $consent, string $key, array $api): bool
+    {
+        return $consent->revoked_at === null
+            && hash_equals($consent->text_hash, self::textHash($key, $api, $consent->scopes));
+    }
+
+    /** Any program on the person's computer can receive a loopback redirect (RFC 8252, 8.6). */
+    private static function alwaysAsks(string $redirect): bool
+    {
+        return str_starts_with(strtolower($redirect), 'http:');
+    }
+
+    /**
      * @param  array<string, mixed>  $api
      * @param  list<string>  $scopes
      */
-    private function write(User $user, string $client, string $key, array $api, array $scopes): void
+    private function write(User $user, string $client, string $key, array $api, array $scopes, string $redirect): void
     {
-        DB::transaction(function () use ($user, $client, $key, $api, $scopes): void {
+        DB::transaction(function () use ($user, $client, $key, $api, $scopes, $redirect): void {
             $consent = ApiConsent::where('user_id', $user->id)->where('client_id', $client)->where('api', $key)
                 ->lockForUpdate()->first();
             $now = now();
-            $valid = $consent && $consent->revoked_at === null
-                && hash_equals($consent->text_hash, self::textHash($key, $api, $consent->scopes));
+            $valid = $consent && self::stands($consent, $key, $api);
+            $redirects = $valid ? $consent->redirects ?? [] : [];
+            // Exact registered URIs only, so at most ten: a loopback redirect may use any port.
+            if (! self::alwaysAsks($redirect)) {
+                $redirects[$redirect] = array_values(array_unique([...$redirects[$redirect] ?? [], ...$scopes]));
+            }
             if ($valid) {
                 $scopes = array_values(array_unique([...$consent->scopes, ...$scopes]));
             } else {
@@ -177,7 +222,7 @@ final class ApiConsents
             }
             sort($scopes);
             $consent->forceFill([
-                'scopes' => $scopes, 'text_hash' => self::textHash($key, $api, $scopes),
+                'scopes' => $scopes, 'text_hash' => self::textHash($key, $api, $scopes), 'redirects' => $redirects,
                 'last_granted_at' => $now, 'revoked_at' => null,
             ])->save();
         });

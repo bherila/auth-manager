@@ -712,9 +712,9 @@ flow is unaffected.
 
 ## 4. Consent and grants
 
-**Record.** A new `api_consents` row per (subject, client, API): consented scopes, first and
-last granted, last used, revoked. Passport keeps tokens; the consent row is the durable
-decision that tokens descend from.
+**Record.** A new `api_consents` row per (subject, client, API): consented scopes, the scopes
+approved at each redirect URI, first and last granted, last used, revoked. Passport keeps
+tokens; the consent row is the durable decision that tokens descend from.
 
 **Flow.** At `/oauth/authorize` the provider resolves `resource` to one resource of one API
 (several resources is `invalid_target`; no resource is a sign-in request for a static client
@@ -722,7 +722,9 @@ and, for a dynamic client, is refused unless the instance's `omitted_resource_ap
 section 3), checks
 `user_access` (for `application`, the scopes the application allows become the ceiling, and an
 ineligible person sees no consent; section 3), applies the scope ceiling, and shows consent unless an unrevoked consent
-already covers every requested scope. A loopback redirect always asks, because any program on
+already covers every requested scope at the exact redirect URI requested. A registration may list
+redirect URIs on unrelated hosts, so an approval says nothing about the others, and scopes approved
+at one are never combined with another's. A loopback redirect always asks, because any program on
 the person's computer can receive it (RFC 8252 section 8.6). The screen shows the API's name, its application, the
 client's name, the "registered automatically" warning and redirect host for dynamic clients,
 and each scope's catalog description, with `sensitive` and `connection` scopes called out.
