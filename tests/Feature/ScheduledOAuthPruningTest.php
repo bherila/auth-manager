@@ -34,6 +34,15 @@ final class ScheduledOAuthPruningTest extends TestCase
         $this->assertDatabaseMissing('oauth_access_tokens', ['id' => $ended]);
     }
 
+    public function test_a_refused_retention_window_fails_the_scheduled_task(): void
+    {
+        config(['bherila-auth.oauth_server.dynamic_clients.retention_days' => 0]);
+        $stale = $this->client(['dynamically_registered_at' => now()->subDays(31)]);
+
+        $this->assertSame(1, $this->runScheduled('auth-manager:prune-dynamic-clients')->exitCode);
+        $this->assertDatabaseHas('oauth_clients', ['id' => $stale]);
+    }
+
     public function test_ended_tokens_are_deleted_and_one_that_can_still_be_refreshed_is_kept(): void
     {
         config(['auth-manager.reconciliation.profile_refresh_days' => 0]);

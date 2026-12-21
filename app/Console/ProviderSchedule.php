@@ -66,12 +66,13 @@ final class ProviderSchedule
 
         // Self-registered OAuth clients nobody used for OAUTH_DYNAMIC_CLIENT_RETENTION_DAYS and that hold
         // nothing live. A client an administrator or the catalog created is never pruned.
-        $schedule->call(static fn () => $within(static fn () => Artisan::call('bherila-auth:prune-dynamic-clients')))
+        // Returning false marks the scheduled task failed, for example for a retention out of range.
+        $schedule->call(static fn () => $within(static fn (): bool => Artisan::call('bherila-auth:prune-dynamic-clients') === 0))
             ->name('auth-manager:prune-dynamic-clients')->daily()->withoutOverlapping();
 
         // Revoked tokens and codes, and expired ones once nothing reads their rows. An access token
         // whose refresh token still works is kept.
-        $schedule->call(static fn () => $within(static fn () => Artisan::call('passport:purge', ['--hours' => self::expiredTokenHours()])))
+        $schedule->call(static fn () => $within(static fn (): bool => Artisan::call('passport:purge', ['--hours' => self::expiredTokenHours()]) === 0))
             ->name('auth-manager:purge-tokens')->dailyAt('00:30')->withoutOverlapping();
     }
 
