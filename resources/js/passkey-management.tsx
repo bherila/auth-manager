@@ -20,10 +20,14 @@ function PasskeyManagement({ barSlot }: { barSlot: HTMLElement | null }): React.
       {barSlot !== null ? createPortal(<SignInAgainBar state={fresh} action="add or remove passkeys" />, barSlot) : <SignInAgainBar state={fresh} action="add or remove passkeys" />}
       {message ? <p className="text-sm text-success" role="status">{message}</p> : null}
       {error ? <p className="text-destructive text-sm" role="alert">{error}</p> : null}
-      <fieldset disabled={fresh.fresh === false} className="min-w-0 disabled:opacity-60">
+      <div className={fresh.fresh === false ? 'opacity-60' : undefined}>
         <PasskeySection
           components={getAuthComponents()}
           endpoints={authEndpoints(getCsrfToken())}
+          disabled={fresh.fresh === false}
+          // If the sign-in lapses between loading and clicking, the section links here too instead
+          // of asking for a password in place. Not offered where the sign-in rule can't give this proof.
+          signInAgain={fresh.available ? { href: fresh.href } : undefined}
           onSuccess={(nextMessage) => {
             setError('');
             setMessage(nextMessage);
@@ -33,7 +37,7 @@ function PasskeyManagement({ barSlot }: { barSlot: HTMLElement | null }): React.
             setError(nextError);
           }}
         />
-      </fieldset>
+      </div>
     </div>
   );
 }
