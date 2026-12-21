@@ -2,7 +2,7 @@
 
 **Status: Approved (owner, 2026-10-27)**, after an independent adversarial review (see Review dispositions). The sign-in authentication
 context (P2, except catalog requirements) and the catalog loader, checker and
-public metadata (P1), the API signing key set (P3), consent records (P5), refresh lineages (P6), application-owned eligibility (P6a), per-API introspection (P8) and personal tokens (P9) are implemented.
+public metadata (P1), the API signing key set (P3), consent records (P5), refresh lineages (P6), application-owned eligibility (P6a), per-API introspection (P8), personal tokens (P9) and P7's API kill switch are implemented.
 An opt-in pilot issues tokens for MCP resources under every user-access policy; P5's
 first-party skip waits for static API clients, which no flow issues yet.
 The wider catalog rollout below remains planned. This replaces the direction of #68
@@ -349,7 +349,7 @@ federation window suspends refresh without consuming the token.
   question that was asked. A spent token is never asked about: it revokes the lineage even
   while the application is down. If the grant changed in between, the answer is dropped (503).
 - When the provider cannot decide (the application's eligibility answer is unavailable, the
-  API is disabled by a catalog error), the token endpoint answers HTTP 503 with `Retry-After`
+  API is disabled by a catalog error or switched off), the token endpoint answers HTTP 503 with `Retry-After`
   rather than an OAuth error code, and the refresh token is not consumed. Clients are expected
   to keep their refresh token on a 5xx; that is an interoperability test for each major client
   (section 10), because a client that discards it on 5xx would be forced to reconnect.
@@ -736,7 +736,16 @@ last day. From an aggregate they can drill into one person's connections, revoke
 under a fingerprint, or add it to a deployment-configured denylist that refuses its future
 registrations. They can also list and revoke a person's connections. An API can be switched
 off by `AUTH_MANAGER_APIS_DISABLED=<key>,…` in deployment configuration as a kill switch;
-that refuses authorization, refresh and introspection for it at once.
+that refuses authorization, refresh, introspection, and personal-token creation and use for it
+at once, and drops it from its public catalog document and the offered scopes.
+
+The kill switch is implemented. It acts like `enabled: false` in the catalog entry, without
+editing the catalog. No lineage, consent or personal token ends because of it: refresh and
+introspection answer 503 with `Retry-After`, an approval in flight answers 503 and can be sent
+again, and everything resumes when the key is removed, within its own idle, absolute or expiry
+limit. One thing still ends a lineage while the API is off: a replayed code or refresh token,
+because a replay is evidence of theft whatever the API's state. A key that is malformed or that the
+catalog does not define switches nothing off, itself or anything else, and `apis:check` reports it.
 
 **What revocation does to outstanding JWTs.** Nothing directly: they remain valid until
 `exp`, at most the API's access-token TTL, because they are validated locally. Refresh fails
@@ -999,7 +1008,7 @@ behind each provider capability.
 | P5 | Consent store, consent screen from catalog text, `user_access` policy, first-party skip rule. | P4 |
 | P6 | Refresh rules: lineage reuse revocation, idle/absolute limits, refusal checks. Includes an explicit **lineage cutover** step: refresh tokens issued before lineages are recorded for an API are either assigned a lineage at their next refresh (with the credential generation and authentication context they already carry) or retired, chosen and tested before any lineage-dependent revocation is relied on. | P4 |
 | P6a | `user_access: application`: eligibility operation on the application-access channel, authorize-time check and no-consent page, refresh-time check with lineage revocation, scope narrowing, personal-token creation check. Implemented. | P5, P6 |
-| P7 | Account connections page, administrator views, instance-wide client revocation, API kill switch. | P5 |
+| P7 | Account connections page, administrator views, instance-wide client revocation, API kill switch. The kill switch is implemented. | P5 |
 | P8 | Per-API introspection credentials and `active` rules for API tokens, including `active: false` for another API's token; introspection never calls an eligibility endpoint. | P4 |
 | P9 | Personal tokens: issuance page, opaque format, introspection path, connection-scope refusals. | P8 |
 | P10 | DCR hardening: redirect rules, caps, pruning. | — |

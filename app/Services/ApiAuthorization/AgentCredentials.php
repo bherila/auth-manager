@@ -166,8 +166,13 @@ final readonly class AgentCredentials
         }
         // A spent code or refresh token, presented again.
         $spent = $refresh ? $grant->refresh_hash !== $digest : $grant->access_hash !== null;
-        // Naming other scopes must not hide a replay: a narrowing changes the lineage's own.
-        if (! $spent && $scopes !== null && $scopes !== $grant->grantedScopes()) {
+        // A grant is one lineage: the code, and every refresh token rotated from it. Reuse
+        // revokes the whole lineage (RFC 9700, 4.14), also while its API is off. Naming other
+        // scopes must not hide a replay: a narrowing changes the lineage's own.
+        if ($spent) {
+            return ['reused', null, false];
+        }
+        if ($scopes !== null && $scopes !== $grant->grantedScopes()) {
             return ['invalid_scope', null, false];
         }
         $target = $this->access->target($request, $grant->resource);
@@ -178,11 +183,6 @@ final readonly class AgentCredentials
         $unrecorded = $grant->scopes === null
             && ! ApiConsent::where('user_id', $user->id)->where('client_id', $client->id)->where('api', $grant->api)->exists();
 
-        // A grant is one lineage: the code, and every refresh token rotated from it. Reuse
-        // revokes the whole lineage (RFC 9700, 4.14).
-        if ($spent) {
-            return ['reused', $target, $unrecorded];
-        }
         if (! hash_equals($grant->policy_hash, $target['policy_hash'])
             || $grant->credential_version !== (int) $user->credential_version
             || $grant->recovery_epoch !== $this->recovery->epoch()

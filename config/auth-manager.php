@@ -234,10 +234,11 @@ return [
     ],
     'issuer' => $issuer,
     'api_agents' => $signInSetting('AUTH_MANAGER_API_AGENTS', false),
-    'api_catalog' => ApiCatalog::load(
+    // AUTH_MANAGER_APIS_DISABLED is a kill switch: comma-separated API keys, refused until removed.
+    'api_catalog' => ApiCatalog::switchOff(ApiCatalog::load(
         $issuer, env('AUTH_MANAGER_API_CATALOG'), env('AUTH_MANAGER_API_CATALOG_JSON'),
         $profile === AuthManagerProfile::ResourceServer ? $resource : null,
-    ),
+    ), env('AUTH_MANAGER_APIS_DISABLED')),
     // One introspection credential per API, JSON keyed by client ID: {"api", "secret_sha256"}.
     // Create entries with `auth-manager:apis:introspection-credential`; never put them in the catalog.
     'api_introspection' => [

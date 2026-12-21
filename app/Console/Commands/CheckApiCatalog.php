@@ -34,6 +34,9 @@ final class CheckApiCatalog extends Command
         foreach ($errors as $error) {
             $this->error($error);
         }
+        foreach ($catalog['switched_off'] ?? [] as $key) {
+            $this->warn($key.': switched off by AUTH_MANAGER_APIS_DISABLED');
+        }
         if ($errors) {
             return self::FAILURE;
         }

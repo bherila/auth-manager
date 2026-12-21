@@ -195,7 +195,12 @@ final class AgentOAuthController
             && in_array($request->post('decision'), ['approve', 'deny'], true), 403);
 
         $target = $access->target($request, $pending['resource']);
-        abort_unless($target && $target['policy_hash'] === $pending['policy_hash']
+        if (! $target) {
+            // The API is off. Nothing was decided: the same approval works again if it returns in time.
+            $request->session()->put('api_agent_consent', $pending);
+            abort(503, '', ['Retry-After' => '60']);
+        }
+        abort_unless($target['policy_hash'] === $pending['policy_hash']
             && ! app(FederationPolicy::class)->websiteOnly($request)
             && $access->eligible($request->user(), $target), 403);
         if ($request->post('decision') !== 'approve') {

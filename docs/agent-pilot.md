@@ -76,7 +76,7 @@ each refresh also asks the application: a refusal ends the connection and is
 audited as `api_eligibility_revoked`, a partial answer narrows it for good, and
 no usable answer is a 503 that leaves the refresh token usable. Catalog
 changes to an API require a new consent for that API. An operator can pause
-an API by disabling its catalog entry. Requests to renew then return 503.
+an API by [switching it off](#switching-an-api-off). Requests to renew then return 503.
 
 People can see and disconnect connections at the issuer's
 `/oauth/agents/connections`, grouped by client, then API, with scopes and last
@@ -136,6 +136,32 @@ account can no longer sign in, when the API stops offering personal tokens, or
 when any of its scopes leaves that resource. The answer carries `scope`, `sub`,
 `aud`, `resource`, `exp` and `jti` (the token's ID); it has no `client_id`.
 Revoking everything a person holds also deletes their personal tokens.
+
+## Switching an API off
+
+Set `AUTH_MANAGER_APIS_DISABLED` to the API's catalog key, or several separated
+by commas, and rebuild configuration. The catalog stays as it is. Run
+`auth-manager:apis:check`: it names each API that is switched off, and fails on
+a malformed value or a key the catalog does not define. Such a key switches
+nothing off, so check the spelling before relying on it.
+
+While an API is off:
+
+- New authorization requests answer `invalid_target`, and its scopes and
+  `/.well-known/api-catalog/{api}` document are gone. Clients may cache either
+  document for up to five minutes.
+- Refresh, code exchange, introspection and an approval already on screen answer
+  503 with `Retry-After`. Nothing is consumed.
+- Its personal tokens cannot be created and, checked only by introspection, stop
+  working. People still see and can revoke the ones they have.
+- Access tokens already issued last until they expire, unless the application
+  introspects them.
+
+Remove the key and rebuild configuration to switch it on again. Connections,
+consents and personal tokens resume without asking anyone, except those that
+reached their own time limit meanwhile, were revoked, or whose code or refresh
+token was replayed: a replay ends the connection even while the API is off.
+If every API is off, the key set at `/.well-known/jwks.json` answers 404 too.
 
 ## Rollback
 
