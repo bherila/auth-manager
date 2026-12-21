@@ -85,9 +85,9 @@ class FederationAdminTest extends TestCase
         foreach (['Family instance', 'family-id.example.test', 'family.example.test', 'synthetic-client', 'family-upstream'] as $needle) {
             $this->assertStringNotContainsString($needle, $page);
         }
-        // With a rule enabled the page asks for the address first (FederatedSignInTest, A20); with
-        // the rule disabled it is today's page again: only the per-request token differs.
-        $this->assertStringContainsString('id="email-route-form"', $page);
+        // With a rule enabled the form routes as you type (FederatedSignInTest, A20); with the rule
+        // disabled it is today's page again: only the per-request token differs.
+        $this->assertStringContainsString('data-route-url=', $page);
         SignInRule::query()->update(['enabled' => false]);
         $page = (string) $this->withoutVite()->get('/login')->assertOk()->getContent();
         $strip = static fn (string $html): string => (string) preg_replace('/(name="csrf-token" content="|name="_token" value=")[^"]*"/', '$1"', $html);

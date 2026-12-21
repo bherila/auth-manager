@@ -6,8 +6,6 @@
 export const LOGIN_DOM = {
   passwordSection: 'password-login',
   passwordForm: 'password-login-form',
-  /** The email-first step's form (docs/federation.md); present instead of the password form. */
-  routeForm: 'email-route-form',
   emailInput: 'email',
   passwordInput: 'password',
   rememberInput: 'remember',
@@ -16,6 +14,12 @@ export const LOGIN_DOM = {
   serverError: 'login-error',
   passkeyMount: 'passkey-login-mount',
   emailCodeMount: 'email-code-login-mount',
+  /** Route as you type (login-route.ts, docs/federation.md): present only while routing is on. */
+  passwordRow: 'password-row',
+  rememberRow: 'remember-row',
+  routeNotice: 'route-notice',
+  usePassword: 'use-password',
+  submit: 'password-submit',
 } as const;
 
 /** Look an element up at event time so a missing node degrades to a no-op. */

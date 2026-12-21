@@ -113,18 +113,32 @@ the enabled rules, and always answers null while federation is off.
 
 ## Signing in
 
-While federation is enabled and at least one rule is, `/login` asks for the address first.
+While federation is enabled and at least one rule is, `/login` is one form that routes as you type.
 
-1. **Email address.** The first step shows an email field, **Continue** and **Sign in with a
-   passkey**; passkey autofill works on the email field as before. Its HTML names no provider,
-   issuer, domain or rule. `POST /login/continue` resolves the rule on the server, by domain only
-   ([Domain matching](#domain-matching)), so every address in a domain, with or without an account,
-   gets the same answer.
-2. **The routed step.** An address that matches no rule continues to the existing local methods with
-   the address filled in. One that matches shows **Continue with *provider*** above the local methods,
-   for optional and preferred rules. Required rules show only configured fallback methods when available. A rule whose `upstream_prompt` is `redirect` skips this step and
-   goes upstream straight after **Continue**; cancelling there returns to it. **Change email**
+1. **One form.** The page is the usual email, password and passkey form, so a password manager
+   fills both fields and a local person signs in in one step. Its HTML names no provider, issuer,
+   domain or rule. Once the text after the `@` has a dot and the field loses focus, or typing pauses
+   for 400 ms, `POST /login/route` asks which provider that domain signs in with. It sends only
+   `routing@<domain>`, answers `provider`, `available` and `required`, writes nothing to the session,
+   and is throttled per IP and per domain (`auth-manager.login-lookup`). Like submitting, it gives
+   every address in a domain the same answer ([Domain matching](#domain-matching)).
+   When the domain is routed, the password row is hidden and disabled and its value cleared. It is
+   never removed, so passkey autofill and the browser's field pairing survive. **Keep me signed in**
+   is hidden too, and Tab goes from the email straight to the same submit button, now **Continue
+   with *provider***, which posts to `POST /login/continue` with `start=1` and goes upstream at once.
+   **Use a password instead** brings the row back where the rule isn't required. Autofill always
+   wins: a password already in the field keeps the row, and the server routes on submit. Nothing
+   moves while the person types. The script is `resources/js/auth/login-route.ts`.
+2. **The server decides on every submit.** `POST /login/continue` resolves the rule on the server,
+   by domain only. An address that matches no rule continues to the existing local methods with the
+   address filled in. One that matches shows **Continue with *provider*** above the local methods,
+   for optional and preferred rules. Required rules show only configured fallback methods when available. A rule whose `upstream_prompt` is `redirect`, or a submit carrying `start`, skips this step and
+   goes upstream at once; cancelling there returns to it. **Change email**
    (`POST /login/change-email`) returns to the first step and forgets every pending upstream flow.
+   A password posted to `POST /login` for a domain with a **required** rule (a form without
+   JavaScript, an old autofill) is never checked: the page answers with the routed step. The
+   emergency page (`/login?emergency=1`) carries an `emergency` field so a designated administrator's
+   local password is still checked.
 3. **Upstream.** `POST /login/federation/start` starts a sign-in through the routed rule's provider
    with `auth-laravel`'s guest flow (`OAuthClient::redirectForSignIn()`): `state`, PKCE and the
    flow's binding to this browser are the package's. The provider is never taken from the request,

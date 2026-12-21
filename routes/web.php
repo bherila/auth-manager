@@ -50,6 +50,7 @@ Route::post('/login/email-code', [LoginController::class, 'requestEmailCode'])->
 // Identity federation's sign-in steps (docs/federation.md, "Signing in"). 404 while federation is off.
 Route::middleware(RequireFederation::class)->group(function (): void {
     Route::post('/login/continue', [FederatedSignInController::class, 'route'])->middleware('throttle:auth-manager.login-route')->name('login.continue');
+    Route::post('/login/route', [FederatedSignInController::class, 'lookup'])->middleware('throttle:auth-manager.login-lookup')->name('login.route');
     Route::post('/login/change-email', [FederatedSignInController::class, 'reset'])->middleware('throttle:30,1,auth-manager.login.change-email')->name('login.change-email');
     Route::post('/login/federation/start', [FederatedSignInController::class, 'start'])->middleware('throttle:20,1,auth-manager.federation.start')->name('login.federation.start');
     Route::get('/login/federation/{provider}/callback', [FederatedSignInController::class, 'callback'])

@@ -77,15 +77,56 @@ class FederatedSignInTest extends TestCase
     {
         $this->rule($this->provider());
 
+        // One form: a local person signs in in one step; the page routes as they type.
         $this->get('/login')->assertOk()
-            ->assertSee('id="email-route-form"', false)
+            ->assertSee('id="password-login-form"', false)
+            ->assertSee('data-route-url="'.route('auth-manager.login.route').'"', false)
+            ->assertSee('id="route-notice"', false)
             ->assertSee('id="passkey-login-mount"', false)
             ->assertSee('autocomplete="username webauthn"', false)
-            ->assertDontSee('id="password-login-form"', false)
+            ->assertSee('autocomplete="current-password"', false)
+            ->assertDontSee('id="change-email"', false)
             ->assertDontSee('Kinship')
             ->assertDontSee('kinship')
             ->assertDontSee(self::DOMAIN)
             ->assertDontSee('sign_in_rule');
+    }
+
+    public function test_route_lookup_names_the_domain_provider_and_changes_nothing(): void
+    {
+        $this->rule($this->provider());
+
+        $this->postJson('/login/route', ['email' => 'routing@'.self::DOMAIN])->assertOk()
+            ->assertExactJson(['provider' => 'Kinship Directory', 'available' => true, 'required' => false])
+            ->assertHeader('Cache-Control', 'no-store, private');
+        $this->postJson('/login/route', ['email' => 'routing@elsewhere.example.test'])->assertOk()
+            ->assertExactJson(['provider' => null, 'available' => false, 'required' => false]);
+        $this->assertNull(session(FederatedSignIn::ROUTE_KEY), 'a lookup routes nothing: the server decides on submit');
+        $this->postJson('/login/route', ['email' => 'not an address'])->assertUnprocessable();
+
+        config(['auth-manager.federation.enabled' => false]);
+        $this->postJson('/login/route', ['email' => 'routing@'.self::DOMAIN])->assertNotFound();
+    }
+
+    public function test_route_lookup_answers_required_rules_and_is_throttled_per_domain(): void
+    {
+        $this->rule($this->provider())->forceFill(['mode' => SignInRule::MODE_REQUIRED])->save();
+
+        $this->postJson('/login/route', ['email' => 'routing@'.self::DOMAIN])->assertOk()->assertJsonPath('required', true);
+        for ($i = 0; $i < 9; $i++) {
+            $this->postJson('/login/route', ['email' => 'routing@'.self::DOMAIN])->assertOk();
+        }
+        $this->postJson('/login/route', ['email' => 'routing@'.self::DOMAIN])->assertStatus(429);
+    }
+
+    public function test_continue_with_starts_upstream_at_once(): void
+    {
+        $this->rule($this->provider());
+
+        // Without `start` a `confirm` rule shows the routed step; the routed form's button sends `start`.
+        $this->post('/login/continue', ['email' => 'person@'.self::DOMAIN])->assertRedirect('/login');
+        $started = $this->post('/login/continue', ['email' => 'person@'.self::DOMAIN, 'start' => '1'])->assertRedirect();
+        $this->assertStringStartsWith(self::ISSUER.'/oauth/authorize?', (string) $started->headers->get('Location'));
     }
 
     public function test_g18_known_and_unknown_addresses_in_a_routed_domain_get_the_same_answer(): void
@@ -442,7 +483,7 @@ class FederatedSignInTest extends TestCase
 
         [$state] = $this->startFlow('person@'.self::DOMAIN);
         $this->post('/login/change-email')->assertRedirect('/login');
-        $this->get('/login')->assertSee('id="email-route-form"', false);
+        $this->get('/login')->assertSee('data-route-url=', false)->assertDontSee('id="change-email"', false);
 
         $this->upstreamCallback($state)->assertRedirect('/login')->assertSessionHasErrors('federation');
         $this->assertGuest();
