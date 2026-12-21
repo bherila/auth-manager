@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { changedFields, providerInput, redirectUri, ruleInput, secretExpiresSoon, typeSettingName } from '../../resources/js/admin-federation/configuration.ts';
+import { changedFields, fixedIssuer, providerInput, redirectUri, ruleInput, secretExpiresSoon, secretExpiry, typeSettingName } from '../../resources/js/admin-federation/configuration.ts';
 
 test('a provider update cannot change the permanent key, send a secret value or enable automatic linking', () => {
   const form = new FormData();
@@ -48,6 +48,20 @@ test('the redirect URI is known before the provider is saved', () => {
   const template = 'https://id.example.test/login/federation/{key}/callback';
   assert.equal(redirectUri(template, 'partner'), 'https://id.example.test/login/federation/partner/callback');
   assert.equal(redirectUri(template, ''), 'https://id.example.test/login/federation/provider-key/callback');
+});
+
+test('the issuer a type fixes follows its settings', () => {
+  const template = 'https://login.example.test/{tenant_id}/v2.0';
+  assert.equal(fixedIssuer(template, { tenant_id: ' synthetic-tenant ' }), 'https://login.example.test/synthetic-tenant/v2.0');
+  assert.equal(fixedIssuer(template, { tenant_id: '' }), 'https://login.example.test/tenant-id/v2.0');
+  assert.equal(fixedIssuer('https://accounts.example.test', { hosted_domain: 'example.test' }), 'https://accounts.example.test');
+});
+
+test('a client secret past its last day is said to have expired', () => {
+  const now = Date.parse('2030-01-01T23:00:00Z');
+  assert.equal(secretExpiry('2030-03-01', now), 'Client secret expires on 2030-03-01');
+  assert.match(secretExpiry('2030-01-01', now), /^Client secret expires on 2030-01-01\. Create a new one/);
+  assert.match(secretExpiry('2029-12-31', now), /^Client secret expired on 2029-12-31\./);
 });
 
 test('a client secret warns from 30 days before it expires', () => {

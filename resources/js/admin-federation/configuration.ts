@@ -79,9 +79,22 @@ export function redirectUri(template: string, key: string): string {
   return template.replace('{key}', key || 'provider-key');
 }
 
+/** The issuer a provider type fixes, from the settings entered so far. */
+export function fixedIssuer(template: string, settings: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (_, name: string) => settings[name]?.trim() || name.replaceAll('_', '-'));
+}
+
 /** Whether a client secret is within 30 days of the date it stops working, or past it. */
 export function secretExpiresSoon(date: string, now = Date.now()): boolean {
   return Date.parse(date + 'T00:00:00Z') - now <= 30 * 24 * 60 * 60 * 1000;
+}
+
+/** When a client secret stops working and what to do about it. Its last day is counted in UTC. */
+export function secretExpiry(date: string, now = Date.now()): string {
+  if (date < new Date(now).toISOString().slice(0, 10)) {
+    return `Client secret expired on ${date}. People can't sign in until it is replaced. Then set the new date here.`;
+  }
+  return `Client secret expires on ${date}` + (secretExpiresSoon(date, now) ? ". Create a new one at the provider before then, or people can't sign in." : '');
 }
 
 export function providerInput(data: FormData, creating: boolean) {

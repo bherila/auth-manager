@@ -4,6 +4,7 @@ namespace BWH\AuthManager\Services\Federation\ProviderTypes;
 
 use BWH\Auth\OAuth\OAuthIdentity;
 use BWH\AuthManager\Models\IdentityProvider;
+use Closure;
 
 /**
  * One Microsoft Entra ID tenant (docs/federation.md, "Microsoft Entra ID").
@@ -44,7 +45,13 @@ final class EntraType implements ProviderType
                 help: 'From the app registration\'s overview, in lower case. Shared tenants such as common are not supported.',
                 maxLength: 36,
                 placeholder: '00000000-0000-0000-0000-000000000000',
-                rules: ['regex:/\A'.self::GUID.'\z/', 'not_in:'.self::CONSUMER_TENANT],
+                rules: [static function (string $attribute, mixed $value, Closure $fail): void {
+                    if (! is_string($value) || preg_match('/\A'.self::GUID.'\z/', $value) !== 1) {
+                        $fail('Enter the directory (tenant) ID in lower case, such as 00000000-0000-0000-0000-000000000000.');
+                    } elseif ($value === self::CONSUMER_TENANT) {
+                        $fail('This is the tenant of personal Microsoft accounts. Enter your organization\'s directory (tenant) ID.');
+                    }
+                }],
             ),
             new ProviderField(
                 ProviderTypes::SECRET_EXPIRES_ON,

@@ -131,6 +131,15 @@ class OpenIdProviderTypesTest extends TestCase
         ];
     }
 
+    public function test_a_refused_tenant_says_what_to_enter(): void
+    {
+        foreach (['AAAAAAAA-2222-4333-8444-555555555555' => 'in lower case', '9188040d-6c67-4c5b-b112-36a304b66dad' => 'personal Microsoft accounts'] as $tenant => $reason) {
+            $message = $this->recent($this->admin())->postJson('/api/admin/federation/providers', ['type_settings' => ['tenant_id' => $tenant]] + $this->input('entra'))
+                ->assertUnprocessable()->json('message');
+            $this->assertStringContainsString($reason, $message);
+        }
+    }
+
     #[DataProvider('types')]
     public function test_a_linked_person_signs_in_and_a_disabled_retired_or_unlinked_one_does_not(string $type): void
     {

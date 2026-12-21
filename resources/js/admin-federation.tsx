@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 
 import { errorText } from '@/admin-directory/types';
 import { ProviderFields, RuleFields } from '@/admin-federation/Editors';
-import { type Configuration, type EmergencyAccess, type Provider, type Rule, changedFields, providerInput, ruleInput, secretExpiresSoon } from '@/admin-federation/configuration';
+import { type Configuration, type EmergencyAccess, type Provider, type Rule, changedFields, providerInput, ruleInput, secretExpiresSoon, secretExpiry } from '@/admin-federation/configuration';
 import { ConfirmProvider, useConfirm } from '@/components/confirm-dialog';
 import { SignInAgainBar, useFreshSignIn } from '@/components/sign-in-again';
 import { Button } from '@/components/ui/button';
@@ -39,6 +39,13 @@ const card = 'bg-card border-border rounded-xl border p-5 space-y-4 text-sm';
 const row = 'border-border flex flex-wrap items-start justify-between gap-3 border-t pt-4';
 const note = 'text-muted-foreground text-sm';
 
+/** A provider's type, with any setting its issuer doesn't already show, such as a Workspace domain. */
+function describeType(config: Configuration, provider: Provider): string {
+  const type = config.provider_types.find((item) => item.key === provider.type);
+  const settings = (type?.fields ?? []).filter((field) => field.input === 'text' && provider.type_settings[field.name] && !provider.issuer.includes(provider.type_settings[field.name]));
+  return [type?.label ?? provider.type, ...settings.map((field) => field.label + ' ' + provider.type_settings[field.name])].join(' · ');
+}
+
 function Federation({ initial }: { initial: Configuration }) {
   // Edits staged before a sign-in again come back once, into the same editor.
   const [restored] = useState(() => restoredEditor(initial));
@@ -66,7 +73,11 @@ function Federation({ initial }: { initial: Configuration }) {
   }, []);
 
   useEffect(() => {
-    if (editor || error || message) panel.current?.focus();
+    const target = panel.current;
+    if (!target || !(editor || error || message)) return;
+    target.focus();
+    // Focus alone doesn't scroll to the top of a form taller than the screen, where the error is.
+    if (target.getBoundingClientRect().top < 80) target.scrollIntoView();
   }, [editor, error, message]);
 
   /** Keep the open editor's edits in this tab while the person signs in again. */
@@ -198,10 +209,11 @@ function Federation({ initial }: { initial: Configuration }) {
             <div className="min-w-0 flex-1 basis-64 space-y-1 [overflow-wrap:anywhere]">
               <h3 className="font-semibold">{provider.display_name} · {provider.enabled ? 'Enabled' : provider.disabled_at ? 'Outage declared ' + new Date(provider.disabled_at).toLocaleString() : 'Disabled'}</h3>
               <p>{provider.key} · {provider.issuer}</p>
+              <p className={note}>{describeType(config, provider)}</p>
               <p className={note}>Client {provider.client_id} · Secret {provider.client_secret_reference ?? 'none'} {provider.client_secret_reference && !provider.client_secret_configured && '(missing)'} · Issuer check {provider.callback_issuer_policy.replace('_', ' ')}</p>
               {provider.client_secret_expires_on && (
                 <p className={secretExpiresSoon(provider.client_secret_expires_on) ? 'text-destructive' : note}>
-                  Client secret expires on {provider.client_secret_expires_on}{secretExpiresSoon(provider.client_secret_expires_on) && '. Create a new one at the provider before then, or people can\'t sign in.'}
+                  {secretExpiry(provider.client_secret_expires_on)}
                 </p>
               )}
               <p className={note}>Redirect URI <code className="select-all break-all">{provider.redirect_uri}</code></p>
