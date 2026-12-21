@@ -1037,7 +1037,7 @@ behind each provider capability.
 | P5 | Consent store, consent screen from catalog text, `user_access` policy, first-party skip rule. | P4 |
 | P6 | Refresh rules: lineage reuse revocation, idle/absolute limits, refusal checks. Includes an explicit **lineage cutover** step: refresh tokens issued before lineages are recorded for an API are either assigned a lineage at their next refresh (with the credential generation and authentication context they already carry) or retired, chosen and tested before any lineage-dependent revocation is relied on. | P4 |
 | P6a | `user_access: application`: eligibility operation on the application-access channel, authorize-time check and no-consent page, refresh-time check with lineage revocation, scope narrowing, personal-token creation check. Implemented. | P5, P6 |
-| P7 | Account connections page (implemented), administrator views, instance-wide client revocation, API kill switch. Implemented. | P5 |
+| P7 | Account connections page, administrator views, instance-wide client revocation, API kill switch. Implemented. | P5 |
 | P8 | Per-API introspection credentials and `active` rules for API tokens, including `active: false` for another API's token; introspection never calls an eligibility endpoint. | P4 |
 | P9 | Personal tokens: issuance page, opaque format, introspection path, connection-scope refusals. | P8 |
 | P10 | DCR hardening: redirect rules, caps, pruning. | — |

@@ -141,7 +141,7 @@ final readonly class PersonalTokens
             'event' => $event, 'succeeded' => true, 'auth_method' => $administrator ? 'admin' : null,
             'ip_address' => ClientIp::resolve($request), 'user_agent' => $request->userAgent(),
             'session_id' => $request->session()->getId(),
-            'metadata' => ['api' => $token->api, 'token_id' => $token->id, 'scopes' => $token->scopes,
+            'metadata' => ['api' => $token->api, 'record_id' => $token->id, 'scopes' => $token->scopes,
                 'expires_at' => $token->expires_at->toIso8601String(), ...$more],
         ]);
     }

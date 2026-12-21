@@ -189,7 +189,7 @@ final class ApiPersonalTokenTest extends TestCase
         $this->assertDatabaseMissing(AuthAuditLog::class, ['event' => PersonalTokens::CREATED_EVENT]);
         $token = $this->secret($this->create(['scopes' => ['records:write', 'records:read']]));
         $record = ApiPersonalToken::sole();
-        $details = ['api' => 'records', 'token_id' => $record->id, 'scopes' => ['records:read', 'records:write'],
+        $details = ['api' => 'records', 'record_id' => $record->id, 'scopes' => ['records:read', 'records:write'],
             'expires_at' => $record->expires_at->toIso8601String()];
         $created = AuthAuditLog::where('event', PersonalTokens::CREATED_EVENT)->sole();
         $this->assertEquals([...$details, 'lifetime' => 'P30D'], $created->metadata);
