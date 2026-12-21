@@ -158,7 +158,7 @@ class FederatedSignInController extends Controller
 
             return $this->failed(match ($rejected->reason) {
                 OAuthCallbackFailure::AuthorizationDenied => "Sign-in with {$provider->display_name} was cancelled.",
-                OAuthCallbackFailure::AuthenticationRequirementUnmet => "{$provider->display_name} didn't confirm that you just signed in there. Sign out of it, then start again.",
+                OAuthCallbackFailure::AuthenticationRequirementUnmet => "{$provider->display_name} didn't confirm that you just signed in there. Sign out of it, then start again. If that doesn't help, ask an administrator.",
                 default => "We couldn't complete sign-in with {$provider->display_name}. Start again.",
             });
         } catch (ConnectionException|HttpExceptionInterface $failure) {
