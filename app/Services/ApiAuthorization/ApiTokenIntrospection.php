@@ -16,7 +16,12 @@ use Illuminate\Support\Str;
  */
 final readonly class ApiTokenIntrospection
 {
-    public function __construct(private ApiSigningKeys $keys, private AgentAccess $access, private RecoveryHighWater $recovery) {}
+    public function __construct(
+        private ApiSigningKeys $keys,
+        private AgentAccess $access,
+        private RecoveryHighWater $recovery,
+        private PersonalTokens $personal,
+    ) {}
 
     /**
      * The token's claims when it is active for this API, otherwise null.
@@ -26,6 +31,9 @@ final readonly class ApiTokenIntrospection
      */
     public function active(string $key, array $api, string $token): ?array
     {
+        if (str_starts_with($token, PersonalTokens::PREFIX)) {
+            return $this->personal->active($key, $api, $token);
+        }
         $claims = $this->keys->verify($token);
         $audience = $claims['aud'] ?? null;
         $grantId = $claims['grant_id'] ?? null;

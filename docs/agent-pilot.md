@@ -81,6 +81,25 @@ endpoint answers 429 with `Retry-After`, which the application treats as a
 source that cannot answer. Rotate a credential by adding the new entry,
 updating the application, then removing the old entry.
 
+## Personal tokens
+
+An API whose catalog entry sets `policy.personal_tokens` (an enabled flag, a
+resource that carries no connection scope, and a list of lifetimes) is offered
+at the issuer's `/settings/api-tokens`. A person who signed in within the last
+15 minutes chooses the API, scopes from that resource and a lifetime; others are
+asked to sign in again first. The token starts with `amp_` so secret scanners
+recognise it, is shown once and stored only as a SHA-256. Each person may hold
+25 unexpired tokens, under the same `AUTH_MANAGER_API_AGENTS` switch and only
+for `open` or `granted` APIs.
+
+Applications validate personal tokens only through introspection with their
+API's credential. A token answers `active: false` once it is revoked or expired,
+when the person's credential generation or the recovery epoch changes, when the
+account can no longer sign in, when the API stops offering personal tokens, or
+when any of its scopes leaves that resource. The answer carries `scope`, `sub`,
+`aud`, `resource`, `exp` and `jti` (the token's ID); it has no `client_id`.
+Revoking everything a person holds also deletes their personal tokens.
+
 ## Rollback
 
 No issuer change removes the application's own permissions checks.
@@ -89,6 +108,6 @@ rebuild configuration and routes. Keep the tables and keys. Turning the flag
 off pauses issuance and does not permanently revoke existing grants.
 
 This pilot excludes application callbacks for scope
-eligibility, personal tokens, legacy aliases and REST permissions. Keep
+eligibility, legacy aliases and REST permissions. Keep
 applications needing those features on their current issuers. See the
 [full design](api-authorization.md) for the remaining migration work.

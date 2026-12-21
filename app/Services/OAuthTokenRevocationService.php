@@ -13,6 +13,8 @@ class OAuthTokenRevocationService
     {
         $agents = Schema::hasTable('api_grants')
             ? DB::table('api_grants')->where('user_id', $subject)->delete() : 0;
+        $agents += Schema::hasTable('api_personal_tokens')
+            ? DB::table('api_personal_tokens')->where('user_id', $subject)->delete() : 0;
         $authCodes = DB::table('oauth_auth_codes')
             ->where('user_id', $subject)
             ->where('revoked', false)

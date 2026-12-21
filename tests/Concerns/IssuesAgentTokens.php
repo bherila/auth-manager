@@ -5,6 +5,7 @@ namespace Tests\Concerns;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\ApiAuthorization\ApiCatalog;
+use BWH\AuthManager\Services\ApiAuthorization\ApiIntrospectionCredentials;
 use BWH\AuthManager\Services\ApiAuthorization\ApiSigningKeys;
 use BWH\AuthManager\Services\AuthenticationContext;
 use Illuminate\Support\Facades\File;
@@ -15,6 +16,35 @@ use Laravel\Passport\Passport;
 /** A connection-only API with one registered agent, signed in as its owner. */
 trait IssuesAgentTokens
 {
+    /** @var array<string, array{client_id: string, secret: string}> */
+    private array $credentials = [];
+
+    /** @param  list<string>  $apis */
+    private function introspectionCredentials(array $apis): void
+    {
+        $entries = [];
+        foreach ($apis as $api) {
+            $credential = ApiIntrospectionCredentials::generate($api);
+            $this->credentials[$api] = $credential;
+            $entries += $credential['entry'];
+        }
+        config(['auth-manager.api_introspection.credentials' => ApiIntrospectionCredentials::load(json_encode($entries))]);
+    }
+
+    private function introspect(string $token, string $api = 'records', bool $basic = true): TestResponse
+    {
+        $credential = $this->credentials[$api];
+        $body = ['token' => $token, 'token_type_hint' => 'access_token'];
+        $headers = ['Content-Type' => 'application/x-www-form-urlencoded'];
+        if ($basic) {
+            $headers['Authorization'] = 'Basic '.base64_encode(urlencode($credential['client_id']).':'.urlencode($credential['secret']));
+        } else {
+            $body += ['client_id' => $credential['client_id'], 'client_secret' => $credential['secret']];
+        }
+
+        return $this->post('/oauth/agents/introspect', $body, $headers);
+    }
+
     private const ISSUER = 'https://login.example.test';
 
     private const RESOURCE = 'https://app.example.test/mcp';

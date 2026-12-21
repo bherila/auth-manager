@@ -6,7 +6,6 @@ use BWH\AuthManager\Models\ApiGrant;
 use BWH\AuthManager\Services\ApiAuthorization\ApiIntrospectionCredentials;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
-use Illuminate\Testing\TestResponse;
 use Tests\Concerns\IssuesAgentTokens;
 use Tests\TestCase;
 
@@ -17,34 +16,11 @@ final class ApiIntrospectionTest extends TestCase
 
     private const OTHER_RESOURCE = 'https://billing.example.test/mcp';
 
-    /** @var array<string, array{client_id: string, secret: string}> */
-    private array $credentials = [];
-
     protected function setUp(): void
     {
         $this->agentSetUp();
         config(['auth-manager.api_catalog' => $this->agentCatalog(['billing' => $this->connectionApi('billing', self::OTHER_RESOURCE)])]);
-        $entries = [];
-        foreach (['records', 'billing'] as $api) {
-            $credential = ApiIntrospectionCredentials::generate($api);
-            $this->credentials[$api] = $credential;
-            $entries += $credential['entry'];
-        }
-        config(['auth-manager.api_introspection.credentials' => ApiIntrospectionCredentials::load(json_encode($entries))]);
-    }
-
-    private function introspect(string $token, string $api = 'records', bool $basic = true): TestResponse
-    {
-        $credential = $this->credentials[$api];
-        $body = ['token' => $token, 'token_type_hint' => 'access_token'];
-        $headers = ['Content-Type' => 'application/x-www-form-urlencoded'];
-        if ($basic) {
-            $headers['Authorization'] = 'Basic '.base64_encode(urlencode($credential['client_id']).':'.urlencode($credential['secret']));
-        } else {
-            $body += ['client_id' => $credential['client_id'], 'client_secret' => $credential['secret']];
-        }
-
-        return $this->post('/oauth/agents/introspect', $body, $headers);
+        $this->introspectionCredentials(['records', 'billing']);
     }
 
     private function token(): array

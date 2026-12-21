@@ -189,7 +189,8 @@ final class ApiCatalog
         return $resources;
     }
 
-    private static function seconds(mixed $duration): int
+    /** Seconds in one catalog duration, such as PT5M or P30D. */
+    public static function seconds(mixed $duration): int
     {
         self::require(is_string($duration) && preg_match('/\AP(?:(\d{1,3})D|T(\d{1,6})([HMS]))\z/', $duration, $parts), 'invalid duration');
 

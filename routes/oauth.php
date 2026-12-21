@@ -12,6 +12,7 @@ use BWH\AuthManager\Http\Controllers\AgentOAuthController;
 use BWH\AuthManager\Http\Controllers\ApiCatalogController;
 use BWH\AuthManager\Http\Controllers\ApiIntrospectionController;
 use BWH\AuthManager\Http\Controllers\ApiKeysController;
+use BWH\AuthManager\Http\Controllers\ApiTokensController;
 use BWH\AuthManager\Http\Controllers\EndSessionController;
 use BWH\AuthManager\Http\Controllers\OAuthAuthorizationController;
 use BWH\AuthManager\Http\Middleware\AuditOAuthAuthorization;
@@ -97,6 +98,14 @@ if (AgentAccess::enabled()) {
                 Route::post('connections/{id}/revoke', 'disconnect')->whereUuid('id')->middleware('throttle:30,1,agent-disconnect')->name('disconnect');
             });
     });
+    // Personal API tokens, for APIs whose catalog entry offers them (docs/api-authorization.md, section 5).
+    Route::prefix('settings/api-tokens')->name('auth-manager.api-tokens.')->controller(ApiTokensController::class)
+        ->middleware([Mount::webMiddleware(), EnforceAuthenticationRequest::class,
+            EnsureOAuthSessionIsFullyAuthenticated::class, RequireActiveUser::class])->group(function (): void {
+                Route::get('/', 'index')->name('index');
+                Route::post('/', 'store')->middleware('throttle:10,1,api-token-create')->name('store');
+                Route::post('{id}/revoke', 'destroy')->whereUuid('id')->middleware('throttle:30,1,api-token-revoke')->name('destroy');
+            });
 } elseif (config('auth-manager.oauth_server') || config('auth-manager.identity_response_issuer')) {
     Route::get('/.well-known/oauth-authorization-server', [OAuthMetadataController::class, 'authorizationServer'])
         ->middleware(config('auth-manager.identity_response_issuer') ? IdentityResponseIssuer::class.':metadata' : EnsureOAuthServerEnabled::class)
