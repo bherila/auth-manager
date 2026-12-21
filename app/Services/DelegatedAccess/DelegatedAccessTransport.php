@@ -421,12 +421,7 @@ final class DelegatedAccessTransport
             if (! $permissions->writesEnabled($application)) {
                 throw new DelegatedAccessException('not_authorized', 403);
             }
-            $proof = $request->session()->get(RequireRecentPasskeyAuthentication::SESSION_KEY);
-            $now = now()->getTimestamp();
-            if (! is_array($proof)
-                || ($proof['user_id'] ?? null) !== (string) $actor->id
-                || ! is_int($proof['authenticated_at'] ?? null)
-                || $proof['authenticated_at'] > $now || $proof['authenticated_at'] < $now - 300) {
+            if (RequireRecentPasskeyAuthentication::applicationAccessUntil($request, $actor) === null) {
                 throw new DelegatedAccessException('recent_confirmation_required', 403);
             }
         }

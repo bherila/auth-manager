@@ -29,9 +29,9 @@ The actor must, at the moment of starting, be all of:
 - holding the exact role `impersonate:<application key>`. There is no wildcard. Grant it with the
   operator command only: `php artisan auth-manager:user-roles <user> --add=impersonate:<key>`. The
   directory has no control that grants it;
-- recently authenticated: a password confirmed on the directory page ("Confirm provider
-  administration"), or a sign-in with a passkey and user verification, within the last five
-  minutes. An emailed code or a remembered session does not count;
+- recently authenticated: a sign-in with a passkey and user verification, within the
+  [fresh sign-in window](account-security.md#signing-in-again). A password, an emailed code, an
+  upstream sign-in or a remembered session does not count;
 - granted the application, like anyone signing in to it;
 - not a test login.
 
@@ -164,8 +164,8 @@ These choose the more restrictive reading where the request left room:
 
 - Both provider administrator and a per-application role are required; there is no wildcard role
   and no UI that grants it.
-- Fresh proof is a password confirmation or a verified passkey within five minutes; emailed codes
-  count for nothing here.
+- Fresh proof is a verified passkey within the fresh sign-in window; passwords, emailed codes and
+  upstream sign-ins count for nothing here.
 - Test logins can neither act nor be acted as. Provider administrators cannot be targets by default.
 - The token can only read the identity and cannot be refreshed; an application that needs more must
   not get it through an impersonation.

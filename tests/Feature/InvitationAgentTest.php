@@ -8,6 +8,7 @@ use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\ApplicationAdmission;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\InvitationAgent\Runner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -98,6 +99,17 @@ final class InvitationAgentTest extends TestCase
         }
         $this->application->update(['enabled' => false]);
         $this->runTool($token, '() => 1')->assertUnauthorized();
+    }
+
+    public function test_a_program_cannot_outgrow_its_memory(): void
+    {
+        $runner = new Runner;
+        // 2.4 GB of array slots when nothing stops it. The engine's own limit does not.
+        $grow = '() => { const all = []; try { for (let i = 0; i < 3000; i++) all.push(new Array(100000).fill(1)) } catch (error) { const held = all.length; all.length = 0; return held } return all.length }';
+        $held = $runner->run($grow, null, fn () => null);
+        $this->assertGreaterThan(0, $held);
+        $this->assertLessThan(100, $held);
+        $this->assertSame(2, $runner->run('() => 1 + 1', null, fn () => null));
     }
 
     public function test_relative_binary_is_refused_before_issuing_a_connection(): void

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 
 import { EmailCodeLogin } from './auth/email-code-login';
 import { LOGIN_DOM, loginEl, relatedPasskeyRps } from './auth/login-dom';
+import { enhanceLoginRouting } from './auth/login-route';
 import { PasskeyLogin } from './auth/passkey-login';
 import { enhancePasswordToggle } from './auth/password-toggle';
 
@@ -24,3 +25,4 @@ if (emailCodeMount) {
 }
 
 enhancePasswordToggle();
+enhanceLoginRouting();

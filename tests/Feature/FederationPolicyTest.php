@@ -65,7 +65,13 @@ class FederationPolicyTest extends TestCase
         $this->post('/login/continue', ['email' => $this->person->email])->assertRedirect('/login');
         $this->get('/login')->assertOk()->assertSee('Continue with Family')->assertDontSee('name="password"', false)
             ->assertDontSee('id="passkey-login-mount"', false)->assertDontSee('id="email-code-login-mount"', false);
-        $this->post('/login', ['email' => $this->person->email, 'password' => 'synthetic-password'])->assertSessionHasErrors('email');
+        // A password for a required domain is never checked: the page answers with the routed step.
+        $this->post('/login', ['email' => $this->person->email, 'password' => 'synthetic-password'])
+            ->assertRedirect('/login')->assertSessionHasNoErrors();
+        $this->get('/login')->assertOk()->assertSee('Continue with Family')->assertDontSee('name="password"', false);
+        $this->assertGuest();
+        // The emergency form's flag reaches the password check, which still refuses a required account.
+        $this->post('/login', ['email' => $this->person->email, 'password' => 'synthetic-password', 'emergency' => 1])->assertSessionHasErrors('email');
         $this->assertGuest();
         $this->postJson('/login/email-code', ['email' => $this->person->email])->assertOk()->assertJsonPath('success', true);
         $this->assertSame(0, TwoFactorAttempt::count());
@@ -74,8 +80,8 @@ class FederationPolicyTest extends TestCase
         Mail::assertNothingSent();
 
         $admin = $this->admin();
-        $this->get('/login?emergency=1')->assertSee('name="password"', false);
-        $this->post('/login', ['email' => $admin->email, 'password' => 'synthetic-password'])->assertRedirect();
+        $this->get('/login?emergency=1')->assertSee('name="password"', false)->assertSee('name="emergency" value="1"', false);
+        $this->post('/login', ['email' => $admin->email, 'password' => 'synthetic-password', 'emergency' => 1])->assertRedirect();
         $this->assertAuthenticatedAs($admin);
     }
 

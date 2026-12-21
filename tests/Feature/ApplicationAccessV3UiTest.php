@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use BWH\Auth\OAuth\DelegatedAccess\DelegatedContract;
 use BWH\AuthManager\Http\Controllers\ApplicationAccessController;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
+use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
@@ -360,7 +361,7 @@ class ApplicationAccessV3UiTest extends TestCase
     {
         $this->post('/applications/example-app/access/remove', $this->removal())
             ->assertRedirect('/applications/example-app/access?subject=subject-example')
-            ->assertSessionHas('access_failure', 'Confirm your password or sign in again before changing application access.');
+            ->assertSessionHas('access_failure', 'Changing application access needs a recent sign-in. Sign in again to continue.');
 
         $this->assertNothingRemoved();
         // Refused before anything about the account was read.
@@ -581,10 +582,10 @@ class ApplicationAccessV3UiTest extends TestCase
             'created_at' => now(), 'updated_at' => now()]);
     }
 
+    /** A recent sign-in, which application access writes need (docs/account-security.md#signing-in-again). */
     private function confirm(): void
     {
-        $this->post('/applications/example-app/access/confirm', ['password' => 'current-password-example'])
-            ->assertRedirect('/applications/example-app/access');
+        $this->withSession([RequireRecentPasskeyAuthentication::SESSION_KEY => ['user_id' => (string) auth()->id(), 'authenticated_at' => now()->getTimestamp()]]);
     }
 
     private function browse(array $input): TestResponse

@@ -24,11 +24,10 @@ account and flashes the outcome, so a browser refresh re-reads rather than
 resubmitting the write. An unavailable integration does not render cached
 authority.
 
-Writes require recent identity confirmation. The password confirmation endpoint
-is CSRF-protected and throttled, and rechecks the locked current account,
-credential generation and password. It records the same actor-bound proof as
-successful passkey/email-code sign-in. Passwords are neither retained nor
-flashed. Passkey/email-code users can sign in again to establish a fresh proof.
+Writes require a recent sign-in: local, or upstream for an account that signs in through its
+organization (see [Signing in again](account-security.md#signing-in-again)). Without one the page
+shows **Sign in again**, which returns to the same page and account, and disables its write buttons;
+a write sent anyway is refused before it reaches the application. There is no password form.
 
 The app owns role definitions, storage, target/workspace authorization,
 last-administrator safeguards and audit commits. This UI does not provision
@@ -92,7 +91,7 @@ These permissions replaced the `access-view:<app>`, `access-manage:<app>`, `acce
   (`allowed_edits.remove`) and writes are possible. It removes the access the manager manages there:
   the workspace memberships in their view and application administration. The application account
   and its history are kept, and access can be given again later. The form explains this and needs an
-  explicit confirmation; like every write it needs a credential check within the last five minutes,
+  explicit confirmation; like every write it needs a recent sign-in,
   and the provider re-reads the account and sends nothing unless the application still offers the
   removal. The application refuses the whole removal rather than part of it.
 - **What a removal also removes.** An application may report, per editable membership, records that

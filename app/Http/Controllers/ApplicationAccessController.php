@@ -4,14 +4,17 @@ namespace BWH\AuthManager\Http\Controllers;
 
 use BWH\Auth\OAuth\DelegatedAccess\DelegatedAccessException;
 use BWH\Auth\OAuth\DelegatedAccess\DelegatedContract;
+use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\DelegatedAccess\DelegatedAccessTransport;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
 use BWH\AuthManager\Support\ApplicationGrantHolders;
 use BWH\AuthManager\Support\DelegatedAccessApplications;
 use BWH\AuthManager\Support\DelegatedAccessPermissions;
+use BWH\AuthManager\Support\FreshSignIn;
 use BWH\AuthManager\Support\RelyingApplications;
 use Closure;
 use Illuminate\Contracts\Encryption\DecryptException;
@@ -459,6 +462,11 @@ class ApplicationAccessController extends Controller
             ? $this->grantHolders->search($registration, $directorySearch, $directoryPage)
             : null;
         $writes = $this->permissions->canManage($actor, $application) && $this->permissions->writesEnabled($application);
+        $invitations = $this->invitations($request, $actor, $application, $provisioning, $capabilities);
+        // A hint so the page can disable its writes before a click: each write checks for itself.
+        $signInAgain = ($writes || ($invitations['can_invite'] ?? false))
+            && RequireRecentPasskeyAuthentication::applicationAccessUntil($request, $actor) === null
+            ? $this->signInAgain($request, $actor) : null;
 
         return view('applications.access', [
             'application' => $registration, 'accountOnly' => $accountOnly,
@@ -466,8 +474,21 @@ class ApplicationAccessController extends Controller
             'subject' => $subject, 'state' => $state, 'saved' => $saved,
             'directory' => $directory, 'directorySearch' => $directorySearch, 'searches' => $searches,
             'writes' => $writes, 'provisionByEmail' => $provisioning && $writes && $directory === null,
-            'invitations' => $this->invitations($request, $actor, $application, $provisioning, $capabilities),
+            'invitations' => $invitations, 'signInAgain' => $signInAgain,
         ]);
+    }
+
+    /**
+     * Where Sign in again goes from this page, and the upstream provider it continues with.
+     *
+     * @return array{href: string, upstream: string|null}
+     */
+    private function signInAgain(Request $request, User $actor): array
+    {
+        return [
+            'href' => route('auth-manager.sign-in-again', ['purpose' => FreshSignIn::APP_ACCESS, 'return' => $request->getRequestUri()], absolute: false),
+            'upstream' => app(FederationPolicy::class)->required($actor)?->provider?->display_name,
+        ];
     }
 
     /**

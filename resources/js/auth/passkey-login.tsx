@@ -38,7 +38,7 @@ export function PasskeyLogin({ relatedRps = [] }: { relatedRps?: string[] }): Re
 
     // The page is about to navigate; a pending WebAuthn request would only
     // linger and block the next page's own ceremony.
-    const forms = [LOGIN_DOM.passwordForm, LOGIN_DOM.routeForm].map((id) => loginEl<HTMLFormElement>(id));
+    const forms = [LOGIN_DOM.passwordForm].map((id) => loginEl<HTMLFormElement>(id));
     const onSubmit = (): void => abortPasskeyAutofill();
     forms.forEach((form) => form?.addEventListener('submit', onSubmit));
 

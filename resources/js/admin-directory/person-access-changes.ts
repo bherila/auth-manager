@@ -1,25 +1,11 @@
-/** A person's own entry on one application: allow, deny or none. */
-export type OwnChoice = 'allow' | 'deny' | null;
-
-/** A staged change to the person's own entry on one application. */
-export interface OwnChange {
-  key: string;
-  name: string;
-  /** The entry as saved; removing it needs its id. */
-  entryId: number | null;
-  from: OwnChoice;
-  to: OwnChoice;
-}
-
-/** What the person page has staged: group id → member, application key → own entry, client id → granted. */
+/** What the person page has staged: group id → member, client id → granted. Own entries are changed on access lists. */
 export interface StagedAccess {
   groups: Record<number, boolean>;
-  own: Record<string, OwnChange>;
   clients: Record<string, boolean>;
 }
 
 /** Which staged change an operation carries, so it can be dropped from the staged set once saved. */
-export type StagedKey = { kind: 'group'; id: number } | { kind: 'own'; key: string } | { kind: 'client'; id: string };
+export type StagedKey = { kind: 'group'; id: number } | { kind: 'client'; id: string };
 
 /** One request Apply makes, described without sending it. Paths are provider-relative. */
 export interface PlannedOperation {
@@ -39,16 +25,8 @@ interface PlanContext {
   clients: { id: string; name: string }[];
 }
 
-/**
- * The own-entry choice to show for one application: the staged one when there is a change,
- * including a staged Not listed (null), and otherwise the saved one.
- */
-export function shownOwnChoice(own: Record<string, OwnChange>, key: string, saved: OwnChoice): OwnChoice {
-  return Object.hasOwn(own, key) ? own[key].to : saved;
-}
-
 export function stagedCount(staged: StagedAccess): number {
-  return Object.keys(staged.groups).length + Object.keys(staged.own).length + Object.keys(staged.clients).length;
+  return Object.keys(staged.groups).length + Object.keys(staged.clients).length;
 }
 
 /**
@@ -69,20 +47,6 @@ export function planAccessChanges(staged: StagedAccess, { userId, groups, client
       path: `/api/admin/groups/${group.id}/members/${userId}`,
       body: {},
       staged: { kind: 'group', id: group.id },
-    });
-  }
-  for (const change of Object.values(staged.own)) {
-    const base = `/api/admin/applications/${encodeURIComponent(change.key)}/access/entries`;
-    if (change.to === null && change.entryId === null) continue;
-    ops.push({
-      summary: change.to === null
-        ? `${change.name}: remove their own entry (groups and built-in entries still apply)`
-        : `${change.name}: ${change.to} them by their own entry${change.to === 'deny' ? ', which wins over every allow' : ''}`,
-      removes: change.to !== 'allow',
-      method: change.to === null ? 'delete' : 'put',
-      path: change.to === null ? `${base}/${change.entryId}` : base,
-      body: change.to === null ? {} : { principal: 'person', subject: userId, effect: change.to },
-      staged: { kind: 'own', key: change.key },
     });
   }
   for (const [id, granted] of Object.entries(staged.clients)) {
@@ -109,16 +73,10 @@ export function unstage(staged: StagedAccess, key: StagedKey): StagedAccess {
 
     return { ...staged, groups };
   }
-  if (key.kind === 'own') {
-    const own = { ...staged.own };
-    delete own[key.key];
-
-    return { ...staged, own };
-  }
   const clients = { ...staged.clients };
   delete clients[key.id];
 
   return { ...staged, clients };
 }
 
-export const NOTHING_STAGED: StagedAccess = { groups: {}, own: {}, clients: {} };
+export const NOTHING_STAGED: StagedAccess = { groups: {}, clients: {} };

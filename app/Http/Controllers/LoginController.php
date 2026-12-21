@@ -177,6 +177,17 @@ class LoginController extends Controller
                 ->withInput($request->only('email', 'remember'));
         }
 
+        // A required sign-in rule never checks a submitted password (a form without JavaScript, an
+        // old autofill): the page answers with the routed step instead. The emergency page, which
+        // must reach a designated administrator's local password, keeps today's check below.
+        $signIn = app(FederatedSignIn::class);
+        if (is_string($email) && ! $request->boolean('emergency') && $signIn->routingActive()
+            && app(FederationPolicy::class)->requiresUpstream(trim($email))) {
+            $signIn->routeAddress($request, trim($email));
+
+            return redirect()->route('auth-manager.login')->withInput(['email' => trim($email)]);
+        }
+
         $result = $passwords->verify($request, $credentials);
         $user = $result->user;
         if ($result->status === PasswordCredentialStatus::InvalidCredentials || ! $user instanceof User || $user->password_removed_at !== null || app(FederationPolicy::class)->required($user)) {

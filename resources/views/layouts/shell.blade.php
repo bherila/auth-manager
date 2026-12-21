@@ -30,7 +30,7 @@
                         <x-nav-icon name="menu" class="size-5" />
                     </summary>
                     <div class="bg-popover border-border absolute top-full left-0 z-50 mt-2 w-64 rounded-xl border p-2 shadow-lg">
-                        @include('layouts.shell-nav', ['sections' => $navigation['sections'], 'class' => ''])
+                        @include('layouts.shell-nav', ['sections' => $navigation['sections'], 'back' => $navigation['back'], 'class' => ''])
                     </div>
                 </details>
                 <a href="{{ route('auth-manager.applications') }}" class="flex min-w-0 items-center gap-2 rounded-md px-1 font-semibold tracking-tight no-underline">
@@ -52,7 +52,7 @@
             </header>
             <aside class="border-border hidden border-r lg:block">
                 <div class="sticky top-14 max-h-[calc(100dvh-3.5rem)] overflow-y-auto p-3">
-                    @include('layouts.shell-nav', ['sections' => $navigation['sections'], 'class' => ''])
+                    @include('layouts.shell-nav', ['sections' => $navigation['sections'], 'back' => $navigation['back'], 'class' => ''])
                 </div>
             </aside>
             <div class="min-w-0">
