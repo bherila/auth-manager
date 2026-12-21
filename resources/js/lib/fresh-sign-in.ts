@@ -7,6 +7,8 @@ export interface FreshSignInStatus {
   now: number;
   /** Per purpose this person can use: until when it counts as fresh, or null when it doesn't now. */
   fresh_until: Partial<Record<FreshSignInPurpose, number | null>>;
+  /** Per purpose: whether Sign in again can give its proof to this account. */
+  available?: Partial<Record<FreshSignInPurpose, boolean>>;
   /** The organization a required sign-in rule sends this account to, if any. */
   upstream: string | null;
   sign_in_again_url: string;

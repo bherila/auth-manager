@@ -686,6 +686,34 @@ class FederatedSignInTest extends TestCase
         }
     }
 
+    /**
+     * An account that must sign in through its organization can sign in again, upstream, for an
+     * access list; for passkeys it cannot, and the status says so, so pages explain rather than link.
+     */
+    public function test_a_required_account_signs_in_again_upstream_for_access_lists_only(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider)->forceFill(['mode' => SignInRule::MODE_REQUIRED])->save();
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+        $this->link($person, $provider);
+        [$state] = $this->startFlow($person->email);
+        $this->upstreamCallback($state)->assertRedirect();
+        $this->assertAuthenticatedAs($person);
+
+        $this->getJson('/api/session/fresh-sign-in')->assertOk()
+            ->assertJsonPath('available.app_access', true)
+            ->assertJsonPath('available.credentials', false)
+            ->assertJsonPath('upstream', 'Kinship Directory');
+
+        $upstream = $this->get('/sign-in-again?'.http_build_query(['purpose' => 'app_access', 'return' => '/applications/manage']))->assertRedirect();
+        $this->assertStringStartsWith(self::ISSUER.'/oauth/authorize?', (string) $upstream->headers->get('Location'));
+        parse_str((string) parse_url((string) $upstream->headers->get('Location'), PHP_URL_QUERY), $query);
+        $this->assertSame('login', $query['prompt']);
+
+        $this->get('/sign-in-again?'.http_build_query(['purpose' => 'credentials', 'return' => '/settings/passkeys']))
+            ->assertRedirect('/settings/passkeys')->assertSessionHasErrors('sign_in_again');
+    }
+
     public function test_b7_required_reauthentication_proves_the_same_local_subject_and_resumes_the_original_request(): void
     {
         $provider = $this->provider();

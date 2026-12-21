@@ -44,6 +44,7 @@ class SignInAgainTest extends TestCase
             // A password is never proof for viewing as someone.
             ->assertJsonPath('fresh_until.view_as', null)
             ->assertJsonPath('upstream', null)
+            ->assertJsonPath('available', ['admin' => true, 'app_access' => true, 'credentials' => true, 'view_as' => true])
             ->assertJsonPath('sign_in_again_url', '/sign-in-again');
 
         $this->travel(FreshSignIn::seconds() + 1)->seconds();
@@ -175,6 +176,17 @@ class SignInAgainTest extends TestCase
 
         $this->get('/sign-in-again/return')->assertRedirect('/admin/users');
         $this->assertFalse(session()->has(ProviderAdministrators::CONFIRMATION_KEY));
+    }
+
+    public function test_only_administration_and_access_lists_can_sign_in_again_upstream(): void
+    {
+        foreach (FreshSignIn::PURPOSES as $purpose) {
+            $this->assertTrue(SignInAgainController::allows(false, $purpose), $purpose);
+        }
+        $this->assertTrue(SignInAgainController::allows(true, FreshSignIn::ADMIN));
+        $this->assertTrue(SignInAgainController::allows(true, FreshSignIn::APP_ACCESS));
+        $this->assertFalse(SignInAgainController::allows(true, FreshSignIn::CREDENTIALS));
+        $this->assertFalse(SignInAgainController::allows(true, FreshSignIn::VIEW_AS));
     }
 
     private function person(string $role = 'user'): User

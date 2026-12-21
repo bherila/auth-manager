@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { GroupsPanel } from '@/admin-directory/GroupsPanel';
 import { NewPersonForm } from '@/admin-directory/NewPersonForm';
 import { PeopleList } from '@/admin-directory/PeopleList';
-import { PersonDetail, type PersonTab } from '@/admin-directory/PersonDetail';
+import { PersonDetail, type PersonTab, personTabFrom } from '@/admin-directory/PersonDetail';
 import type { DirectoryQuery } from '@/admin-directory/query';
 import { listQueryString, pageQueryString, readQuery } from '@/admin-directory/query';
 import type { AccessGroup, DirectoryResponse, DirectoryUser, GroupsResponse } from '@/admin-directory/types';
@@ -114,7 +114,16 @@ function DirectoryAdminPage() {
     setGroups(((await fetchWrapper.get(appPath('/api/admin/groups'))) as GroupsResponse).groups);
   }, []);
 
-  const [personTab, setPersonTab] = useState<PersonTab>('access');
+  const [personTab, setPersonTab] = useState<PersonTab>(() => personTabFrom(window.location.search));
+  // The open person's tab rides along in the address (after the view's own query, above), so a
+  // reload or a sign-in again comes back to it.
+  useEffect(() => {
+    const search = new URLSearchParams(window.location.search);
+    if (query.subject !== null && personTab !== 'access') search.set('section', personTab);
+    else search.delete('section');
+    const text = search.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${text === '' ? '' : `?${text}`}${window.location.hash}`);
+  }, [query, tab, personTab]);
   const selectedRef = useRef<DirectoryUser | null>(null);
   selectedRef.current = selected;
   // Bumped whenever the open person changes, so a read started for someone else is dropped.

@@ -59,6 +59,9 @@ final class SignInAgainController extends Controller
             'window_seconds' => FreshSignIn::seconds(),
             'now' => now()->getTimestamp(),
             'fresh_until' => $purposes,
+            // Whether Sign in again can give each purpose its proof: pages explain, rather than
+            // link, where this account's sign-in rule rules it out.
+            'available' => array_map(fn (string $purpose): bool => self::allows($rule !== null, $purpose), array_combine(array_keys($purposes), array_keys($purposes))),
             'upstream' => $rule ? $rule->provider?->display_name : null,
             'sign_in_again_url' => route('auth-manager.sign-in-again', absolute: false),
         ], 200, ['Cache-Control' => 'private, no-store']);
@@ -75,7 +78,7 @@ final class SignInAgainController extends Controller
         $purpose = $input['purpose'];
         $return = self::returnPath($input['return'] ?? null) ?? route('auth-manager.home', absolute: false);
         $rule = app(FederationPolicy::class)->required($user);
-        if ($rule && ! in_array($purpose, [FreshSignIn::ADMIN, FreshSignIn::APP_ACCESS], true)) {
+        if (! self::allows($rule !== null, $purpose)) {
             return redirect()->to($return)->withErrors(['sign_in_again' => 'This needs a sign-in on this site, and your account signs in only through your organization.']);
         }
 
@@ -144,6 +147,16 @@ final class SignInAgainController extends Controller
         }
 
         return redirect()->to($return);
+    }
+
+    /**
+     * Whether Sign in again can prove `purpose` for an account. One that must sign in through its
+     * organization gets only an upstream sign-in, which counts for administration and access lists
+     * alone: passkeys and view as need a sign-in on this site.
+     */
+    public static function allows(bool $upstreamRequired, string $purpose): bool
+    {
+        return ! $upstreamRequired || in_array($purpose, [FreshSignIn::ADMIN, FreshSignIn::APP_ACCESS], true);
     }
 
     /**

@@ -21,6 +21,13 @@ import { errorText, passwordMinLength } from './types';
 
 export type PersonTab = 'access' | 'profile' | 'sign-in' | 'administration';
 
+/** The person tab an address names (`?section=`), so a reload or a sign-in again reopens it. */
+export function personTabFrom(search: string): PersonTab {
+  const section = new URLSearchParams(search).get('section');
+
+  return section === 'profile' || section === 'sign-in' || section === 'administration' ? section : 'access';
+}
+
 const TABS: { id: PersonTab; label: string }[] = [
   { id: 'access', label: 'Access' },
   { id: 'profile', label: 'Profile' },
