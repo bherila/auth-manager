@@ -56,9 +56,10 @@ Store the token with the session, encrypted, never in logs. It is at most 256 ch
 `expires_at` is fixed when the sign-in happens: `AUTH_MANAGER_PROFILE_REFRESH_DAYS` (default 30,
 at most 90) after the sign-in's access token was issued. Reading a profile never extends it and
 never issues another credential; a later sign-in gives a new one. `0` turns the feature off: no
-credential is issued and any presented is refused. Pruning expired access tokens (for example
-`passport:purge`) or rotating the application key ends credentials early; both fail closed, and
-the application keeps its sign-in projection.
+credential is issued and any presented is refused. The scheduled token purge keeps expired rows
+a day longer than this. Running `passport:purge` by hand without a matching `--hours`, or rotating
+the application key, ends credentials early; both fail closed, and the application keeps its
+sign-in projection.
 
 ## Reading the profile
 

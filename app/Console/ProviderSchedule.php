@@ -9,6 +9,7 @@ use BWH\AuthManager\Models\TrustedDevice;
 use BWH\AuthManager\Services\ApiAuthorization\AgentCredentials;
 use Closure;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -62,5 +63,25 @@ final class ProviderSchedule
         // Expired, from an earlier credential version, or all of them with the setting off.
         $schedule->call(static fn () => $within(static fn () => TrustedDevice::pruneUnusable()))
             ->name('trusted-devices:prune')->hourly()->withoutOverlapping();
+
+        // Self-registered OAuth clients nobody used for OAUTH_DYNAMIC_CLIENT_RETENTION_DAYS and that hold
+        // nothing live. A client an administrator or the catalog created is never pruned.
+        $schedule->call(static fn () => $within(static fn () => Artisan::call('bherila-auth:prune-dynamic-clients')))
+            ->name('auth-manager:prune-dynamic-clients')->daily()->withoutOverlapping();
+
+        // Revoked tokens and codes, and expired ones once nothing reads their rows. An access token
+        // whose refresh token still works is kept.
+        $schedule->call(static fn () => $within(static fn () => Artisan::call('passport:purge', ['--hours' => self::expiredTokenHours()])))
+            ->name('auth-manager:purge-tokens')->dailyAt('00:30')->withoutOverlapping();
+    }
+
+    /**
+     * How long an expired token's row is kept: a week, or longer where a profile-refresh credential,
+     * which is checked against the row of the sign-in it came from, outlives that
+     * (docs/identity-profile-refresh.md).
+     */
+    private static function expiredTokenHours(): int
+    {
+        return 24 * max(7, 1 + (int) config('auth-manager.reconciliation.profile_refresh_days', 0));
     }
 }
