@@ -8,7 +8,6 @@ import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 
 import { EffectPill } from './access-list-parts';
-import { shownOwnChoice, type OwnChange, type OwnChoice } from './person-access-changes';
 import type { AccessEntry, DirectoryUser } from './types';
 import { errorText } from './types';
 
@@ -26,29 +25,26 @@ interface PersonApplication {
   administration?: string[];
 }
 
-const OWN_CHOICES: { value: OwnChoice; label: string }[] = [
-  { value: null, label: 'Not listed' },
-  { value: 'allow', label: 'Allow' },
-  { value: 'deny', label: 'Deny' },
-];
-
 interface PersonApplicationsProps {
   user: DirectoryUser;
   /** Changes whenever the person's grants, groups or status do. */
   revision: string;
-  busy: boolean;
-  /** Staged changes to their own entries, by application key. */
-  staged: Record<string, OwnChange>;
-  onStage: (change: OwnChange) => void;
   onError: (message: string) => void;
 }
 
+function accessListHref(key: string): string {
+  return appPath(`/admin/applications?app=${encodeURIComponent(key)}`);
+}
+
+function entryLabel(entry: AccessEntry): string {
+  return entry.principal === 'person' ? 'Their own entry' : entry.label ?? BUILT_IN_LABELS[entry.principal as keyof typeof BUILT_IN_LABELS] ?? entry.principal;
+}
+
 /**
- * Every application, whether this person may sign in, and the entries that decide it. Their own
- * entry, an exception for them alone, is staged here and saved with the page's Apply; everything
- * else on a list is changed on the Applications page.
+ * Every application, whether this person may sign in, and the entries that decide it. Read only:
+ * each entry opens that application's access list, where it is changed next to everyone else's.
  */
-export function PersonApplications({ user, revision, busy, staged, onStage, onError }: PersonApplicationsProps) {
+export function PersonApplications({ user, revision, onError }: PersonApplicationsProps) {
   const [applications, setApplications] = useState<PersonApplication[] | null>(null);
 
   useEffect(() => {
@@ -68,63 +64,73 @@ export function PersonApplications({ user, revision, busy, staged, onStage, onEr
   }
 
   return (
-    <ul className="border-border divide-border divide-y rounded-md border" data-test="admin-person-applications">
-      {applications.map((application) => {
-        const saved: OwnChoice = application.own?.effect ?? null;
-        const own = shownOwnChoice(staged, application.key, saved);
-        const unsaved = Object.hasOwn(staged, application.key);
+    <div className="space-y-2">
+      <div className="border-border overflow-x-auto rounded-md border">
+        <table className="w-full text-left text-sm" data-test="admin-person-applications">
+          <thead className="bg-muted/50 text-muted-foreground text-xs">
+            <tr>
+              <th scope="col" className="px-3 py-2 font-medium">Application</th>
+              <th scope="col" className="px-3 py-2 font-medium">Sign in</th>
+              <th scope="col" className="px-3 py-2 font-medium">Decided by</th>
+              <th scope="col" className="px-3 py-2 font-medium">Own entry</th>
+            </tr>
+          </thead>
+          <tbody className="divide-border divide-y">
+            {applications.map((application) => {
+              const href = accessListHref(application.key);
+              const administers = administrationSummary(application.administration ?? []);
 
-        return (
-          <li key={application.key} className="flex flex-wrap items-start gap-3 px-3 py-2 text-sm">
-            <span className="min-w-0 flex-1">
-              <span className="flex flex-wrap items-center gap-2">
-                <span className={`font-medium ${application.enabled ? '' : 'text-muted-foreground'}`}>{application.name}</span>
-                <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${application.allowed ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground'}`}>
-                  {application.allowed ? 'Can sign in' : 'No access'}
-                </span>
-                {unsaved ? <span className="text-primary text-[11px] font-medium">Unsaved</span> : null}
-                {!application.enabled ? <span className="rounded-full border border-amber-300 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-800 dark:text-amber-300">Disabled</span> : null}
-              </span>
-              {application.deciding.length > 0 ? (
-                <span className="mt-1 flex flex-wrap gap-2">
-                  {application.deciding.map((entry) => (
-                    <span key={entry.id} className="inline-flex items-center gap-1 text-xs">
-                      <PrincipalIcon principal={entryPrincipal(entry)} className="size-5" />
-                      {entry.principal === 'person' ? 'Their own entry' : entry.label ?? BUILT_IN_LABELS[entry.principal as keyof typeof BUILT_IN_LABELS] ?? entry.principal}
-                      <EffectPill effect={entry.effect} />
+              return (
+                <tr key={application.key} className="align-top">
+                  <th scope="row" className="px-3 py-2 font-normal">
+                    <a href={href} className={`inline-flex items-center gap-1 font-medium hover:underline ${application.enabled ? '' : 'text-muted-foreground'}`}
+                      aria-label={`${application.name} access list`}>
+                      {application.name} <ArrowUpRight className="size-3" aria-hidden="true" />
+                    </a>
+                    {!application.enabled ? <span className="text-muted-foreground block text-xs">Disabled</span> : null}
+                    {application.invite?.in_force ? (
+                      <span className="text-muted-foreground block text-xs">{application.invite.allowed ? 'May invite others.' : 'May not invite.'}</span>
+                    ) : null}
+                    {administers !== null ? (
+                      <span className="text-primary block text-xs" data-test="admin-person-administers">{administers} from its access pages.</span>
+                    ) : null}
+                  </th>
+                  <td className="px-3 py-2">
+                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${application.allowed ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground'}`}>
+                      {application.allowed ? 'Allowed' : 'No access'}
                     </span>
-                  ))}
-                </span>
-              ) : (
-                <span className="text-muted-foreground block text-xs">No entry on its list matches them.</span>
-              )}
-              {application.invite?.in_force ? (
-                <span className="text-muted-foreground block text-xs">{application.invite.allowed ? 'May invite others.' : 'May not invite.'}</span>
-              ) : null}
-              {administrationSummary(application.administration ?? []) !== null ? (
-                <span className="text-primary block text-xs" data-test="admin-person-administers">{administrationSummary(application.administration ?? [])} from its access pages.</span>
-              ) : null}
-            </span>
-            <span className="flex flex-col items-end gap-1">
-              <span role="group" aria-label={`${user.name}'s own entry on ${application.name}`} className="border-input inline-flex overflow-hidden rounded-md border text-xs"
-                data-test="admin-person-own-entry">
-                {OWN_CHOICES.map((choice) => (
-                  <button key={choice.label} type="button" aria-pressed={own === choice.value} disabled={busy || own === choice.value}
-                    onClick={() => onStage({ key: application.key, name: application.name, entryId: application.own?.id ?? null, from: saved, to: choice.value })}
-                    className={`px-2 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${own === choice.value
-                      ? choice.value === 'deny' ? 'bg-destructive/10 text-destructive font-medium' : choice.value === 'allow' ? 'bg-success/10 text-success font-medium' : 'bg-muted font-medium'
-                      : 'hover:bg-accent'}`}>
-                    {choice.label}
-                  </button>
-                ))}
-              </span>
-              <a href={appPath(`/admin/applications?app=${encodeURIComponent(application.key)}`)} className="text-primary inline-flex items-center gap-1 text-xs hover:underline">
-                Access list <ArrowUpRight className="size-3" aria-hidden="true" />
-              </a>
-            </span>
-          </li>
-        );
-      })}
-    </ul>
+                  </td>
+                  <td className="px-3 py-2">
+                    {application.deciding.length > 0 ? (
+                      <span className="flex flex-wrap gap-2">
+                        {application.deciding.map((entry) => (
+                          <a key={entry.id} href={href} className="inline-flex items-center gap-1 text-xs hover:underline">
+                            <PrincipalIcon principal={entryPrincipal(entry)} className="size-5" />
+                            {entryLabel(entry)}
+                            <EffectPill effect={entry.effect} />
+                          </a>
+                        ))}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground text-xs">No entry matches them.</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2" data-test="admin-person-own-entry">
+                    {application.own !== null ? (
+                      <a href={href} className="inline-flex items-center gap-1 text-xs hover:underline"><EffectPill effect={application.own.effect} /></a>
+                    ) : (
+                      <span className="text-muted-foreground text-xs">None</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-muted-foreground text-xs">
+        Each entry opens that application's access list, where it's edited next to everyone else's, so it's clear when a group fits better than a one-off entry.
+      </p>
+    </div>
   );
 }

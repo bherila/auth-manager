@@ -12,7 +12,7 @@ import { appPath } from '@/lib/app-path';
 
 import { joinedThrough } from './group-nesting';
 import { ImpersonationPanel } from './ImpersonationPanel';
-import { NOTHING_STAGED, type OwnChange, planAccessChanges, type StagedAccess, stagedCount, unstage } from './person-access-changes';
+import { NOTHING_STAGED, planAccessChanges, type StagedAccess, stagedCount, unstage } from './person-access-changes';
 import { EmergencyDesignation, PersonFederation } from './PersonFederation';
 import { PersonApplications } from './PersonApplications';
 import { StatusPill } from './StatusPill';
@@ -63,8 +63,8 @@ function Unsaved() {
 }
 
 /**
- * Everything about one person, split into tabs. Access changes (groups, their own entries,
- * grants on unregistered clients) are staged and saved together with Apply; buttons that name an
+ * Everything about one person, split into tabs. Access changes (groups and grants on
+ * unregistered clients) are staged and saved together with Apply; buttons that name an
  * action, such as Set password or Delete account, act at once after any confirmation.
  */
 export function PersonDetail({ user, clients, groups, passwordResetAvailable, tab, onTab, onBack, onChanged, onError }: PersonDetailProps) {
@@ -132,12 +132,6 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
     else next[id] = target;
 
     return next;
-  }
-
-  function stageOwn(change: OwnChange): void {
-    setStaged((current) => (change.to === change.from
-      ? unstage(current, { kind: 'own', key: change.key })
-      : { ...current, own: { ...current.own, [change.key]: change } }));
   }
 
   async function apply(): Promise<void> {
@@ -237,9 +231,9 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
         <Section
           id={`${key}-access`}
           title="Applications"
-          description="What this person can sign in to, and what decides it. Their own entry is an exception for them alone; groups and built-in entries are changed on each application's access list."
+          description="What this person can sign in to, and what decides it. Entries, including their own, are changed on each application's access list."
         >
-          <PersonApplications user={user} busy={busy} staged={staged.own} onStage={stageOwn} onError={onError}
+          <PersonApplications user={user} onError={onError}
             revision={[user.status, user.roles.join(','), user.client_ids.join(','), user.group_ids.join(','), applied].join('|')} />
         </Section>
 
