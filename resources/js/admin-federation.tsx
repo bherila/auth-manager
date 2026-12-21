@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 
 import { errorText } from '@/admin-directory/types';
 import { ProviderFields, RuleFields } from '@/admin-federation/Editors';
-import { type Configuration, type EmergencyAccess, type Provider, type Rule, changedFields, providerInput, ruleInput } from '@/admin-federation/configuration';
+import { type Configuration, type EmergencyAccess, type Provider, type Rule, changedFields, providerInput, ruleInput, secretExpiresSoon } from '@/admin-federation/configuration';
 import { ConfirmProvider, useConfirm } from '@/components/confirm-dialog';
 import { SignInAgainBar, useFreshSignIn } from '@/components/sign-in-again';
 import { Button } from '@/components/ui/button';
@@ -199,6 +199,11 @@ function Federation({ initial }: { initial: Configuration }) {
               <h3 className="font-semibold">{provider.display_name} · {provider.enabled ? 'Enabled' : provider.disabled_at ? 'Outage declared ' + new Date(provider.disabled_at).toLocaleString() : 'Disabled'}</h3>
               <p>{provider.key} · {provider.issuer}</p>
               <p className={note}>Client {provider.client_id} · Secret {provider.client_secret_reference ?? 'none'} {provider.client_secret_reference && !provider.client_secret_configured && '(missing)'} · Issuer check {provider.callback_issuer_policy.replace('_', ' ')}</p>
+              {provider.client_secret_expires_on && (
+                <p className={secretExpiresSoon(provider.client_secret_expires_on) ? 'text-destructive' : note}>
+                  Client secret expires on {provider.client_secret_expires_on}{secretExpiresSoon(provider.client_secret_expires_on) && '. Create a new one at the provider before then, or people can\'t sign in.'}
+                </p>
+              )}
               <p className={note}>Redirect URI <code className="select-all break-all">{provider.redirect_uri}</code></p>
               <p className={note}>{provider.tested_at ? 'Tested ' + new Date(provider.tested_at).toLocaleString() : 'Awaiting test sign-in'}</p>
             </div>

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { type DraftValues, draftChecked, draftValue } from '@/lib/form-draft';
 
-import { type Configuration, type Provider, type Rule, typeSettingName } from './configuration';
+import { type Configuration, type Provider, redirectUri, type Rule, typeSettingName } from './configuration';
 
 export const selectStyle = 'border-input bg-background mt-1 h-9 w-full rounded-md border px-2 text-sm';
 
@@ -13,11 +13,14 @@ export function ProviderFields({ config, provider, draft }: { config: Configurat
   const limited = deployment.issuer_allowlist_required || deployment.allowed_issuers.length > 0;
   const reference = provider?.client_secret_reference;
   const value = (name: string, saved?: string | null): string | undefined => draftValue(draft, name) ?? saved ?? undefined;
-  const [typeKey, setTypeKey] = useState(provider?.type ?? (value('type') || types[0]?.key));
+  const drafted = types.find((item) => item.key === value('type'))?.key;
+  const [typeKey, setTypeKey] = useState(provider?.type ?? drafted ?? types[0]?.key);
+  const [key, setKey] = useState(provider?.key ?? value('key') ?? '');
   const type = types.find((item) => item.key === typeKey);
 
   return (
     <>
+      {!provider && types.length === 1 && <input type="hidden" name="type" value={typeKey} />}
       {!provider && types.length > 1 && (
         <label>Provider type
           <select className={selectStyle} name="type" value={typeKey} onChange={(event) => setTypeKey(event.target.value)}>
@@ -27,11 +30,11 @@ export function ProviderFields({ config, provider, draft }: { config: Configurat
         </label>
       )}
       <label>Provider key
-        <Input name="key" required pattern="[a-z][a-z0-9\-]*" maxLength={64} placeholder="partner" defaultValue={value('key', provider?.key)} readOnly={!!provider} />
+        <Input name="key" required pattern="[a-z][a-z0-9\-]*" maxLength={64} placeholder="partner" value={key} onChange={(event) => setKey(event.target.value)} readOnly={!!provider} />
         <span className="text-muted-foreground text-xs">Permanent · lowercase letters, numbers and hyphens. Start with a letter.</span>
       </label>
       <label>Display name<Input name="display_name" required maxLength={120} defaultValue={value('display_name', provider?.display_name)} /></label>
-      <label>Expected issuer
+      {!type?.issuer_template && <label>Expected issuer
         {limited ? (
           <select className={selectStyle} name="issuer" required defaultValue={value('issuer', provider?.issuer) ?? ''}>
             <option value="">Choose a permitted issuer</option>
@@ -40,14 +43,14 @@ export function ProviderFields({ config, provider, draft }: { config: Configurat
         ) : (
           <Input type="url" name="issuer" required maxLength={255} placeholder="https://partner.example.test" defaultValue={value('issuer', provider?.issuer)} />
         )}
-      </label>
+      </label>}
       <label>Client ID
         <Input name="client_id" required maxLength={191} defaultValue={value('client_id', provider?.client_id)} />
-        <span className="text-muted-foreground text-xs">Copy the client ID issued by the upstream provider when you register this site. Use the ID paired with the client secret, not the secret itself.</span>
+        <span className="text-muted-foreground text-xs">Copy the client ID issued by the upstream provider when you register this site{provider ? '' : ' with the redirect URI below'}. Use the ID paired with the client secret, not the secret itself.</span>
       </label>
       {type?.fields.map((field) => (
         <label key={type.key + '.' + field.name}>{field.label}
-          <Input name={typeSettingName(field)} required={field.required} maxLength={field.max_length} placeholder={field.placeholder || undefined}
+          <Input type={field.input} name={typeSettingName(field)} required={field.required} maxLength={field.max_length} placeholder={field.placeholder || undefined}
             defaultValue={value(typeSettingName(field), provider?.type_settings[field.name])} />
           {field.help && <span className="text-muted-foreground text-xs">{field.help}</span>}
         </label>
@@ -59,15 +62,16 @@ export function ProviderFields({ config, provider, draft }: { config: Configurat
           {deployment.secret_references.map((name) => <option key={name}>{name}</option>)}
         </select>
       </label>
-      <label>Callback issuer verification
+      {!type?.callback_issuer_policy && <label>Callback issuer verification
         <select className={selectStyle} name="callback_issuer_policy" defaultValue={value('callback_issuer_policy', provider?.callback_issuer_policy) ?? 'required'}>
           <option value="required">Always require issuer</option>
           <option value="advertised">Require if advertised</option>
           <option value="when_present">Verify when present</option>
         </select>
-      </label>
+      </label>}
       <label><input type="checkbox" name="enabled" defaultChecked={draftChecked(draft, 'enabled') ?? provider?.enabled} /> Enable provider</label>
-      <p className="text-muted-foreground text-xs">Type · {type?.label ?? typeKey}. Changing connection settings may require a new test sign-in.</p>
+      <p className="text-muted-foreground text-xs sm:col-span-2">Redirect URI <code className="select-all break-all">{provider?.redirect_uri ?? redirectUri(config.redirect_uri_template, key)}</code></p>
+      <p className="text-muted-foreground text-xs sm:col-span-2">Type · {type?.label ?? typeKey}. Changing connection settings may require a new test sign-in.</p>
     </>
   );
 }

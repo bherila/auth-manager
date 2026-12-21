@@ -30,13 +30,23 @@ final class AuthManagerType implements ProviderType
         return [];
     }
 
+    public function issuerTemplate(): ?string
+    {
+        return null;
+    }
+
+    public function callbackIssuerPolicy(): ?string
+    {
+        return null;
+    }
+
     public function clientSettings(IdentityProvider $provider): array
     {
         return ['scope' => self::SCOPE, 'identity_path' => self::IDENTITY_PATH];
     }
 
     /** Tells the upstream instance it is one hop already, so it does not start another. */
-    public function authorizationParameters(IdentityProvider $provider): array
+    public function authorizationParameters(IdentityProvider $provider, bool $fresh): array
     {
         return ['auth_manager_federation' => '1'];
     }
@@ -58,10 +68,10 @@ final class AuthManagerType implements ProviderType
     }
 
     /** One hop only: an upstream session that was itself federated is refused. */
-    public function refuse(IdentityProvider $provider, OAuthIdentity $identity): ?string
+    public function refuse(IdentityProvider $provider, OAuthIdentity $identity, array $domains): ?ProviderRefusal
     {
         return in_array(AuthenticationContext::AMR_FEDERATED, $identity->amr, true)
-            ? 'Federated sign-in returned an unusable identity'
+            ? new ProviderRefusal('Federated sign-in returned an unusable identity')
             : null;
     }
 }

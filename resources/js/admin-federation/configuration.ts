@@ -6,11 +6,15 @@ export interface ProviderField {
   required: boolean;
   max_length: number;
   placeholder: string;
+  input: 'text' | 'date';
 }
 
 export interface ProviderType {
   key: string;
   label: string;
+  /** The issuer every provider of this type has, with `{name}` for one of its settings; null when it is entered. */
+  issuer_template: string | null;
+  callback_issuer_policy: string | null;
   fields: ProviderField[];
 }
 
@@ -23,6 +27,7 @@ export interface Provider {
   client_id: string;
   client_secret_reference: string | null;
   client_secret_configured: boolean;
+  client_secret_expires_on: string | null;
   enabled: boolean;
   callback_issuer_policy: string;
   redirect_uri: string;
@@ -53,6 +58,7 @@ export interface Configuration {
     code_only: boolean;
   };
   provider_types: ProviderType[];
+  redirect_uri_template: string;
   providers: Provider[];
   rules: Rule[];
 }
@@ -68,19 +74,30 @@ export function typeSettingName(field: ProviderField): string {
   return TYPE_SETTING + field.name;
 }
 
+/** The redirect URI to register upstream, before the provider is saved. */
+export function redirectUri(template: string, key: string): string {
+  return template.replace('{key}', key || 'provider-key');
+}
+
+/** Whether a client secret is within 30 days of the date it stops working, or past it. */
+export function secretExpiresSoon(date: string, now = Date.now()): boolean {
+  return Date.parse(date + 'T00:00:00Z') - now <= 30 * 24 * 60 * 60 * 1000;
+}
+
 export function providerInput(data: FormData, creating: boolean) {
   const typeFields = [...data.keys()].filter((name) => name.startsWith(TYPE_SETTING));
   const typeSettings = Object.fromEntries(typeFields
     .map((name) => [name.slice(TYPE_SETTING.length), String(data.get(name) ?? '').trim()])
     .filter(([, value]) => value !== ''));
   return {
-    ...(creating ? { key: data.get('key'), type: data.get('type') ?? 'auth_manager' } : {}),
+    ...(creating ? { key: data.get('key'), type: data.get('type') } : {}),
     ...(typeFields.length ? { type_settings: typeSettings } : {}),
     display_name: data.get('display_name'),
-    issuer: data.get('issuer'),
+    // Absent when the type fixes them: the server fills them in.
+    ...(data.has('issuer') ? { issuer: data.get('issuer') } : {}),
     client_id: data.get('client_id'),
     client_secret_reference: data.get('client_secret_reference') || null,
-    callback_issuer_policy: data.get('callback_issuer_policy'),
+    ...(data.has('callback_issuer_policy') ? { callback_issuer_policy: data.get('callback_issuer_policy') } : {}),
     enabled: data.has('enabled'),
   };
 }

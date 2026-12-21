@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { changedFields, providerInput, ruleInput, typeSettingName } from '../../resources/js/admin-federation/configuration.ts';
+import { changedFields, providerInput, redirectUri, ruleInput, secretExpiresSoon, typeSettingName } from '../../resources/js/admin-federation/configuration.ts';
 
 test('a provider update cannot change the permanent key, send a secret value or enable automatic linking', () => {
   const form = new FormData();
   form.set('key', 'partner');
+  form.set('type', 'auth_manager');
   form.set('display_name', 'Partner');
   form.set('issuer', 'https://partner.example.test');
   form.set('client_id', 'synthetic');
@@ -34,10 +35,26 @@ test('a provider sends its type and exactly the settings its type shows', () => 
   const created = providerInput(form, true);
   assert.equal(created.type, 'synthetic');
   assert.deepEqual(created.type_settings, { tenant: 'synthetic-tenant' });
+  // The type fixes these: a form without the fields sends neither, so the server decides.
+  assert.equal('issuer' in created, false);
+  assert.equal('callback_issuer_policy' in created, false);
   const edited = providerInput(form, false);
   assert.equal('type' in edited, false);
   assert.deepEqual(changedFields({ type_settings: edited.type_settings }, { type_settings: { tenant: 'synthetic-tenant' } }), {});
   assert.equal(typeSettingName({ name: 'tenant' }), 'type_settings.tenant');
+});
+
+test('the redirect URI is known before the provider is saved', () => {
+  const template = 'https://id.example.test/login/federation/{key}/callback';
+  assert.equal(redirectUri(template, 'partner'), 'https://id.example.test/login/federation/partner/callback');
+  assert.equal(redirectUri(template, ''), 'https://id.example.test/login/federation/provider-key/callback');
+});
+
+test('a client secret warns from 30 days before it expires', () => {
+  const now = Date.parse('2030-01-01T00:00:00Z');
+  assert.equal(secretExpiresSoon('2030-02-01', now), false);
+  assert.equal(secretExpiresSoon('2030-01-31', now), true);
+  assert.equal(secretExpiresSoon('2029-12-31', now), true);
 });
 
 test('rule changes preserve explicit aliases and outage methods, and clear lists when removed', () => {
