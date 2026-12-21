@@ -1,7 +1,7 @@
 @props(['href', 'action', 'upstream' => null, 'detail' => null])
-{{-- The server-rendered twin of resources/js/components/sign-in-again.tsx (docs/account-security.md#signing-in-again). --}}
+{{-- The server-rendered twin of resources/js/components/sign-in-again.tsx (docs/account-security.md#signing-in-again). Its page has no fixed header, so it sticks to the very top. --}}
 <section aria-labelledby="sign-in-again-title" data-test="sign-in-again-bar"
-    class="sticky top-16 z-10 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sky-900 shadow-sm dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100">
+    class="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sky-900 shadow-sm dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100">
     <span aria-hidden="true" class="bg-background flex size-9 flex-none items-center justify-center rounded-full">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-4"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
     </span>
