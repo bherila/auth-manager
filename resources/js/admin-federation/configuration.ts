@@ -97,6 +97,13 @@ export function secretExpiry(date: string, now = Date.now()): string {
   return `Client secret expires on ${date}` + (secretExpiresSoon(date, now) ? ". Create a new one at the provider before then, or people can't sign in." : '');
 }
 
+/** Why an enabled provider can't sign anyone in for want of its client secret, or null when it has one. */
+export function secretMissing(reference: string | null, configured: boolean): string | null {
+  if (configured) return null;
+  return (reference ? `This deployment has no secret named ${reference}` : 'No client secret is chosen')
+    + ", so people can't sign in through this provider.";
+}
+
 export function providerInput(data: FormData, creating: boolean) {
   const typeFields = [...data.keys()].filter((name) => name.startsWith(TYPE_SETTING));
   const typeSettings = Object.fromEntries(typeFields
