@@ -32,7 +32,14 @@ final class DelegatedAccessTransport
      */
     public const STILL_UNKNOWN = 'outcome_still_unknown';
 
-    public function __construct(private readonly ActorAssertion $assertions, private readonly DelegatedContract $contract, private readonly TransportClock $clock) {}
+    /** The whole eligibility exchange, connection included: it sits on the token endpoint. */
+    public const ELIGIBILITY_SECONDS = 2;
+
+    /** The whole exchange of every other operation, connection included. */
+    public const OPERATION_SECONDS = 10;
+
+    /** @param  int  $seconds  the limit for every operation but eligibility; only tests shorten it */
+    public function __construct(private readonly ActorAssertion $assertions, private readonly DelegatedContract $contract, private readonly TransportClock $clock, private readonly int $seconds = self::OPERATION_SECONDS) {}
 
     /**
      * @param  array<string, mixed>|null  $capabilities  for a write: the validated capabilities the caller
@@ -68,6 +75,60 @@ final class DelegatedAccessTransport
         return $this->dispatch($application, $operation, fn (bool $write): User => $this->inviter($inviter, $credentialVersion, $application), $correlation, 'invitation', $capabilities);
     }
 
+    /**
+     * Ask an application whether a person may use one of its APIs with these scopes.
+     *
+     * The second path without a session, and the only one without an actor: a refresh has no
+     * provider session, so the provider asks as itself. The assertion's subject is its issuer and
+     * the person is a parameter, which lets the application tell this question from a person's
+     * request. It is a read, sent once, and reads nothing about the person here: the caller has
+     * already checked the provider's own records.
+     *
+     * Every failure raises, whatever its cause. Only the returned answer may deny anyone.
+     *
+     * @param  list<string>  $scopes
+     * @return array{allowed_scopes: list<string>, reason: string|null}
+     *
+     * @throws DelegatedAccessException
+     */
+    public function eligibility(string $application, string $subject, string $api, string $resource, array $scopes): array
+    {
+        [$entry, $signing] = $this->eligibilityRoute($application);
+        $payload = $this->contract->request($application, [
+            'operation' => DelegatedContract::ELIGIBILITY, 'subject' => $subject,
+            'api' => $api, 'resource' => $resource, 'scopes' => $scopes,
+        ], DelegatedContract::VERSION_3);
+        [$endpoint, $assertion, $body, $nonce] = $this->prepare($entry, $signing, null, $application, $payload, null);
+
+        return $this->contract->eligibility($this->exchange($endpoint, $assertion, $body, $application, $payload, false), $application, $payload, $nonce);
+    }
+
+    /**
+     * The application's entry and own key for {@see eligibility()}, or the configuration that is
+     * missing. The catalog release check calls it too, so the two cannot disagree.
+     *
+     * @return array{0: array{endpoint: string, contract_version: int, eligibility: true}, 1: array{key_id: string, private_key_path: string, own: true}}
+     *
+     * @throws DelegatedAccessException `integration_disabled`, `invalid_configuration`, `eligibility_not_offered` or `own_key_required`
+     */
+    public function eligibilityRoute(string $application): array
+    {
+        if (! config('delegated-access.enabled', false)) {
+            throw new DelegatedAccessException('integration_disabled');
+        }
+        $entry = app(DelegatedAccessApplications::class)->find($application);
+        if (! isset($entry[DelegatedAccessApplications::ELIGIBILITY])) {
+            throw new DelegatedAccessException('eligibility_not_offered');
+        }
+        $signing = app(DelegatedAccessKeys::class)->for($application);
+        // Whoever holds the shared key could ask any application about anyone.
+        if (! $signing['own']) {
+            throw new DelegatedAccessException('own_key_required');
+        }
+
+        return [$entry, $signing];
+    }
+
     private function dispatch(string $application, array $operation, Closure $resolveActor, ?string $correlation = null, ?string $via = null, ?array $capabilities = null): array
     {
         if (! config('delegated-access.enabled', false)) {
@@ -87,7 +148,7 @@ final class DelegatedAccessTransport
         if ($write && ! $signing['own']) {
             throw new DelegatedAccessException('not_authorized', 403);
         }
-        [$endpoint, $assertion, $body, $correlation] = $this->prepare($entry, $signing, $actor, $application, $payload, $correlation);
+        [$endpoint, $assertion, $body, $correlation] = $this->prepare($entry, $signing, $actor->providerSubject(), $application, $payload, $correlation);
 
         if ($write) {
             $this->audit($actor, $payload, $correlation, 'attempt', $via);
@@ -163,7 +224,7 @@ final class DelegatedAccessTransport
         $answer = null;
         try {
             $ask = $this->contract->request($application, ['operation' => 'receipt', 'operation_id' => $write['operation_id']], DelegatedContract::VERSION_3);
-            [$endpoint, $assertion, $body] = $this->prepare($entry, $signing, $actor, $application, $ask, null);
+            [$endpoint, $assertion, $body] = $this->prepare($entry, $signing, $actor->providerSubject(), $application, $ask, null);
             $receipt = $this->contract->receipt($this->exchange($endpoint, $assertion, $body, $application, $ask, false), $application, $write);
             if ($receipt['status'] === 'known' && $receipt['response_status'] === 200) {
                 // A stored answer that does not fit the capabilities settles nothing either.
@@ -211,12 +272,13 @@ final class DelegatedAccessTransport
      *
      * @param  array{endpoint: string, contract_version: int}|null  $entry
      * @param  array<string, mixed>  $signing
+     * @param  string|null  $subject  the actor's provider subject; null when the provider asks as itself
      * @param  array<string, mixed>  $payload
      * @return array{0: string, 1: string, 2: string, 3: string}
      *
      * @throws DelegatedAccessException
      */
-    private function prepare(?array $entry, array $signing, User $actor, string $application, array $payload, ?string $correlation): array
+    private function prepare(?array $entry, array $signing, ?string $subject, string $application, array $payload, ?string $correlation): array
     {
         $endpoint = $entry['endpoint'] ?? null;
         $issuer = config('delegated-access.issuer');
@@ -239,7 +301,7 @@ final class DelegatedAccessTransport
                 throw new DelegatedAccessException('invalid_configuration');
             }
             $correlation ??= bin2hex(random_bytes(32));
-            $assertion = $this->assertions->issue($issuer, $actor->providerSubject(), $endpoint, $application, $body, $keyId, $key, $correlation);
+            $assertion = $this->assertions->issue($issuer, $subject ?? $issuer, $endpoint, $application, $body, $keyId, $key, $correlation);
         } catch (DelegatedAccessException $exception) {
             throw $exception;
         } catch (Throwable) {
@@ -318,22 +380,21 @@ final class DelegatedAccessTransport
     }
 
     /**
-     * Guzzle options that bound the response under either of its handlers.
+     * Guzzle options that bound the response, in time and in size.
      *
-     * The stream handler (selected when allow_url_fopen is on) streams lazily, so the bounded read
-     * in exchange() applies. Curl buffers the body first, so a declared oversize body is refused
-     * from its headers, and the progress callback aborts a transfer the moment it passes the bound,
-     * declared or not. No handler-specific option is sent: current Guzzle refuses
-     * CURLOPT_MAXFILESIZE in `curl`, which failed every exchange on hosts without allow_url_fopen
-     * before it reached the network.
+     * Buffered, so Guzzle uses curl, which bounds the exchange as a whole; its stream handler bounds
+     * each step, so a server that trickles its answer could outlast the timeout. A declared oversize
+     * body is refused from its headers, and the progress callback aborts a transfer once it passes
+     * the bound, declared or not. Undecoded, so that bound holds for what is buffered. No
+     * handler-specific option is sent: current Guzzle refuses CURLOPT_MAXFILESIZE in `curl`.
      *
      * @return array<string, mixed>
      */
     public static function requestOptions(): array
     {
         return [
-            'stream' => true,
-            'read_timeout' => 1,
+            'stream' => false,
+            'decode_content' => false,
             'on_headers' => static function (ResponseInterface $headers): void {
                 $declared = $headers->getHeaderLine('Content-Length');
                 if ($declared !== '' && (! ctype_digit($declared) || (int) $declared > DelegatedContract::MAX_RESPONSE_BYTES)) {
@@ -350,53 +411,42 @@ final class DelegatedAccessTransport
 
     private function exchange(string $endpoint, #[\SensitiveParameter] string $assertion, string $body, string $application, array $payload, bool $write): array
     {
-        $deadline = $this->clock->now() + 10;
+        $eligibility = $payload['operation'] === DelegatedContract::ELIGIBILITY;
+        $seconds = $eligibility ? self::ELIGIBILITY_SECONDS : $this->seconds;
+        $deadline = $this->clock->now() + $seconds;
         try {
-            // Never retry writes or follow redirects. Read at most the contract bound.
-            $response = Http::connectTimeout(3)->timeout(10)->withoutRedirecting()
+            // Never retry writes or follow redirects. The answer is not decoded, so ask for it plain.
+            $response = Http::connectTimeout(min(3, $seconds))->timeout($seconds)->withoutRedirecting()
                 ->withOptions(self::requestOptions())
-                ->withHeaders(['Authorization' => 'Bearer '.$assertion, 'Accept' => 'application/json'])
+                ->withHeaders(['Authorization' => 'Bearer '.$assertion, 'Accept' => 'application/json', 'Accept-Encoding' => 'identity'])
                 ->withBody($body, 'application/json')->post($endpoint);
         } catch (Throwable) {
             throw new DelegatedAccessException($write ? 'unknown_outcome' : 'unavailable');
         }
-        $stream = $response->toPsrResponse()->getBody();
+        // Without curl, Guzzle falls back to its stream handler, which can overrun the timeout.
+        if ($this->clock->now() >= $deadline) {
+            throw new DelegatedAccessException($write ? 'unknown_outcome' : 'invalid_response');
+        }
+        if (in_array($response->status(), [403, 404, 409, 422], true)) {
+            throw new DelegatedAccessException(match ($response->status()) {
+                403, 404 => 'not_authorized',
+                409 => 'revision_conflict',
+                422 => 'invalid_request',
+            }, $response->status());
+        }
+        if (! $response->successful() || ($eligibility && $response->status() !== 200)) {
+            throw new DelegatedAccessException($write ? 'unknown_outcome' : 'unavailable');
+        }
         try {
-            if ($this->clock->now() >= $deadline) {
-                throw new DelegatedAccessException($write ? 'unknown_outcome' : 'invalid_response');
+            $bytes = $response->body();
+            // The progress callback may not see the last bytes of a transfer.
+            if (strlen($bytes) > DelegatedContract::MAX_RESPONSE_BYTES) {
+                throw new DelegatedAccessException('invalid_response');
             }
-            if (in_array($response->status(), [403, 404, 409, 422], true)) {
-                throw new DelegatedAccessException(match ($response->status()) {
-                    403, 404 => 'not_authorized',
-                    409 => 'revision_conflict',
-                    422 => 'invalid_request',
-                }, $response->status());
-            }
-            if (! $response->successful()) {
-                throw new DelegatedAccessException($write ? 'unknown_outcome' : 'unavailable');
-            }
-            try {
-                $bytes = '';
-                while (! $stream->eof() && strlen($bytes) <= DelegatedContract::MAX_RESPONSE_BYTES) {
-                    if ($this->clock->now() >= $deadline) {
-                        throw new DelegatedAccessException('invalid_response');
-                    }
-                    $chunk = $stream->read(min(8192, DelegatedContract::MAX_RESPONSE_BYTES + 1 - strlen($bytes)));
-                    if ($this->clock->now() >= $deadline || ($chunk === '' && ! $stream->eof())) {
-                        throw new DelegatedAccessException('invalid_response');
-                    }
-                    $bytes .= $chunk;
-                }
-                if ($this->clock->now() >= $deadline || strlen($bytes) > DelegatedContract::MAX_RESPONSE_BYTES) {
-                    throw new DelegatedAccessException('invalid_response');
-                }
 
-                return $this->contract->response(json_decode($bytes, true, 64, JSON_THROW_ON_ERROR), $application, $payload['operation'], $payload['subject'] ?? null, DelegatedContract::VERSION_3);
-            } catch (Throwable) {
-                throw new DelegatedAccessException($write ? 'unknown_outcome' : 'invalid_response');
-            }
-        } finally {
-            $stream->close();
+            return $this->contract->response(json_decode($bytes, true, 64, JSON_THROW_ON_ERROR), $application, $payload['operation'], $payload['subject'] ?? null, DelegatedContract::VERSION_3);
+        } catch (Throwable) {
+            throw new DelegatedAccessException($write ? 'unknown_outcome' : 'invalid_response');
         }
     }
 

@@ -186,7 +186,7 @@ AUTH_MANAGER_DELEGATED_ACCESS_APPLICATIONS=example-app|https://app.example.test/
   otherwise. A malformed value refuses every delegated call, like a malformed `APPLICATIONS`.
 - `KEY_ID` and `PRIVATE_KEY_PATH` are the instance-wide fallback, for reads of an application
   without its own entry. Leave them unset once every application has one.
-- `APPLICATIONS` is a comma-separated list of `key|https://endpoint|contract_version`
+- `APPLICATIONS` is a comma-separated list of `key|https://endpoint|contract_version[|eligibility]`
   entries, for example
   `example-app|https://app.example.test/application-access|3,other-app|https://other.example.test/application-access|3`.
   Each key must match the registry key format and appear once. Each endpoint must be the
@@ -194,6 +194,8 @@ AUTH_MANAGER_DELEGATED_ACCESS_APPLICATIONS=example-app|https://app.example.test/
   The version must be `3`, the only contract version the provider speaks; it is never
   negotiated. An entry naming `1` or `2` makes the whole map malformed (see
   [the history](#history-the-move-to-contract-version-3)). Empty or unset means no applications.
+  Add `|eligibility` only for an application that
+  [decides who may use its APIs](#let-the-application-decide-who-may-use-its-apis).
 
 - `WRITES_APPLICATIONS` is the comma-separated list of application keys whose writes are on.
   `WRITES_ENABLED` is the instance-wide switch, and an application is writable only when both
@@ -277,6 +279,34 @@ normally does:
 ```sh
 php artisan config:cache
 ```
+
+### Let the application decide who may use its APIs
+
+For an API whose catalog policy is `user_access: application`, the provider asks the application before it
+issues a token ([design](api-authorization.md#application-owned-eligibility-user_access-application)).
+Turn it on in this order:
+
+1. Deploy the application with its eligibility handler, on the delegated access endpoint it already has.
+2. Make sure the application has its own entry in `KEYS`; the instance-wide key is never used for this.
+3. Add `|eligibility` to its `APPLICATIONS` entry:
+   `example-app|https://app.example.test/application-access|3|eligibility`. Check it and rebuild the
+   configuration cache. `--show` lists it as `3 + eligibility`.
+   A provider release from before this feature refuses the whole map over a fourth field, so remove it
+   before rolling back to one.
+4. Set `AUTH_MANAGER_API_CACHE_STORE` to a dedicated Redis store that evicts, so a burst of refreshes is one
+   question. Leave it unset to ask every time. It must not be the `database`, a `file` store or the store
+   that holds rate limits.
+5. Set `user_access` to `application` in the catalog, rebuild and run `php artisan auth-manager:apis:check`.
+   It fails when delegated access is off, the entry lacks `eligibility` or the application has no key.
+   This changes who decides, so existing connections end and clients connect again.
+
+While the application cannot answer, new connections and refreshes wait: the provider answers 503 and keeps
+existing refresh tokens usable. A new personal token is refused with a 422 and a message instead, and
+the person submits the form again. The log names the application and the outcome once a
+minute. `AUTH_MANAGER_API_ELIGIBILITY_PER_MINUTE` (600) bounds the questions to one application; the
+application's own limit on them should not be lower.
+
+To go back, change the catalog policy first, then remove `|eligibility`.
 
 ### Rotate an application's key
 
@@ -415,7 +445,8 @@ the designated emergency administrator and real consumer lifecycle acceptance.
   provider, then check and rebuild the configuration cache.
 - **Stop delegated access:** set `AUTH_MANAGER_DELEGATED_ACCESS_ENABLED=false` on the provider,
   or remove the application's entry from `AUTH_MANAGER_DELEGATED_ACCESS_APPLICATIONS`, then
-  check and rebuild the configuration cache. On the application, set
+  check and rebuild the configuration cache. Either also stops tokens for its APIs under
+  `user_access: application`; change that policy first. On the application, set
   `DELEGATED_ACCESS_ENABLED=false` and rebuild its configuration.
 - **A malformed value disabled delegated access:** restore the previous value, run
   `php artisan auth-manager:delegated-access:check`, and rebuild the configuration cache.

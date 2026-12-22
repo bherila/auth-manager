@@ -2,11 +2,14 @@
 
 namespace BWH\AuthManager\Services\ApiAuthorization;
 
+use Firebase\JWT\JWK;
 use Firebase\JWT\JWT;
 use Illuminate\Support\Facades\File;
 use Laravel\Passport\Passport;
 use Lcobucci\JWT\Encoding\JoseEncoder;
 use RuntimeException;
+use stdClass;
+use Throwable;
 
 /**
  * A public index updated by atomic rename, and one private file per key.
@@ -100,6 +103,33 @@ final class ApiSigningKeys
             }
         }
         throw new RuntimeException('No active API signing key.');
+    }
+
+    /**
+     * The claims of an API token this provider signed with a published key, or null.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function verify(string $token): ?array
+    {
+        $published = $this->published();
+        if ($published === [] || strlen($token) > 8192) {
+            return null;
+        }
+        $headers = new stdClass;
+        $prior = JWT::$timestamp;
+        JWT::$timestamp = now()->timestamp;
+        try {
+            $claims = JWT::decode($token, JWK::parseKeySet(['keys' => $published], 'RS256'), $headers);
+            $claims = json_decode(json_encode($claims, JSON_THROW_ON_ERROR), true, 8, JSON_THROW_ON_ERROR);
+        } catch (Throwable) {
+            return null;
+        } finally {
+            JWT::$timestamp = $prior;
+        }
+
+        return ($headers->typ ?? null) === 'at+jwt' && ($headers->alg ?? null) === 'RS256'
+            && is_array($claims) && ($claims['iss'] ?? null) === config('auth-manager.issuer') ? $claims : null;
     }
 
     private function update(callable $change): void

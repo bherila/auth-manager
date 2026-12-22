@@ -15,9 +15,20 @@ final class ApiGrant extends Model
     {
         return [
             'authentication' => 'array',
+            'scopes' => 'array',
             'credential_version' => 'integer',
             'recovery_epoch' => 'integer',
             'expires_at' => 'immutable_datetime',
         ];
+    }
+
+    /**
+     * The scopes this grant carries. Grants made before consent records carried only the connection scope.
+     *
+     * @return list<string>
+     */
+    public function grantedScopes(): array
+    {
+        return $this->scopes ?? ['mcp:use'];
     }
 }

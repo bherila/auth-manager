@@ -5,8 +5,11 @@ Every signed-in provider page shares one frame:
 - A top bar with the provider's name, the **application switcher**, the account, and sign out.
 - A sidebar of the provider's own pages. **You**: your applications, account and security, and
   application access where delegated access and registry launch are both on. **Administration**, for provider
-  administrators only: People, Groups, Applications, Audit log, Identity lifecycle and Mail delivery.
+  administrators only: People, Groups, Applications, API clients, Audit log, Identity lifecycle and Mail delivery.
   On a narrow screen the sidebar opens from the menu button.
+
+Connected agents and API tokens belong to account and security: its page links to them where the
+[agent flow](agent-pilot.md) is on, and each links to the other.
 
 Someone who came from an application gets a **Back to {application}** link at the top of the
 sidebar. It opens that application's registered launch URL, and only for an application the person

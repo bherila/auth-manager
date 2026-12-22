@@ -20,9 +20,7 @@ use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\CurlHandler;
 use GuzzleHttp\HandlerStack;
-use GuzzleHttp\Psr7\FnStream;
 use GuzzleHttp\Psr7\Response;
-use GuzzleHttp\Psr7\Utils;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Http\Client\ConnectionException;
@@ -330,7 +328,7 @@ class DelegatedAccessTransportTest extends TestCase
         }
     }
 
-    public function test_response_size_bound_is_enforced_before_the_body_is_read_under_either_handler(): void
+    public function test_response_size_bound_is_enforced_while_the_body_arrives(): void
     {
         $transport = app(DelegatedAccessTransport::class);
         Http::swap(new Factory);
@@ -372,7 +370,7 @@ class DelegatedAccessTransportTest extends TestCase
     public function test_the_selected_http_handler_accepts_the_transport_options(): void
     {
         // Http::fake replaces Guzzle's handler, so only an unfaked send shows that the handler
-        // Guzzle selects for a streamed request accepts these options. A closed local port makes
+        // Guzzle selects accepts these options. A closed local port makes
         // the attempt fail as a connection failure; a rejected option never reaches the network.
         config(['delegated-access.applications.example-app.endpoint' => 'https://127.0.0.1:1/access']);
         $events = app('events');
@@ -385,7 +383,7 @@ class DelegatedAccessTransportTest extends TestCase
         $this->assertSame(1, $failures, 'The request must reach a connection attempt rather than be rejected by the HTTP handler.');
     }
 
-    public function test_slow_response_cannot_extend_absolute_deadline_and_is_closed(): void
+    public function test_an_answer_after_the_deadline_is_not_used(): void
     {
         foreach (['read', 'update'] as $operation) {
             $clock = new class extends TransportClock
@@ -398,27 +396,17 @@ class DelegatedAccessTransportTest extends TestCase
                 }
             };
             $this->app->instance(TransportClock::class, $clock);
-            $closed = false;
-            $body = Utils::streamFor(json_encode(['contract_version' => 3, 'application' => 'example-app', 'operation' => $operation,
-                'subject' => 'target-a', 'provisioned' => false, 'revision' => null, 'access' => null,
-                'allowed_edits' => ['application_admin' => false, 'workspaces' => false, 'provision' => false, 'remove' => false]], JSON_THROW_ON_ERROR));
-            $stream = FnStream::decorate($body, [
-                'read' => function (int $length) use ($body, $clock): string {
-                    $clock->elapsed = 11;
-
-                    return $body->read($length);
-                },
-                'close' => function () use (&$closed, $body): void {
-                    $closed = true;
-                    $body->close();
-                },
-            ]);
             Http::swap(new Factory);
-            Http::fake(fn () => Http::response($stream));
+            Http::fake(function () use ($clock, $operation) {
+                $clock->elapsed += 10;
+
+                return Http::response(['contract_version' => 3, 'application' => 'example-app', 'operation' => $operation,
+                    'subject' => 'target-a', 'provisioned' => false, 'revision' => null, 'access' => null,
+                    'allowed_edits' => ['application_admin' => false, 'workspaces' => false, 'provision' => false, 'remove' => false]]);
+            });
             $input = $operation === 'update' ? $this->update('revision-initial') : ['operation' => 'read', 'subject' => 'target-a'];
             $this->refused(fn () => app(DelegatedAccessTransport::class)->send($this->request, 'example-app', $input),
                 $operation === 'update' ? DelegatedAccessTransport::STILL_UNKNOWN : 'invalid_response', 503);
-            $this->assertTrue($closed);
         }
     }
 

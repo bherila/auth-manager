@@ -7,6 +7,7 @@ use BWH\AuthManager\Models\InvitationAcceptanceCode;
 use BWH\AuthManager\Models\TestLoginTicket;
 use BWH\AuthManager\Models\TrustedDevice;
 use BWH\AuthManager\Services\ApiAuthorization\AgentCredentials;
+use BWH\AuthManager\Services\ApiAuthorization\PersonalTokens;
 use Closure;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Artisan;
@@ -24,6 +25,9 @@ final class ProviderSchedule
         $schedule->call(static fn () => $within(static function (): void {
             if (Schema::hasTable('api_agents')) {
                 AgentCredentials::prune();
+            }
+            if (Schema::hasTable('api_personal_tokens')) {
+                PersonalTokens::prune();
             }
         }))->name('auth-manager:prune-api-agents')->hourly()->withoutOverlapping();
 

@@ -1,6 +1,7 @@
 <?php
 
 use BWH\AuthManager\Services\ApiAuthorization\ApiCatalog;
+use BWH\AuthManager\Services\ApiAuthorization\ApiIntrospectionCredentials;
 use BWH\AuthManager\Support\AuthManagerProfile;
 use BWH\AuthManager\Support\Mount;
 use BWH\AuthManager\Support\TestLoginAddresses;
@@ -233,10 +234,27 @@ return [
     ],
     'issuer' => $issuer,
     'api_agents' => $signInSetting('AUTH_MANAGER_API_AGENTS', false),
-    'api_catalog' => ApiCatalog::load(
+    // AUTH_MANAGER_APIS_DISABLED is a kill switch: comma-separated API keys, refused until removed.
+    'api_catalog' => ApiCatalog::switchOff(ApiCatalog::load(
         $issuer, env('AUTH_MANAGER_API_CATALOG'), env('AUTH_MANAGER_API_CATALOG_JSON'),
         $profile === AuthManagerProfile::ResourceServer ? $resource : null,
-    ),
+    ), env('AUTH_MANAGER_APIS_DISABLED')),
+    // One introspection credential per API, JSON keyed by client ID: {"api", "secret_sha256"}.
+    // Create entries with `auth-manager:apis:introspection-credential`; never put them in the catalog.
+    'api_introspection' => [
+        'credentials' => ApiIntrospectionCredentials::load(env('AUTH_MANAGER_API_INTROSPECTION_CREDENTIALS')),
+        'per_minute' => (int) env('AUTH_MANAGER_API_INTROSPECTION_PER_MINUTE', 600),
+    ],
+    // Applications that decide who may use their APIs (`user_access: application`).
+    'api_eligibility' => [
+        // Keeps an allowance for 60 seconds, for refreshes only. A dedicated Redis store, never
+        // `database` or `file`, and not the limiter's store; unset means every refresh asks.
+        'cache_store' => env('AUTH_MANAGER_API_CACHE_STORE') ?: null,
+        'per_minute' => (int) env('AUTH_MANAGER_API_ELIGIBILITY_PER_MINUTE', 600),
+    ],
+    // Comma-separated client fingerprints refused at registration, copied from the API clients page.
+    // Read by ClientFingerprint, which ignores an entry that isn't one.
+    'api_denied_clients' => (string) env('AUTH_MANAGER_API_DENIED_CLIENTS', ''),
     'resource' => $resource,
     'scopes' => $profile->scopes(),
     'resource_required_scopes' => $profile->resourceRequiredScopes(),

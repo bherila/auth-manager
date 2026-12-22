@@ -92,6 +92,8 @@ class AppServiceProvider extends ServiceProvider
     {
         // Accounts are found by address the way the directory keeps addresses unique.
         Auth::provider(EmailKeyUserProvider::DRIVER, static fn ($app, array $config): EmailKeyUserProvider => new EmailKeyUserProvider($app['hash'], $config['model']));
+        // A coarse per-address bound; the per-credential budget is applied after authentication.
+        RateLimiter::for('auth-manager.api-introspection', static fn (Request $request): Limit => Limit::perMinute(6000)->by('api-introspection-ip:'.$request->ip()));
         RateLimiter::for('auth-manager.registration-ip', static fn (Request $request): Limit => Limit::perMinute(30)->by('registration-ip:'.$request->ip()));
         RateLimiter::for('auth-manager.email-code', static function (Request $request): array {
             $blocked = static fn (Request $request, array $headers) => response()->json([

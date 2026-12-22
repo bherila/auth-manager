@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "1735d5b1eeaf66508861f41853f438a8",
+    "content-hash": "3813546c22ea7fe3cac98a6c29dbd53c",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -159,16 +159,16 @@
         },
         {
             "name": "bherila/auth-laravel",
-            "version": "v0.34.11",
+            "version": "v0.35.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/auth-laravel.git",
-                "reference": "cfaf552e736473dba5639e2912a6e152fcf9077d"
+                "reference": "f62c2c3fcfdeac0514516d7cc4e58d6c99b5a232"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/cfaf552e736473dba5639e2912a6e152fcf9077d",
-                "reference": "cfaf552e736473dba5639e2912a6e152fcf9077d",
+                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/f62c2c3fcfdeac0514516d7cc4e58d6c99b5a232",
+                "reference": "f62c2c3fcfdeac0514516d7cc4e58d6c99b5a232",
                 "shasum": ""
             },
             "require": {
@@ -220,8 +220,7 @@
                 "issues": "https://github.com/bherila/auth-laravel/issues",
                 "source": "https://github.com/bherila/auth-laravel"
             },
-            "time": "2026-12-21T21:01:04+00:00",
-            "published-time": "2026-12-21T23:15:00+00:00"
+            "time": "2026-12-22T06:40:24+00:00"
         },
         {
             "name": "brick/math",

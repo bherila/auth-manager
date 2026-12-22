@@ -2,8 +2,9 @@
 
 **Status: Approved (owner, 2026-10-27)**, after an independent adversarial review (see Review dispositions). The sign-in authentication
 context (P2, except catalog requirements) and the catalog loader, checker and
-public metadata (P1) and the API signing key set (P3) are implemented.
-An opt-in pilot issues tokens for connection-only MCP resources.
+public metadata (P1), the API signing key set (P3), consent records (P5), refresh lineages (P6), application-owned eligibility (P6a), per-API introspection (P8), personal tokens (P9), and P7's API kill switch and the person's own side of connections are implemented.
+An opt-in pilot issues tokens for MCP resources under every user-access policy; P5's
+first-party skip waits for static API clients, which no flow issues yet.
 The wider catalog rollout below remains planned. This replaces the direction of #68
 (retire the `resource` profile): its pieces become the starting point instead.
 
@@ -186,7 +187,10 @@ parsed at all disables API authorization for the instance.
    during `config:cache`, so a running release serves exactly the catalog it was activated
    with; changing it is a configuration rebuild, never a database or host-panel edit.
 4. `php artisan auth-manager:apis:check` validates the file in release-time mode and is run
-   by the release before activation. At runtime the load rules above apply: a disabled API is
+   by the release before activation. It also recomputes each fragment's digest from the entry's name,
+   default resource, resources (aliases left out) and scopes, and fails on a mismatch, so a hand-edited
+   fragment is caught. The switch, policy and aliases are the instance's and are not covered.
+   At runtime the load rules above apply: a disabled API is
    refused at the authorization endpoint with `temporarily_unavailable` and at the token and
    introspection endpoints with HTTP 503 and `Retry-After`, reported once without the value.
    Sign-in keeps working. This mirrors the delegated-access map.
@@ -206,11 +210,12 @@ application's registry is guaranteed.
 
 ### Drift detection
 
-Three independent checks, because each catches a different drift:
+Independent checks, because each catches a different drift:
 
 | Drift | Detected by |
 | --- | --- |
 | Application registry changed, fragment not regenerated | Application CI `--check` |
+| Fragment edited by hand in the instance catalog | `auth-manager:apis:check`, by its digest |
 | Fragment regenerated, instance catalog not updated (or the reverse) | The relying package's `verify` command, run after each application deploy and daily: it fetches the provider's public per-API catalog (`GET /.well-known/api-catalog/{api}`, names, descriptions, resources, scopes and the fragment digest; no policy, no secrets) and compares it with what the application generates |
 | Catalog validates but the resource is not actually served | `auth-manager:apis:check --live` fetches each resource's RFC 9728 document and requires its `resource` to match and its `authorization_servers` to name this issuer |
 
@@ -328,8 +333,31 @@ federation window suspends refresh without consuming the token.
   the consent still covers the scopes, the person still satisfies the API's `user_access`
   policy (for `application`, by asking the application; section 3), and the API is enabled. The refreshed token keeps the original `auth_time`, `amr`
   and `acr`: refreshing is not re-authenticating.
+- **Which refusals end the lineage.** Reuse, a changed credential generation or recovery
+  epoch and a revoked or no longer covering consent delete it. So do the catalog changes a
+  connection stands on: the API's application or `user_access`, the resource's `requires`,
+  removal of a scope it carries, and an absolute lifetime it has already passed. Other catalog
+  edits (the fragment block, other resources and aliases, scopes it does not carry, lifetimes)
+  leave it alone. A
+  suspended account, an expired federation window, a paused application or withdrawn
+  `granted` access refuse with `invalid_grant` without consuming the token, so the same
+  refresh token works again once the condition clears, until the idle or absolute limit.
+  An application's own refusal under `user_access: application` deletes it (section 3).
+  Reuse is audited (`api_grant_reuse_revoked`, with whether a code or a refresh token was
+  replayed).
+- **Lineage cutover (decided).** Every API grant has been a lineage since the pilot's first
+  release: the grant row is the lineage and each rotated refresh digest stays recorded
+  against it until the grant ends. No earlier refresh token is adopted. Passport refresh
+  tokens, including the synthesized legacy API's, are retired: the API token endpoint refuses
+  their format, and moving such an API to RFC 9068 tokens is a release with a reconnect
+  (section 6).
+- **The application is asked before the transaction, never inside it.** The transaction locks
+  the person, the client and the lineage, and may be retried. So a refresh that would otherwise
+  succeed asks first, then repeats every check under lock and applies the answer only to the
+  question that was asked. A spent token is never asked about: it revokes the lineage even
+  while the application is down. If the grant changed in between, the answer is dropped (503).
 - When the provider cannot decide (the application's eligibility answer is unavailable, the
-  API is disabled by a catalog error), the token endpoint answers HTTP 503 with `Retry-After`
+  API is disabled by a catalog error or switched off), the token endpoint answers HTTP 503 with `Retry-After`
   rather than an OAuth error code, and the refresh token is not consumed. Clients are expected
   to keep their refresh token on a 5xx; that is an interoperability test for each major client
   (section 10), because a client that discards it on 5xx would be forced to reconnect.
@@ -506,8 +534,9 @@ authentication).
   registration when they reconnect, so a ceiling frozen at registration turns every scope
   added to the catalog later into `invalid_scope` before sign-in for every existing
   connector. Some clients then report that as an opaque setup error, which has caused a real
-  outage on a relying application. Scopes the client asked for at registration are recorded
-  for display only. Removing a scope from the catalog takes effect at the next refresh;
+  outage on a relying application. The registration response repeats the scopes the client
+  named; one that named none gets no `scope`, because a list of every API's scopes would make it
+  ask one API for all of them. Removing a scope from the catalog takes effect at the next refresh;
   adding one needs fresh consent, never a re-registration or an operator repair.
 
 ### User-scoped dynamic registrations
@@ -527,13 +556,15 @@ person who completes an authorization with it**:
   the exchange with `invalid_grant`.
 - **Only the owner afterwards.** Authorization by anyone else is refused before consent, with a
   provider page saying the connection belongs to another account and the client should
-  connect again, and `error=access_denied` to the client.
+  connect again, and `error=access_denied` to the client. Implemented: the page's button
+  returns the error, so the person reads the reason first.
 - **Other people's pending consents are removed.** Consent is recorded when a person approves,
   before the code exchange. When the owner is set, consents other people gave the same
   registration are deleted with their unexchanged codes, so only the owner's remains.
 - **Per-person caps:** at most 25 bound dynamic registrations per person per instance. Binding
   a further one is refused with a page linking to the connections list; nothing is revoked
-  silently.
+  silently. Implemented at authorization, before consent. The exchange checks again and
+  answers `invalid_grant` if the last place was taken in between.
 - **Fingerprints group; they never merge.** A registration's fingerprint is its `software_id`
   when present, otherwise its normalized `client_name`, plus its sorted redirect URIs (loopback
   ports excluded) and token-endpoint auth method. Hosted clients register one client per server
@@ -541,13 +572,18 @@ person who completes an authorization with it**:
   with one fingerprint (for example one per API). The fingerprint is therefore used only to
   group the connections page, aggregate administrator views, count per-person caps and apply
   the denylist. Binding never deletes, revokes or folds another registration, and consent never
-  moves between clients.
+  moves between clients. Implemented for the administrator views and the denylist. The method is
+  always `none`, since every dynamic client is registered public. A `software_id` that is not a
+  string of up to 255 printable characters counts as absent.
 - **Clean-up of idle duplicates:** a registration a person owns that has had no live lineage
   for 7 days, while they own another with the same fingerprint that has one, is deleted and
   audited (`dynamic_client_pruned`). Any bound registration with no live lineage for 30 days is
   deleted the same way. Returning an existing `client_id` at registration is rejected:
   anonymous callers would then share one unbound registration, and the first to bind would
-  take it from the others.
+  take it from the others. Implemented: the 30-day rule, hourly, in batches of 500 with one
+  audit event per registration (the person, the client ID and the reason `idle`). The
+  seven-day rule is not implemented yet. Expired unbound registrations have no owner and are
+  not audited.
 
 **Why binding cannot be used to steal tokens.** Binding needs a valid authorization code
 delivered to one of the registration's redirect URIs (fixed at registration) and the PKCE
@@ -599,7 +635,10 @@ subset of X it allows now, or none, with a reason code.
 - At every refresh, before a new access token is issued. A positive answer may be cached for
   at most 60 seconds per (subject, API, scope set), so a burst of refreshes is one call; a
   negative answer is never cached.
-- When a person creates a personal token for the API.
+- When a person approves the consent screen, which may be ten minutes old. Declining asks
+  nothing, and nor does the code exchange that follows.
+- When a person creates a personal token for the API, for the scopes they chose. Listing the
+  offered APIs asks nothing.
 
 **Never from introspection.** Introspection is called by the API's own application, so asking
 that application's eligibility endpoint from inside it would be a call back into the caller,
@@ -621,6 +660,13 @@ absolute lifetime while every call is refused.
 | None allowed, or a `requires` scope (such as the connection scope) withheld | No consent offered (below) | `invalid_grant`; the lineage is revoked and audited (`api_eligibility_revoked`) |
 | No usable answer (timeout, error, malformed, or not matching the request it answers) | "Temporarily unavailable" page; no consent, no code | HTTP 503 with `Retry-After`; the refresh token is **not** consumed and the lineage is kept, so a later refresh can succeed |
 
+If the answer at approval no longer covers what the screen showed, the person sees the screen
+again with what is left, or the page for a refusal. A personal token is never narrowed: a
+withheld scope refuses its creation, and so does the lack of a usable answer.
+
+Only a valid answer refuses anyone. Every other status, 403, 404 and 429 included, a timeout, a
+malformed or mismatched answer and a provider-side misconfiguration are all "no usable answer".
+
 Narrowing never widens: if the application later allows more, the client gets it only through
 a new authorization and consent. Narrowing below a resource's `requires` set is treated as
 ineligible rather than issuing a token the resource would refuse.
@@ -628,8 +674,9 @@ ineligible rather than issuing a token the resource would refuse.
 **When eligibility fails at authorize** the provider shows its own page, not a consent
 screen: "Your account does not have access to *API* in *Application*. Ask its administrator."
 The reason code (`not_provisioned`, `not_permitted`, `suspended`) selects fixed provider copy;
-application-supplied text is never rendered. One button returns to the client with
-`error=access_denied`. Nothing is recorded as consent.
+application-supplied text is never rendered. One button, bound to the session and usable once
+like the consent form, returns to the client with `error=access_denied`. Nothing is recorded
+as consent.
 
 **Transport: reuse the signed application-access channel.** The provider already signs
 requests to each application with that application's own key (`application-access+jwt`:
@@ -641,13 +688,15 @@ in deployment configuration, never follows redirects, bounds the response and fa
 invitation application, because refresh happens without a provider session; the actor is the
 provider itself, and the subject is a parameter. It ships as an additive contract revision
 that an application opts into by naming it in its delegated-access entry; an API with
-`user_access: application` whose application has not opted in fails catalog validation.
+`user_access: application` whose application has not opted in, or has no signing key of its
+own, fails `apis:check`; at run time it issues nothing. The instance-wide fallback key never
+signs this question, and the assertion's subject is its issuer.
 
 Requests are signed; **responses are not**. Their trust rests on TLS to an endpoint pinned in
 deployment configuration, no redirects, a bounded body, and the contract's echo rule: an
 answer must repeat the operation, subject, API and request nonce it answers, or it is
-unusable. The deadline is a transport parameter per operation (`deadline_ms`), two seconds for
-`eligibility` because it sits on the token endpoint, against ten for writes.
+unusable. The deadline depends on the operation: two seconds in all, connection included, for
+`eligibility` because it sits on the token endpoint, against ten for the others.
 
 **Rejected: the application pushes an eligible-subjects list.** It needs a new authenticated
 write endpoint at the provider (runtime state an application credential can change, which the
@@ -664,9 +713,9 @@ flow is unaffected.
 
 ## 4. Consent and grants
 
-**Record.** A new `api_consents` row per (subject, client, API): consented scopes, first and
-last granted, last used, revoked. Passport keeps tokens; the consent row is the durable
-decision that tokens descend from.
+**Record.** A new `api_consents` row per (subject, client, API): consented scopes, the scopes
+approved at each redirect URI, first and last granted, last used, revoked. Passport keeps
+tokens; the consent row is the durable decision that tokens descend from.
 
 **Flow.** At `/oauth/authorize` the provider resolves `resource` to one resource of one API
 (several resources is `invalid_target`; no resource is a sign-in request for a static client
@@ -674,7 +723,10 @@ and, for a dynamic client, is refused unless the instance's `omitted_resource_ap
 section 3), checks
 `user_access` (for `application`, the scopes the application allows become the ceiling, and an
 ineligible person sees no consent; section 3), applies the scope ceiling, and shows consent unless an unrevoked consent
-already covers every requested scope. The screen shows the API's name, its application, the
+already covers every requested scope at the exact redirect URI requested. A registration may list
+redirect URIs on unrelated hosts, so an approval says nothing about the others, and scopes approved
+at one are never combined with another's. A loopback redirect always asks, because any program on
+the person's computer can receive it (RFC 8252 section 8.6). The screen shows the API's name, its application, the
 client's name, the "registered automatically" warning and redirect host for dynamic clients,
 and each scope's catalog description, with `sensitive` and `connection` scopes called out.
 Consent is all-or-nothing in v1; deselecting individual scopes is rejected because clients
@@ -695,6 +747,10 @@ and it registers again if the person reconnects. Access tokens already issued re
 until `exp` (at most five minutes); operations requiring a `sensitive` scope refuse within the
 status check's cache.
 
+Implemented at `/oauth/agents/connections`. Account settings links to it while the agent flow is
+on, and to `/settings/api-tokens` while an enabled API offers personal tokens; the two pages link
+to each other on the same terms.
+
 **Administration.** Directory administrators see dynamic registrations as aggregates, not
 rows: per fingerprint (`software_id` or client name), the number of bound registrations,
 people with live connections, unbound registrations pending expiry, and registrations in the
@@ -702,7 +758,22 @@ last day. From an aggregate they can drill into one person's connections, revoke
 under a fingerprint, or add it to a deployment-configured denylist that refuses its future
 registrations. They can also list and revoke a person's connections. An API can be switched
 off by `AUTH_MANAGER_APIS_DISABLED=<key>,…` in deployment configuration as a kill switch;
-that refuses authorization, refresh and introspection for it at once.
+that refuses authorization, refresh, introspection, and personal-token creation and use for it
+at once, and drops it from its public catalog document and the offered scopes.
+
+The administrator views, revocation and `AUTH_MANAGER_API_DENIED_CLIENTS` are implemented, at
+`/admin/api-clients` and `/admin/users/{id}/api-access` ([operator guide](agent-pilot.md#administration)).
+The page shows each entry's fingerprint, a SHA-256, which is what the denylist takes; a denied
+client gets `invalid_client_metadata`. Revoking a fingerprint deletes its registrations, and is
+audited once with its counts (`api_clients_revoked`).
+
+The kill switch is implemented. It acts like `enabled: false` in the catalog entry, without
+editing the catalog. No lineage, consent or personal token ends because of it: refresh and
+introspection answer 503 with `Retry-After`, an approval in flight answers 503 and can be sent
+again, and everything resumes when the key is removed, within its own idle, absolute or expiry
+limit. One thing still ends a lineage while the API is off: a replayed code or refresh token,
+because a replay is evidence of theft whatever the API's state. A key that is malformed or that the
+catalog does not define switches nothing off, itself or anything else, and `apis:check` reports it.
 
 **What revocation does to outstanding JWTs.** Nothing directly: they remain valid until
 `exp`, at most the API's access-token TTL, because they are validated locally. Refresh fails
@@ -718,8 +789,14 @@ The account page says so ("may keep working for up to five minutes").
   API's personal-token ceiling, and a lifetime from its list. The secret is shown once,
   `Cache-Control: no-store`, with a recognisable prefix (`amp_`) so secret scanners find
   leaks.
+- Creating and revoking one is audited in the same transaction, as `api_token_created` and
+  `api_token_revoked`, with the API, token ID, scopes and expiry (and the chosen lifetime at
+  creation). The token, its hash and its name, which is the person's own text, are left out.
+  Revoking a token that is already gone or expired records nothing.
 - Bound to the API's `personal_tokens.resource`, which must be a resource that `requires`
-  no connection scope.
+  no connection scope. Any other scope it `requires` is in every token: the page checks it,
+  the issuer refuses a selection without it, and introspection answers inactive for a token
+  issued before the resource required it.
 - **Never a connection scope.** Enforced three times: the catalog validator refuses any
   connection scope in the personal-token ceiling or a personal-token resource that requires
   one; the issuer refuses one at creation; the relying guard refuses an introspection result
@@ -841,8 +918,12 @@ Provisioning that instance is an infrastructure prerequisite of P6a, P8, P9, L4 
 | Relying | Personal-token introspection results, keyed by token hash | 60 seconds active, 10 seconds inactive |
 | Relying | Current-status checks for operations requiring a `sensitive` scope, keyed by `jti` | 30 seconds |
 | Relying | JWKS (key set from the last successful fetch, also held in process memory) | 10 minutes, served stale up to 6 hours |
-| Provider | Application eligibility answers (allow only), keyed by subject, API and scope set | 60 seconds |
+| Provider | Application eligibility answers (allowances of every scope asked, for refreshes only), keyed by resource, subject and scope set | 60 seconds |
 | Provider | Short lookups whose source is the provider's own database | Up to 60 seconds |
+
+The provider's store is `AUTH_MANAGER_API_CACHE_STORE`. Unset, nothing is kept and every refresh
+asks the application. `apis:check` refuses a store kept in the database or files, and one that is
+also the limiter's.
 
 Pending authorization state and rate limiters are not caches of an authoritative source and
 are outside this section; they keep their existing stores.
@@ -875,8 +956,9 @@ Rules:
   personal-token call and each operation requiring a `sensitive` scope introspects, and each
   refresh under `user_access: application` calls the application. The provider bounds this
   with a rate limit per API introspection credential (and per application for eligibility
-  calls), kept in a limiter store that is not the cache store, so the bound holds during the
-  outage. Calls beyond it get 429, which the relying side treats as a source that cannot
+  calls, `AUTH_MANAGER_API_ELIGIBILITY_PER_MINUTE`, 600 by default, of which 30 for one person), kept in a limiter store that
+  is not the cache store, so the bound holds during the outage. An eligibility call beyond it is
+  not made and counts as no usable answer. Introspection beyond it gets 429, which the relying side treats as a source that cannot
   answer: sensitive operations and personal-token calls on a busy API are then refused until
   Redis returns, while ordinary JWT-validated calls are unaffected.
 - **The `database` and `file` cache stores are not configured for these caches**; the
@@ -957,12 +1039,12 @@ behind each provider capability.
 | P4 | RFC 9068 issuance for catalog APIs: resource→API resolution, per-resource ceilings, per-API TTL, authorization-response `iss`. | P1, P3 |
 | P5 | Consent store, consent screen from catalog text, `user_access` policy, first-party skip rule. | P4 |
 | P6 | Refresh rules: lineage reuse revocation, idle/absolute limits, refusal checks. Includes an explicit **lineage cutover** step: refresh tokens issued before lineages are recorded for an API are either assigned a lineage at their next refresh (with the credential generation and authentication context they already carry) or retired, chosen and tested before any lineage-dependent revocation is relied on. | P4 |
-| P6a | `user_access: application`: eligibility operation on the application-access channel, authorize-time check and no-consent page, refresh-time check with lineage revocation, scope narrowing. | P5, P6 |
-| P7 | Account connections page, administrator views, instance-wide client revocation, API kill switch. | P5 |
+| P6a | `user_access: application`: eligibility operation on the application-access channel, authorize-time check and no-consent page, refresh-time check with lineage revocation, scope narrowing, personal-token creation check. Implemented. | P5, P6 |
+| P7 | Account connections page, administrator views, instance-wide client revocation, API kill switch. Implemented. | P5 |
 | P8 | Per-API introspection credentials and `active` rules for API tokens, including `active: false` for another API's token; introspection never calls an eligibility endpoint. | P4 |
 | P9 | Personal tokens: issuance page, opaque format, introspection path, connection-scope refusals. | P8 |
 | P10 | DCR hardening: redirect rules, caps, pruning. | — |
-| P10a | User-scoped registrations: set-once owner at code exchange, removal of non-owner consents, owner-only authorization, per-person caps, fingerprint grouping and idle-duplicate clean-up, grouped connections page, administrator aggregates and denylist; tests that a dynamic client never receives a sign-in token on either profile. | P5, P10 |
+| P10a | User-scoped registrations: set-once owner at code exchange, removal of non-owner consents, owner-only authorization, per-person caps, fingerprint grouping (implemented) and idle-duplicate clean-up, grouped connections page, administrator aggregates and denylist (implemented with P7); tests that a dynamic client never receives a sign-in token on either profile. | P5, P10 |
 | P11 | Remove the synthesized catalog and the `resource` profile once unused. | migrations |
 | P12 | Local development instance: a Dockerfile and compose service that relying applications' development environments can run beside themselves, seeded from committed fixtures with a synthetic person, the application's sign-in client, its catalog fragment and a development-only signing key. All provider configuration comes from the environment the container is given; nothing on the host is edited by hand. | P1, P3 |
 
@@ -1073,7 +1155,7 @@ cache store a miss rather than a deny was reconciled with them.)
 | 10 | Introspection audience per route | Applied: provider answers inactive for another API's token; relying side compares `aud`/`resource` with the route's resource (sections 2, 10) |
 | 11 | Application-owned catalog source on a multi-application instance | Applied: the source declares the applications its pipeline deploys (`deployed_with`); APIs may belong only to those, validator-enforced; other applications may still be sign-in clients; policy bounded by release ceilings; instances serving independently deployed applications must use the operator's source (section 1) |
 | 12 | Alias protected-resource document must name the alias | Applied: it names the alias; unauthenticated alias requests are redirected (308) to the primary before any challenge; the alias route accepts primary tokens during its window (section 1) |
-| 13 | Eligibility "bad signature" without signed responses; deadline | Applied: responses are trusted through TLS, pinning and an echo rule; `deadline_ms` per operation (section 3) |
+| 13 | Eligibility "bad signature" without signed responses; deadline | Applied: responses are trusted through TLS, pinning and an echo rule; a deadline per operation (section 3) |
 | 14 | Token endpoint unavailability should be HTTP 503 | Applied: 503 with `Retry-After`; keeping refresh tokens on 5xx is an interoperability test (sections 2, 10) |
 | 15 | Loopback port matching; "no hijack" overstated | Applied: port-insensitive loopback matching, port excluded from fingerprints; rationale restated as no token theft, with the loopback first-binder case (section 3) |
 | 16 | A full unbound cap lets a flood evict fresh registrations | Applied: prune only entries older than 15 minutes, otherwise 429 (section 3) |

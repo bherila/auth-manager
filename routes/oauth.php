@@ -10,7 +10,9 @@ use BWH\Auth\Http\Middleware\EnsureOAuthServerEnabled;
 use BWH\Auth\Http\Middleware\RequireActiveUser;
 use BWH\AuthManager\Http\Controllers\AgentOAuthController;
 use BWH\AuthManager\Http\Controllers\ApiCatalogController;
+use BWH\AuthManager\Http\Controllers\ApiIntrospectionController;
 use BWH\AuthManager\Http\Controllers\ApiKeysController;
+use BWH\AuthManager\Http\Controllers\ApiTokensController;
 use BWH\AuthManager\Http\Controllers\EndSessionController;
 use BWH\AuthManager\Http\Controllers\OAuthAuthorizationController;
 use BWH\AuthManager\Http\Middleware\AuditOAuthAuthorization;
@@ -88,6 +90,7 @@ if (AgentAccess::enabled()) {
         Route::post('register', 'register')->middleware('throttle:10,60,agent-register')->name('register');
         Route::post('token', 'token')->middleware('throttle:90,1,agent-token')->name('token');
         Route::post('revoke', 'revoke')->middleware('throttle:30,1,agent-revoke')->name('revoke');
+        Route::post('introspect', ApiIntrospectionController::class)->middleware('throttle:auth-manager.api-introspection')->name('introspect');
         Route::middleware([Mount::webMiddleware(), EnforceAuthenticationRequest::class,
             EnsureOAuthSessionIsFullyAuthenticated::class, RequireActiveUser::class])->group(function (): void {
                 Route::get('authorize', 'authorize')->middleware('throttle:30,1,agent-authorize')->name('authorize');
@@ -97,6 +100,14 @@ if (AgentAccess::enabled()) {
                 Route::post('connections/{id}/revoke', 'disconnect')->whereUuid('id')->middleware('throttle:30,1,agent-disconnect')->name('disconnect');
             });
     });
+    // Personal API tokens, for APIs whose catalog entry offers them (docs/api-authorization.md, section 5).
+    Route::prefix('settings/api-tokens')->name('auth-manager.api-tokens.')->controller(ApiTokensController::class)
+        ->middleware([Mount::webMiddleware(), EnforceAuthenticationRequest::class,
+            EnsureOAuthSessionIsFullyAuthenticated::class, RequireActiveUser::class])->group(function (): void {
+                Route::get('/', 'index')->name('index');
+                Route::post('/', 'store')->middleware('throttle:10,1,api-token-create')->name('store');
+                Route::post('{id}/revoke', 'destroy')->whereUuid('id')->middleware('throttle:30,1,api-token-revoke')->name('destroy');
+            });
 } elseif (config('auth-manager.oauth_server') || config('auth-manager.identity_response_issuer')) {
     Route::get('/.well-known/oauth-authorization-server', [OAuthMetadataController::class, 'authorizationServer'])
         ->middleware(config('auth-manager.identity_response_issuer') ? IdentityResponseIssuer::class.':metadata' : EnsureOAuthServerEnabled::class)

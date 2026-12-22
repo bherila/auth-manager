@@ -23,6 +23,24 @@ class DelegatedAccessApplicationsTest extends TestCase
         ));
     }
 
+    public function test_an_entry_opts_in_to_eligibility_with_that_literal_and_nothing_else(): void
+    {
+        $url = 'https://app.example.test/access';
+        $optedIn = ['example-app' => ['endpoint' => $url, 'contract_version' => 3, 'eligibility' => true]];
+        $plain = ['example-app' => ['endpoint' => $url, 'contract_version' => 3]];
+        $this->assertSame([...$optedIn, 'other-app' => $plain['example-app']],
+            DelegatedAccessApplications::parse("example-app|{$url}|3| eligibility ,other-app|{$url}|3"));
+        $this->assertSame($optedIn, DelegatedAccessApplications::fromConfiguration($optedIn, null));
+        $this->assertSame($plain, DelegatedAccessApplications::fromConfiguration(['example-app' => [...$plain['example-app'], 'eligibility' => false]], null));
+
+        foreach (['', 'Eligibility', 'true', 'eligibility|eligibility', 'eligibility|'] as $field) {
+            $this->assertRefused(fn () => DelegatedAccessApplications::parse("example-app|{$url}|3|{$field}"), $field);
+        }
+        foreach ([1, 'true', 'eligibility', []] as $value) {
+            $this->assertRefused(fn () => DelegatedAccessApplications::fromConfiguration(['example-app' => [...$plain['example-app'], 'eligibility' => $value]], null), json_encode($value));
+        }
+    }
+
     /** Versions 1 and 2 are no longer spoken: an entry naming one is refused by position and rule, never by value. */
     public function test_an_entry_on_an_earlier_contract_version_makes_the_map_malformed(): void
     {
