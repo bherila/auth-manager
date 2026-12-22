@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { type DraftValues, draftChecked, draftValue } from '@/lib/form-draft';
 
-import { type Configuration, type Provider, type ProviderField, fixedIssuer, redirectUri, type Rule, typeSettingName } from './configuration';
+import { type Configuration, type Provider, type ProviderField, fixedIssuer, redirectUri, type Rule, secretMissing, typeSettingName } from './configuration';
 
 export const selectStyle = 'border-input bg-background mt-1 h-9 w-full rounded-md border px-2 text-sm';
 
@@ -19,6 +19,9 @@ export function ProviderFields({ config, provider, draft }: { config: Configurat
   const [issuer, setIssuer] = useState(value('issuer', provider?.issuer) ?? '');
   // By type and field, so switching the type and back keeps what was entered.
   const [settings, setSettings] = useState<Record<string, string>>({});
+  const [secret, setSecret] = useState(value('client_secret_reference', reference) ?? '');
+  const [enabled, setEnabled] = useState(draftChecked(draft, 'enabled') ?? provider?.enabled ?? false);
+  const missing = enabled ? secretMissing(secret || null, deployment.secret_references.includes(secret)) : null;
   const type = types.find((item) => item.key === typeKey);
   const setting = (field: ProviderField): string => settings[typeKey + '.' + field.name] ?? value(typeSettingName(field), provider?.type_settings[field.name]) ?? '';
 
@@ -53,7 +56,7 @@ export function ProviderFields({ config, provider, draft }: { config: Configurat
         <span className="text-muted-foreground text-xs">Copy the client ID issued by the upstream provider when you register this site{provider ? '' : ' with the redirect URI below'}. Use the ID paired with the client secret, not the secret itself.</span>
       </label>
       <label>Client secret reference
-        <select className={selectStyle} name="client_secret_reference" defaultValue={value('client_secret_reference', reference) ?? ''}>
+        <select className={selectStyle} name="client_secret_reference" value={secret} onChange={(event) => setSecret(event.target.value)}>
           <option value="">No secret</option>
           {reference && !deployment.secret_references.includes(reference) && <option value={reference}>{reference} (missing)</option>}
           {deployment.secret_references.map((name) => <option key={name}>{name}</option>)}
@@ -74,7 +77,8 @@ export function ProviderFields({ config, provider, draft }: { config: Configurat
           <option value="when_present">Verify when present</option>
         </select>
       </label>}
-      <label><input type="checkbox" name="enabled" defaultChecked={draftChecked(draft, 'enabled') ?? provider?.enabled} /> Enable provider</label>
+      <label><input type="checkbox" name="enabled" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /> Enable provider</label>
+      {missing && <p role="status" className="text-destructive text-sm sm:col-span-2">{missing}</p>}
       {type?.issuer_template && <p className="text-muted-foreground text-xs sm:col-span-2">Issuer <code className="select-all break-all">{fixedIssuer(type.issuer_template,
         Object.fromEntries(type.fields.map((field) => [field.name, setting(field)])))}</code></p>}
       <p className="text-muted-foreground text-xs sm:col-span-2">Redirect URI <code className="select-all break-all">{provider?.redirect_uri ?? redirectUri(config.redirect_uri_template, key)}</code></p>

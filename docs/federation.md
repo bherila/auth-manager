@@ -39,6 +39,8 @@ The reference resolves only to a secret deployment configuration declares, as ab
 `APP_KEY`, to any other environment variable, or to a file is refused when it is saved and resolves
 to nothing. No API response, page or audit row contains a secret value. The administrator response
 shows the reference and whether deployment configuration holds it (`client_secret_configured`).
+The federation page warns about an enabled provider without a usable secret, because nobody can sign in
+through it.
 
 ### Provider types
 

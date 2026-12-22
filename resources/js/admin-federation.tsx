@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 
 import { errorText } from '@/admin-directory/types';
 import { ProviderFields, RuleFields } from '@/admin-federation/Editors';
-import { type Configuration, type EmergencyAccess, type Provider, type Rule, changedFields, providerInput, ruleInput, secretExpiresSoon, secretExpiry } from '@/admin-federation/configuration';
+import { type Configuration, type EmergencyAccess, type Provider, type Rule, changedFields, providerInput, ruleInput, secretExpiresSoon, secretExpiry, secretMissing } from '@/admin-federation/configuration';
 import { ConfirmProvider, useConfirm } from '@/components/confirm-dialog';
 import { SignInAgainBar, useFreshSignIn } from '@/components/sign-in-again';
 import { Button } from '@/components/ui/button';
@@ -211,6 +211,9 @@ function Federation({ initial }: { initial: Configuration }) {
               <p>{provider.key} · {provider.issuer}</p>
               <p className={note}>{describeType(config, provider)}</p>
               <p className={note}>Client {provider.client_id} · Secret {provider.client_secret_reference ?? 'none'} {provider.client_secret_reference && !provider.client_secret_configured && '(missing)'} · Issuer check {provider.callback_issuer_policy.replace('_', ' ')}</p>
+              {provider.enabled && !provider.client_secret_configured && (
+                <p className="text-destructive">{secretMissing(provider.client_secret_reference, false)}</p>
+              )}
               {provider.client_secret_expires_on && (
                 <p className={secretExpiresSoon(provider.client_secret_expires_on) ? 'text-destructive' : note}>
                   {secretExpiry(provider.client_secret_expires_on)}

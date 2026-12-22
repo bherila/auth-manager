@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { changedFields, fixedIssuer, providerInput, redirectUri, ruleInput, secretExpiresSoon, secretExpiry, typeSettingName } from '../../resources/js/admin-federation/configuration.ts';
+import { changedFields, fixedIssuer, providerInput, redirectUri, ruleInput, secretExpiresSoon, secretExpiry, secretMissing, typeSettingName } from '../../resources/js/admin-federation/configuration.ts';
 
 test('a provider update cannot change the permanent key, send a secret value or enable automatic linking', () => {
   const form = new FormData();
@@ -62,6 +62,12 @@ test('a client secret past its last day is said to have expired', () => {
   assert.equal(secretExpiry('2030-03-01', now), 'Client secret expires on 2030-03-01');
   assert.match(secretExpiry('2030-01-01', now), /^Client secret expires on 2030-01-01\. Create a new one/);
   assert.match(secretExpiry('2029-12-31', now), /^Client secret expired on 2029-12-31\./);
+});
+
+test('a provider without a usable client secret says why nobody can sign in', () => {
+  assert.equal(secretMissing('partner', true), null);
+  assert.match(secretMissing(null, false), /^No client secret is chosen, so people can't sign in/);
+  assert.match(secretMissing('partner', false), /^This deployment has no secret named partner, so people can't sign in/);
 });
 
 test('a client secret warns from 30 days before it expires', () => {
