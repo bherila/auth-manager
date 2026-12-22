@@ -14,9 +14,11 @@ use BWH\AuthManager\Services\Federation\FederationLimits;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use BWH\AuthManager\Support\AuthManagerProfile;
 use Closure;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -29,12 +31,16 @@ use Laravel\Passport\ClientRepository;
  * Like a device authorization (RFC 8628): the other instance opens a request and gets a secret
  * device code and a short user code. An administrator here enters the user code, sees which
  * instance asks, and approves it. That registers an `identity:read` client with the exact callback
- * from the request, or renews the one already registered with it. Only then can the holder of the device code collect the client's secret.
+ * from the request, or renews the one already registered with it. Only then can the holder of the
+ * device code collect the client's secret.
  *
- * A request lives in the cache for {@see TTL} seconds, again from its approval, and holds no secret: codes are stored as
- * hashes, and a client secret is made only when it is collected.
+ * Anyone can open a request in another instance's name, so approving first asks the instance at that
+ * address whether the request is its own ({@see InstanceConnections::confirms}).
  *
- * @phpstan-type ConnectionRequest array{status: string, issuer: string, name: string, redirect_uri: string, client_id: string|null, expires_at: int}
+ * A request lives in the cache for {@see TTL} seconds, again from its approval, and holds no secret:
+ * codes are stored as hashes, and a client secret is made only when it is collected.
+ *
+ * @phpstan-type ConnectionRequest array{status: string, issuer: string, name: string, redirect_uri: string, application: string|null, client_id: string|null, expires_at: int}
  */
 final class ConnectionRequests
 {
@@ -93,6 +99,7 @@ final class ConnectionRequests
             'issuer' => $issuer,
             'name' => $name,
             'redirect_uri' => $redirectUri,
+            'application' => null,
             'client_id' => null,
             'expires_at' => now()->getTimestamp() + self::TTL,
         ];
@@ -132,9 +139,13 @@ final class ConnectionRequests
                 return null;
             }
 
-            return DB::connection(config('passport.connection'))->transaction(function () use ($http, $request): ?array {
+            return DB::connection(config('passport.connection'))->transaction(function () use ($http, $id, $request): ?array {
                 $client = PassportClient::query()->whereKey($request['client_id'])->where('revoked', false)->lockForUpdate()->first();
-                if (! $client instanceof PassportClient) {
+                // Only the latest approval of a client may replace its secret, and only while the client
+                // still belongs to the application the administrator approved.
+                $registered = $this->registered($request['redirect_uri']);
+                if (! $client instanceof PassportClient || ! $this->isLatest($id, $request)
+                    || $registered === null || $registered['client'] !== (string) $client->getKey() || $registered['application']->key !== $request['application']) {
                     return null;
                 }
                 app(ClientRepository::class)->regenerateSecret($client);
@@ -154,7 +165,7 @@ final class ConnectionRequests
      */
     public function describe(Request $http, User $actor, string $userCode): array
     {
-        DB::transaction(fn () => $this->administrators->actor($this->administrators->lockDirectory(), $actor, $http, recent: true));
+        $this->assertRecent($http, $actor);
         $request = $this->pending($this->idFor($userCode));
         $existing = $this->registered($request['redirect_uri']);
 
@@ -172,17 +183,23 @@ final class ConnectionRequests
      * Register the other instance as an application whose access list has one entry: who may sign in
      * through it. One already registered with this callback keeps its client and access list.
      *
+     * @param  string|null  $renew  the key of the application the administrator was shown as already connected
      * @param  string|null  $access  a principal, or NOBODY to leave the list empty for now; needed for a new application
      */
-    public function approve(Request $http, User $actor, string $userCode, ?string $access, ?int $groupId): RegisteredApplication
+    public function approve(Request $http, User $actor, string $userCode, ?string $renew, ?string $access, ?int $groupId): RegisteredApplication
     {
+        $this->assertRecent($http, $actor);
         $id = $this->idFor($userCode);
 
-        return $this->exclusively($id, function () use ($http, $actor, $id, $userCode, $access, $groupId): RegisteredApplication {
+        return $this->exclusively($id, function () use ($http, $actor, $id, $userCode, $renew, $access, $groupId): RegisteredApplication {
             $request = $this->pending($id);
-            [$application, $clientId] = DB::transaction(function () use ($http, $actor, $request, $access, $groupId): array {
+            $this->assertAskedBy($id, $request['issuer']);
+            [$application, $clientId] = DB::transaction(function () use ($http, $actor, $request, $renew, $access, $groupId): array {
                 $this->administrators->actor($this->administrators->lockDirectory(), $actor, $http, recent: true);
                 $existing = $this->registered($request['redirect_uri']);
+                if (($existing === null ? null : $existing['application']->key) !== $renew) {
+                    throw ValidationException::withMessages(['code' => 'What is registered for this instance changed since you looked. Find the code again and check it.']);
+                }
                 if ($existing !== null) {
                     $this->audit($http, $actor, 'federation_connection_approved', $request, [
                         'application_key' => $existing['application']->key,
@@ -217,8 +234,10 @@ final class ConnectionRequests
 
                 return [$application, (string) $client->getKey()];
             });
+            // First, or a status check in between would find the approval already superseded.
+            Cache::put(self::latestKey($clientId), $id, self::TTL);
             // A new period to finish in, however long the approval took.
-            $this->write($id, [...$request, 'status' => self::APPROVED, 'client_id' => $clientId,
+            $this->write($id, [...$request, 'status' => self::APPROVED, 'application' => $application->key, 'client_id' => $clientId,
                 'expires_at' => now()->getTimestamp() + self::TTL]);
             Cache::forget(self::codeKey(self::normalize($userCode)));
 
@@ -286,6 +305,29 @@ final class ConnectionRequests
         return null;
     }
 
+    /**
+     * The instance at the address must say the request is its own. It is asked by the hash of the
+     * device code, which gives nothing away, and only for requests it opened at this instance.
+     */
+    private function assertAskedBy(string $id, string $issuer): void
+    {
+        try {
+            $answer = Http::acceptJson()->asJson()->withoutRedirecting()->connectTimeout(5)->timeout(10)
+                ->post($issuer.'/api/federation/connections/confirm', ['request' => $id, 'issuer' => $this->limits->localIssuer()]);
+            $confirmed = $answer->successful() && $answer->json('confirmed') === true;
+        } catch (ConnectionException) {
+            $confirmed = false;
+        }
+        if (! $confirmed) {
+            throw ValidationException::withMessages(['code' => $issuer.' did not confirm that it asked for this, so nothing was approved. Check that the code comes from its administrator, and that this server can reach that address.']);
+        }
+    }
+
+    private function assertRecent(Request $http, User $actor): void
+    {
+        DB::transaction(fn () => $this->administrators->actor($this->administrators->lockDirectory(), $actor, $http, recent: true));
+    }
+
     private function idFor(string $userCode): string
     {
         $id = Cache::get(self::codeKey(self::normalize($userCode)));
@@ -311,7 +353,18 @@ final class ConnectionRequests
     {
         $request = Cache::get(self::requestKey($id));
 
-        return is_array($request) && ($request['expires_at'] ?? 0) > now()->getTimestamp() ? $request : null;
+        return is_array($request) && ($request['expires_at'] ?? 0) > now()->getTimestamp()
+            && ($request['status'] !== self::APPROVED || $this->isLatest($id, $request)) ? $request : null;
+    }
+
+    /**
+     * Whether no later request for the same client was approved since.
+     *
+     * @param  ConnectionRequest  $request
+     */
+    private function isLatest(string $id, array $request): bool
+    {
+        return Cache::get(self::latestKey((string) $request['client_id'])) === $id;
     }
 
     /** @param ConnectionRequest $request */
@@ -328,7 +381,7 @@ final class ConnectionRequests
      */
     private function exclusively(string $id, Closure $work): mixed
     {
-        return Cache::lock('auth-manager:federation-connection:lock:'.$id, 30)->block(5, $work);
+        return Cache::lock('auth-manager:federation-connection:lock:'.$id, 30)->block(15, $work);
     }
 
     private function newUserCode(): string
@@ -379,6 +432,11 @@ final class ConnectionRequests
     private static function requestKey(string $id): string
     {
         return 'auth-manager:federation-connection:request:'.$id;
+    }
+
+    private static function latestKey(string $clientId): string
+    {
+        return 'auth-manager:federation-connection:latest:'.$clientId;
     }
 
     private static function codeKey(string $userCode): string

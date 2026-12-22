@@ -1,5 +1,5 @@
 import { Check, Copy, Loader2 } from 'lucide-react';
-import { type FormEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 
 import { errorText } from '@/admin-directory/types';
 import { Button } from '@/components/ui/button';
@@ -57,22 +57,29 @@ export function ConnectInstance({ config, writable, connection, onConnection, ad
   const [now, setNow] = useState(Date.now());
   const waiting = connection !== null && status === 'pending';
   const approved = status === 'approved';
-
-  const check = useCallback(async (): Promise<void> => {
-    setNow(Date.now());
-    try {
-      setStatus((await fetchWrapper.get(api + '/connection/status') as { status: ConnectionStatus }).status);
-    } catch {
-      // A missed check is not an answer: keep waiting for the next one.
-    }
-  }, []);
+  // Reconnecting never loosens the check an existing provider makes.
+  const keepsIssuerCheck = !!connection?.reconnect && providers.some((provider) => provider.issuer === connection.issuer && provider.callback_issuer_policy === 'required');
 
   useEffect(() => {
     if (!waiting) return;
-    void check();
-    const timer = window.setInterval(() => void check(), connection.interval * 1000);
-    return () => window.clearInterval(timer);
-  }, [waiting, connection?.interval, check]);
+    // An answer that arrives after the connection was replaced or decided is not about this one.
+    let current = true;
+    async function check(id: string): Promise<void> {
+      setNow(Date.now());
+      try {
+        const answer = await fetchWrapper.get(api + '/connection/status?connection=' + encodeURIComponent(id)) as { status: ConnectionStatus };
+        if (current) setStatus(answer.status);
+      } catch {
+        // A missed check is not an answer: keep waiting for the next one.
+      }
+    }
+    void check(connection.id);
+    const timer = window.setInterval(() => void check(connection.id), connection.interval * 1000);
+    return () => {
+      current = false;
+      window.clearInterval(timer);
+    };
+  }, [waiting, connection?.id, connection?.interval]);
 
   async function run(action: () => Promise<void>): Promise<void> {
     setBusy(true);
@@ -98,7 +105,7 @@ export function ConnectInstance({ config, writable, connection, onConnection, ad
 
   function startOver(): void {
     void run(async () => {
-      await fetchWrapper.delete(api + '/connection', {});
+      if (connection) await fetchWrapper.delete(api + '/connection', { connection: connection.id });
       setStatus('pending');
       onConnection(null);
     });
@@ -106,7 +113,7 @@ export function ConnectInstance({ config, writable, connection, onConnection, ad
 
   function close(): void {
     void run(async () => {
-      if (connection) await fetchWrapper.delete(api + '/connection', {});
+      if (connection) await fetchWrapper.delete(api + '/connection', { connection: connection.id });
       onConnection(null);
       onClose();
     });
@@ -115,7 +122,7 @@ export function ConnectInstance({ config, writable, connection, onConnection, ad
   function reconnect(): void {
     if (!connection) return;
     void run(async () => {
-      await fetchWrapper.post(api + '/connection/finish', {});
+      await fetchWrapper.post(api + '/connection/finish', { connection: connection.id });
       onConnection(null);
       onConnected(`Reconnected to ${connection.name}. To test it, sign in here once through it.`);
     });
@@ -126,7 +133,7 @@ export function ConnectInstance({ config, writable, connection, onConnection, ad
     if (!connection || !approved || busy || !writable) return;
     const rule = connectionRule(new FormData(event.currentTarget));
     void run(async () => {
-      await fetchWrapper.post(api + '/connection/finish', rule);
+      await fetchWrapper.post(api + '/connection/finish', { connection: connection.id, ...rule });
       onConnection(null);
       onConnected(`Connected to ${connection.name}. To test it, sign in here once through it with an address at ${rule.domain}.`);
     });
@@ -146,7 +153,9 @@ export function ConnectInstance({ config, writable, connection, onConnection, ad
               <p><span className="font-medium">{connection.name}</span> · {connection.issuer}</p>
               <p className={note}>{connection.response_issuer
                 ? 'It names itself on every reply, so that check is required.'
-                : 'It doesn’t name itself on every reply, so that is checked only when it does.'}</p>
+                : keepsIssuerCheck
+                  ? 'It doesn’t name itself on every reply, but your provider requires that and will still do so. If sign-ins are refused, edit the provider.'
+                  : 'It doesn’t name itself on every reply, so that is checked only when it does.'}</p>
               {connection.reconnect && <p>You already have this provider. Connecting again renews its client and secret. Its rules and linked people stay.</p>}
             </div>
           ) : (
@@ -271,9 +280,10 @@ export function ApproveConnection({ writable }: { writable: boolean }) {
   function approve(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     if (!request) return;
-    const access = request.existing ? null : String(new FormData(event.currentTarget).get('access'));
+    const access = String(new FormData(event.currentTarget).get('access'));
+    const renew = request.existing?.key;
     void run(async () => {
-      const answer = await fetchWrapper.post(api + '/connection-requests/approve', approvalInput(code, access)) as { application: { key: string; name: string } };
+      const answer = await fetchWrapper.post(api + '/connection-requests/approve', approvalInput(code, access, renew)) as { application: { key: string; name: string } };
       setResult({ text: `Approved. ${answer.application.name} can finish connecting now.`, application: answer.application.key });
       setRequest(null);
       setCode('');

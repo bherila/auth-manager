@@ -13,6 +13,7 @@ use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Federation\Connect\ConnectionRequests;
+use BWH\AuthManager\Services\Federation\Connect\InstanceConnections;
 use BWH\AuthManager\Services\Federation\Connect\InstanceName;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\FederationLimits;
@@ -48,10 +49,14 @@ class FederationConnectionTest extends TestCase
 
     private const DEVICE = 'SyntheticDeviceCode0123456789abcdefghijkl';
 
+    /** What the asking instance answers when the approving one checks that a request is its own. */
+    private bool $confirms = true;
+
     protected function setUp(): void
     {
         parent::setUp();
         Http::preventStrayRequests();
+        Http::fake([self::ASKING.'/api/federation/connections/confirm' => fn () => Http::response(['confirmed' => $this->confirms])]);
         config([
             'auth-manager.federation.enabled' => true,
             'auth-manager.federation.allowed_issuers' => [],
@@ -68,6 +73,7 @@ class FederationConnectionTest extends TestCase
         $this->postJson('/api/federation/connections', $this->request())->assertNotFound();
         $this->postJson('/api/federation/connections/status', ['device_code' => self::DEVICE])->assertNotFound();
         $this->postJson('/api/federation/connections/collect', ['device_code' => self::DEVICE])->assertNotFound();
+        $this->postJson('/api/federation/connections/confirm', ['request' => hash('sha256', self::DEVICE), 'issuer' => self::UPSTREAM])->assertNotFound();
         $this->recent($this->admin())->postJson('/api/admin/federation/connection', ['issuer' => self::UPSTREAM])->assertNotFound();
         $this->recent($this->admin())->postJson('/api/admin/federation/connection-requests/find', ['code' => 'x'])->assertNotFound();
     }
@@ -166,8 +172,11 @@ class FederationConnectionTest extends TestCase
         $again = $this->postJson('/api/federation/connections', $this->request())->json();
         $this->recent($admin)->postJson('/api/admin/federation/connection-requests/find', ['code' => $again['user_code']])
             ->assertJsonPath('request.existing', ['key' => 'app-id-example-test', 'name' => 'Example App']);
-        // An access choice is not needed, and one sent anyway changes nothing.
-        $this->approve($admin, $again)->assertCreated()->assertJsonPath('application.key', 'app-id-example-test');
+        // Approving names what was shown: a choice made for a new application isn't dropped silently.
+        $this->approve($admin, $again)->assertUnprocessable()->assertJsonValidationErrors('code');
+        $this->approve($admin, $again, ['renew' => 'another-application'])->assertUnprocessable()->assertJsonValidationErrors('code');
+        $this->approve($admin, $again, ['renew' => 'app-id-example-test', 'access' => 'all_users'])->assertUnprocessable()->assertJsonValidationErrors('renew');
+        $this->approve($admin, $again, ['renew' => 'app-id-example-test'])->assertCreated()->assertJsonPath('application.key', 'app-id-example-test');
         $this->assertTrue(Hash::check($first['client_secret'], PassportClient::query()->sole()->secret), 'the old secret works until the new one is collected');
         $second = $this->collect($again)->assertJsonPath('client_id', $first['client_id'])->json();
         $this->assertTrue(Hash::check($second['client_secret'], PassportClient::query()->sole()->secret));
@@ -177,6 +186,65 @@ class FederationConnectionTest extends TestCase
         // Another callback at the same address is another connection.
         $other = $this->postJson('/api/federation/connections', $this->request(['redirect_uri' => self::ASKING.'/login/federation/other/callback']))->json();
         $this->approve($admin, $other)->assertCreated()->assertJsonPath('application.key', 'app-id-example-test-2');
+    }
+
+    public function test_a_request_the_named_instance_does_not_confirm_is_never_approved(): void
+    {
+        $admin = $this->admin();
+        $opened = $this->postJson('/api/federation/connections', $this->request())->json();
+        $this->approve($admin, $opened)->assertCreated();
+        $secret = $this->collect($opened)->json('client_secret');
+
+        // Anyone can open a request with the same address and callback.
+        $forged = $this->postJson('/api/federation/connections', $this->request())->json();
+        $this->confirms = false;
+        $this->approve($admin, $forged, ['renew' => 'app-id-example-test'])->assertUnprocessable()->assertJsonValidationErrors('code');
+        $this->collect($forged)->assertConflict();
+        $this->assertTrue(Hash::check($secret, PassportClient::query()->sole()->secret), 'the connected instance keeps its secret');
+        Http::assertSent(fn (HttpRequest $request): bool => $request->data() === ['request' => hash('sha256', $forged['device_code']), 'issuer' => config('auth-manager.issuer')]);
+        // It isn't used up: the instance may have been unreachable for a moment.
+        $this->assertSame('pending', $this->statusOf($forged)['status']);
+    }
+
+    public function test_an_instance_confirms_only_the_request_it_is_waiting_on_there(): void
+    {
+        $this->fakeUpstream();
+        $admin = $this->admin();
+        $confirms = fn (string $issuer = self::UPSTREAM, string $code = self::DEVICE): bool => $this->postJson('/api/federation/connections/confirm', ['request' => hash('sha256', $code), 'issuer' => $issuer])
+            ->assertOk()->json('confirmed');
+        $this->assertFalse($confirms());
+        $this->start($admin, self::UPSTREAM)->assertCreated();
+        $this->assertTrue($confirms());
+        $this->assertFalse($confirms(code: 'another-code'));
+        // Someone in the middle who passes the request on to a third instance is not confirmed there.
+        $this->assertFalse($confirms('https://third-id.example.test'));
+        $this->finish($this->rule())->assertCreated();
+        $this->assertFalse($confirms());
+        $this->postJson('/api/federation/connections/confirm', ['request' => self::DEVICE, 'issuer' => self::UPSTREAM])->assertUnprocessable();
+    }
+
+    public function test_only_the_latest_approval_of_a_client_collects(): void
+    {
+        $admin = $this->admin();
+        $older = $this->postJson('/api/federation/connections', $this->request())->json();
+        $newer = $this->postJson('/api/federation/connections', $this->request())->json();
+        $this->approve($admin, $older)->assertCreated();
+        $this->approve($admin, $newer, ['renew' => 'app-id-example-test'])->assertCreated();
+        $secret = $this->collect($newer)->assertOk()->json('client_secret');
+        $this->collect($older)->assertConflict();
+        $this->assertSame('expired', $this->statusOf($older)['status']);
+        $this->assertTrue(Hash::check($secret, PassportClient::query()->sole()->secret));
+    }
+
+    public function test_a_client_moved_to_another_application_is_not_collected(): void
+    {
+        $admin = $this->admin();
+        $opened = $this->postJson('/api/federation/connections', $this->request())->json();
+        $this->approve($admin, $opened)->assertCreated();
+        RegisteredApplication::query()->sole()->forceFill(['key' => 'another-application'])->save();
+        $this->collect($opened)->assertConflict();
+        RegisteredApplication::query()->sole()->clients()->detach();
+        $this->collect($opened)->assertConflict();
     }
 
     public function test_a_failed_approval_leaves_the_request_waiting_and_registers_nothing(): void
@@ -250,7 +318,7 @@ class FederationConnectionTest extends TestCase
         $this->fakeUpstream();
         $admin = $this->admin();
         $start = $this->recent($admin)->postJson('/api/admin/federation/connection', ['issuer' => ' Kinship-ID.example.test/ '])->assertCreated()
-            ->assertExactJson(['connection' => [
+            ->assertJsonPath('connection.id', fn (string $id): bool => strlen($id) === 20)->assertJson(['connection' => [
                 'issuer' => self::UPSTREAM, 'name' => 'Kinship Directory', 'response_issuer' => true, 'reconnect' => false,
                 'user_code' => 'K7Q-4MX-29P', 'expires_at' => now()->timestamp + 1800, 'interval' => 5,
             ]]);
@@ -260,9 +328,9 @@ class FederationConnectionTest extends TestCase
             && $request['issuer'] === config('auth-manager.issuer')
             && $request['redirect_uri'] === config('auth-manager.issuer').'/login/federation/kinship-id-example-test/callback');
         $this->getJson('/api/admin/federation/connection')->assertJsonPath('connection.user_code', 'K7Q-4MX-29P');
-        $this->getJson('/api/admin/federation/connection/status')->assertExactJson(['status' => 'approved']);
+        $this->checkStatus()->assertExactJson(['status' => 'approved']);
 
-        $this->postJson('/api/admin/federation/connection/finish', $this->rule())->assertCreated()->assertJsonPath('provider', 'kinship-id-example-test');
+        $this->finish($this->rule())->assertCreated()->assertJsonPath('provider', 'kinship-id-example-test');
         $provider = IdentityProvider::query()->sole();
         $this->assertSame([self::UPSTREAM, 'Kinship Directory', 'auth_manager', 'upstream-client', 'required', true, null],
             [$provider->issuer, $provider->display_name, $provider->type, $provider->client_id, $provider->callback_issuer_policy, $provider->enabled, $provider->client_secret_reference]);
@@ -280,7 +348,7 @@ class FederationConnectionTest extends TestCase
             $this->assertStringNotContainsString($stored, $text);
         }
         $this->getJson('/api/admin/federation/connection')->assertExactJson(['connection' => null]);
-        $this->postJson('/api/admin/federation/connection/finish', $this->rule())->assertUnprocessable();
+        $this->finish($this->rule())->assertUnprocessable();
     }
 
     public function test_reconnecting_renews_the_client_and_keeps_the_rules_and_links(): void
@@ -292,7 +360,7 @@ class FederationConnectionTest extends TestCase
         $this->recent($admin)->postJson('/api/admin/federation/rules', ['provider' => 'kinship', ...$this->rule()])->assertCreated();
         $this->start($admin, self::UPSTREAM)->assertCreated()->assertJsonPath('connection.reconnect', true);
         Http::assertSent(fn (HttpRequest $request): bool => str_ends_with((string) ($request['redirect_uri'] ?? ''), '/login/federation/kinship/callback'));
-        $this->postJson('/api/admin/federation/connection/finish')->assertCreated()->assertExactJson(['provider' => 'kinship', 'rule' => null]);
+        $this->finish()->assertCreated()->assertExactJson(['provider' => 'kinship', 'rule' => null]);
         $renewed = IdentityProvider::query()->sole();
         $this->assertSame([$provider->id, 'upstream-client', null, self::SECRET, 'required'],
             [$renewed->id, $renewed->client_id, $renewed->client_secret_reference, $renewed->client_secret, $renewed->callback_issuer_policy]);
@@ -302,7 +370,7 @@ class FederationConnectionTest extends TestCase
         // The same client again, with only its secret replaced, is still a change.
         $this->start($admin, self::UPSTREAM)->assertCreated();
         DB::table('identity_providers')->update(['client_secret' => null]);
-        $this->postJson('/api/admin/federation/connection/finish')->assertCreated();
+        $this->finish()->assertCreated();
         $this->assertSame(self::SECRET, IdentityProvider::query()->sole()->client_secret);
     }
 
@@ -314,7 +382,7 @@ class FederationConnectionTest extends TestCase
         $unreadable = (new Encrypter(random_bytes(32), 'AES-256-CBC'))->encryptString('synthetic-old-secret');
         DB::table('identity_providers')->update(['client_secret' => $unreadable]);
         $this->start($admin, self::UPSTREAM)->assertCreated();
-        $this->postJson('/api/admin/federation/connection/finish')->assertCreated();
+        $this->finish()->assertCreated();
         $this->assertSame(self::SECRET, IdentityProvider::query()->sole()->client_secret);
     }
 
@@ -330,8 +398,38 @@ class FederationConnectionTest extends TestCase
         $admin = $this->admin();
         $this->provider();
         $this->start($admin, self::UPSTREAM)->assertCreated();
-        $this->postJson('/api/admin/federation/connection/finish')->assertCreated();
+        $this->finish()->assertCreated();
         $this->assertFalse($free, 'another administrator waits until the new secret is stored');
+    }
+
+    public function test_a_page_showing_a_replaced_connection_cannot_act_on_the_new_one(): void
+    {
+        $this->fakeUpstream();
+        $admin = $this->admin();
+        $first = $this->start($admin, self::UPSTREAM)->assertCreated()->json('connection.id');
+        $second = $this->start($admin, self::UPSTREAM)->assertCreated()->json('connection.id');
+        $url = '/api/admin/federation/connection';
+        $this->postJson($url.'/finish', ['connection' => $first, ...$this->rule()])->assertUnprocessable()->assertJsonValidationErrors('issuer');
+        $this->getJson($url.'/status?connection='.$first)->assertUnprocessable();
+        $this->deleteJson($url, ['connection' => $first])->assertNoContent();
+        $this->getJson($url)->assertJsonPath('connection.id', $second);
+        $this->assertSame(0, IdentityProvider::query()->count());
+        $this->postJson($url.'/finish', $this->rule())->assertUnprocessable()->assertJsonValidationErrors('connection');
+    }
+
+    public function test_a_provider_moved_to_another_issuer_while_collecting_keeps_its_own_secret(): void
+    {
+        Http::fake([self::UPSTREAM.'/api/federation/connections/collect' => function () {
+            DB::table('identity_providers')->update(['issuer' => 'https://moved-id.example.test', 'client_secret' => null]);
+
+            return Http::response(['client_id' => 'upstream-client', 'client_secret' => self::SECRET]);
+        }]);
+        $this->fakeUpstream();
+        $admin = $this->admin();
+        $this->provider();
+        $this->start($admin, self::UPSTREAM)->assertCreated();
+        $this->finish()->assertUnprocessable()->assertJsonValidationErrors('issuer');
+        $this->assertNull(IdentityProvider::query()->sole()->client_secret);
     }
 
     public function test_a_provider_added_or_removed_meanwhile_starts_the_connection_over(): void
@@ -340,10 +438,10 @@ class FederationConnectionTest extends TestCase
         $admin = $this->admin();
         $this->start($admin, self::UPSTREAM)->assertCreated();
         $this->provider();
-        $this->postJson('/api/admin/federation/connection/finish', $this->rule())->assertUnprocessable()->assertJsonValidationErrors('issuer');
+        $this->finish($this->rule())->assertUnprocessable()->assertJsonValidationErrors('issuer');
         $this->start($admin, self::UPSTREAM)->assertCreated();
         IdentityProvider::query()->delete();
-        $this->postJson('/api/admin/federation/connection/finish')->assertUnprocessable()->assertJsonValidationErrors('issuer');
+        $this->finish()->assertUnprocessable()->assertJsonValidationErrors('issuer');
         $this->assertSame(0, IdentityProvider::query()->count());
     }
 
@@ -351,7 +449,7 @@ class FederationConnectionTest extends TestCase
     {
         $this->fakeUpstream(['response_issuer' => false]);
         $this->recent($this->admin())->postJson('/api/admin/federation/connection', ['issuer' => self::UPSTREAM])->assertCreated();
-        $this->postJson('/api/admin/federation/connection/finish', $this->rule())->assertCreated();
+        $this->finish($this->rule())->assertCreated();
         $this->assertSame('when_present', IdentityProvider::query()->sole()->callback_issuer_policy);
     }
 
@@ -359,11 +457,11 @@ class FederationConnectionTest extends TestCase
     {
         $this->fakeUpstream();
         $this->recent($this->admin())->postJson('/api/admin/federation/connection', ['issuer' => self::UPSTREAM])->assertCreated();
-        $this->postJson('/api/admin/federation/connection/finish', $this->rule(['mode' => 'required']))->assertUnprocessable()->assertJsonValidationErrors('mode');
-        $this->postJson('/api/admin/federation/connection/finish', $this->rule(['domain' => 'not a domain']))->assertUnprocessable();
-        $this->postJson('/api/admin/federation/connection/finish', $this->rule(['automatic_linking' => true]))->assertUnprocessable()->assertJsonValidationErrors('automatic_linking');
+        $this->finish($this->rule(['mode' => 'required']))->assertUnprocessable()->assertJsonValidationErrors('mode');
+        $this->finish($this->rule(['domain' => 'not a domain']))->assertUnprocessable();
+        $this->finish($this->rule(['automatic_linking' => true]))->assertUnprocessable()->assertJsonValidationErrors('automatic_linking');
         $this->assertSame(0, IdentityProvider::query()->count());
-        $this->postJson('/api/admin/federation/connection/finish', $this->rule())->assertCreated();
+        $this->finish($this->rule())->assertCreated();
     }
 
     public function test_a_second_finish_does_not_replace_the_first_secret(): void
@@ -371,9 +469,9 @@ class FederationConnectionTest extends TestCase
         $this->fakeUpstream();
         $admin = $this->admin();
         $this->recent($admin)->postJson('/api/admin/federation/connection', ['issuer' => self::UPSTREAM])->assertCreated();
-        $this->postJson('/api/admin/federation/connection/finish', $this->rule())->assertCreated();
+        $this->finish($this->rule())->assertCreated();
         Http::assertSentCount(3);
-        $this->postJson('/api/admin/federation/connection/finish', $this->rule())->assertUnprocessable()->assertJsonValidationErrors('issuer');
+        $this->finish($this->rule())->assertUnprocessable()->assertJsonValidationErrors('issuer');
         Http::assertSentCount(3);
     }
 
@@ -384,13 +482,14 @@ class FederationConnectionTest extends TestCase
         $this->stale($admin)->postJson('/api/admin/federation/connection', ['issuer' => self::UPSTREAM])->assertForbidden();
         Http::assertNothingSent();
         $this->recent($admin)->postJson('/api/admin/federation/connection', ['issuer' => self::UPSTREAM])->assertCreated();
-        $this->stale($admin)->getJson('/api/admin/federation/connection/status')->assertOk();
+        $this->stale($admin)->checkStatus()->assertOk();
         $sent = count(Http::recorded());
-        $this->stale($admin)->postJson('/api/admin/federation/connection/finish', $this->rule())->assertForbidden()->assertJsonPath('error', 'fresh_sign_in_required');
+        $this->stale($admin)->finish($this->rule())->assertForbidden()->assertJsonPath('error', 'fresh_sign_in_required');
         Http::assertSentCount($sent);
         // Another administrator does not inherit it.
         $this->recent($this->admin())->getJson('/api/admin/federation/connection')->assertExactJson(['connection' => null]);
-        $this->recent($admin)->deleteJson('/api/admin/federation/connection')->assertNoContent();
+        $id = $this->recent($admin)->getJson('/api/admin/federation/connection')->json('connection.id');
+        $this->recent($admin)->deleteJson('/api/admin/federation/connection', ['connection' => $id])->assertNoContent();
         $this->getJson('/api/admin/federation/connection')->assertExactJson(['connection' => null]);
     }
 
@@ -460,25 +559,37 @@ class FederationConnectionTest extends TestCase
     {
         $admin = $this->admin();
         $asking = config('auth-manager.issuer');
-        config(['auth-manager.issuer' => self::UPSTREAM, 'app.name' => 'Kinship Directory']);
+        $as = function (string $issuer, string $name): void {
+            config(['auth-manager.issuer' => $issuer, 'app.name' => $name]);
+        };
+        $as(self::UPSTREAM, 'Kinship Directory');
         $instance = $this->getJson('/api/federation/instance')->json();
         $opened = $this->postJson('/api/federation/connections', $this->request([
             'issuer' => $asking, 'redirect_uri' => $asking.'/login/federation/'.InstanceName::key(self::UPSTREAM).'/callback',
         ]))->assertCreated()->json();
+        $status = $client = [];
+        Http::fake([
+            self::UPSTREAM.'/api/federation/instance' => Http::response($instance),
+            self::UPSTREAM.'/api/federation/connections' => Http::response($opened, 201),
+            self::UPSTREAM.'/api/federation/connections/status' => function () use (&$status) {
+                return Http::response($status);
+            },
+            self::UPSTREAM.'/api/federation/connections/collect' => function () use (&$client) {
+                return Http::response($client);
+            },
+            $asking.'/api/federation/connections/confirm' => fn (HttpRequest $request) => Http::response(['confirmed' => app(InstanceConnections::class)->confirms($request['request'], $request['issuer'])]),
+        ]);
+        $as($asking, 'Example App');
+        $this->start($admin, self::UPSTREAM)->assertCreated()->assertJsonPath('connection.user_code', $opened['user_code']);
+
+        $as(self::UPSTREAM, 'Kinship Directory');
         $this->approve($admin, $opened)->assertCreated();
         $status = $this->statusOf($opened);
         $client = $this->collect($opened)->json();
 
-        config(['auth-manager.issuer' => $asking]);
-        Http::fake([
-            self::UPSTREAM.'/api/federation/instance' => Http::response($instance),
-            self::UPSTREAM.'/api/federation/connections' => Http::response($opened, 201),
-            self::UPSTREAM.'/api/federation/connections/status' => Http::response($status),
-            self::UPSTREAM.'/api/federation/connections/collect' => Http::response($client),
-        ]);
-        $this->start($admin, self::UPSTREAM)->assertCreated()->assertJsonPath('connection.user_code', $opened['user_code']);
-        $this->getJson('/api/admin/federation/connection/status')->assertExactJson(['status' => 'approved']);
-        $this->postJson('/api/admin/federation/connection/finish', $this->rule())->assertCreated();
+        $as($asking, 'Example App');
+        $this->recent($admin)->checkStatus()->assertExactJson(['status' => 'approved']);
+        $this->finish($this->rule())->assertCreated();
         $provider = IdentityProvider::query()->sole();
         $this->assertSame([FederatedSignIn::callbackUrl($provider)], PassportClient::query()->sole()->redirect_uris);
         $this->assertTrue(Hash::check(app(FederationLimits::class)->clientSecret($provider), PassportClient::query()->sole()->secret));
@@ -545,6 +656,23 @@ class FederationConnectionTest extends TestCase
     private function statusOf(array $opened): array
     {
         return $this->postJson('/api/federation/connections/status', ['device_code' => $opened['device_code']])->assertOk()->json();
+    }
+
+    /** @param array<string, mixed> $input */
+    private function finish(array $input = []): TestResponse
+    {
+        return $this->postJson('/api/admin/federation/connection/finish', ['connection' => $this->connectionId(), ...$input]);
+    }
+
+    private function checkStatus(): TestResponse
+    {
+        return $this->getJson('/api/admin/federation/connection/status?connection='.$this->connectionId());
+    }
+
+    /** The id the page would hold for the connection this administrator is waiting on. */
+    private function connectionId(): string
+    {
+        return $this->getJson('/api/admin/federation/connection')->json('connection.id') ?? 'none';
     }
 
     /** @param array<string, mixed> $opened */

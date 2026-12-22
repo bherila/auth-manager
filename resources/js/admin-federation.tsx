@@ -66,7 +66,8 @@ function Federation({ initial }: { initial: Configuration }) {
   const [connection, setConnection] = useState<Connection | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [connectAddress, setConnectAddress] = useState('');
-  const [connectDraft] = useState(() => takeDraft<null>(CONNECT_DRAFT_KEY)?.values);
+  // Kept for the connection it was typed for, by its id.
+  const [connectDraft] = useState(() => takeDraft<string>(CONNECT_DRAFT_KEY));
   const connectForm = useRef<HTMLFormElement>(null);
   const confirm = useConfirm();
   const discard = useConfirmDiscard();
@@ -81,7 +82,8 @@ function Federation({ initial }: { initial: Configuration }) {
     void fetchWrapper.get(appPath('/api/admin/emergency-access')).then(setEmergency).catch((caught) => setError(errorText(caught)));
     if (!initial.deployment.enabled) return;
     void (fetchWrapper.get(api + '/connection') as Promise<{ connection: Connection | null }>).then((answer) => {
-      setConnection(answer.connection);
+      // One started while this was loading is newer.
+      setConnection((current) => current ?? answer.connection);
       if (answer.connection) setConnecting(true);
     }).catch(() => undefined);
   }, [initial.deployment.enabled]);
@@ -96,7 +98,7 @@ function Federation({ initial }: { initial: Configuration }) {
 
   /** Keep the open editor's edits in this tab while the person signs in again. */
   function stageDraft(): void {
-    if (connectForm.current) saveDraft(CONNECT_DRAFT_KEY, connectForm.current, null);
+    if (connectForm.current && connection) saveDraft(CONNECT_DRAFT_KEY, connectForm.current, connection.id);
     if (!editor || !dirty || !form.current) return;
     const item = editor.kind === 'providers' ? (editor.item?.key ?? null) : (editor.item?.id ?? null);
     saveDraft<DraftMeta>(DRAFT_KEY, form.current, { kind: editor.kind, item });
@@ -122,6 +124,18 @@ function Federation({ initial }: { initial: Configuration }) {
     setError('');
     setConnectAddress(address);
     setConnecting(true);
+  }
+
+  /** Show the new provider and rule. An editor open beside the connection keeps its edits. */
+  async function connected(success: string) {
+    setConnecting(false);
+    setError('');
+    setMessage(success);
+    try {
+      setConfig(await fetchWrapper.get(api));
+    } catch (caught) {
+      setError(errorText(caught));
+    }
   }
 
   async function change(action: () => Promise<unknown>, success: string) {
@@ -224,12 +238,9 @@ function Federation({ initial }: { initial: Configuration }) {
         )}
       </div>
       {connecting && config.deployment.enabled && (
-        <ConnectInstance config={config} writable={writable} connection={connection} onConnection={setConnection} address={connectAddress} form={connectForm} draft={connectDraft}
+        <ConnectInstance config={config} writable={writable} connection={connection} onConnection={setConnection} address={connectAddress} form={connectForm} draft={connectDraft?.meta === connection?.id ? connectDraft?.values : undefined}
           onClose={() => setConnecting(false)}
-          onConnected={(connected) => {
-            setConnecting(false);
-            void change(() => Promise.resolve(), connected);
-          }} />
+          onConnected={(done) => void connected(done)} />
       )}
       <section className={card}>
         <div className="flex flex-wrap items-center justify-between gap-3">

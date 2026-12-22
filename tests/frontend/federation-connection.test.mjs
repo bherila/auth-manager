@@ -19,7 +19,7 @@ test('a connection starts with a preferred rule, whatever the form holds', () =>
 test('an approval names a group only when one was chosen', () => {
   assert.deepEqual(approvalInput('ABC', 'group:12'), { code: 'ABC', access: 'group', group: 12 });
   assert.deepEqual(approvalInput('ABC', 'all_users'), { code: 'ABC', access: 'all_users' });
-  assert.deepEqual(approvalInput('ABC', null), { code: 'ABC' });
+  assert.deepEqual(approvalInput('ABC', 'null', 'example'), { code: 'ABC', renew: 'example' });
   assert.deepEqual(approvalInput('ABC', 'nobody'), { code: 'ABC', access: 'nobody' });
 });
 

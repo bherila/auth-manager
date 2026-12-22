@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -30,7 +31,10 @@ use Illuminate\Validation\ValidationException;
  * collect the client's secret once the other side approves. It is not in the session, which a status
  * check answered late would write back after the connection is finished or cancelled.
  *
- * @phpstan-type Connection array{issuer: string, name: string, response_issuer: bool, key: string, reconnect: bool, device_code: string, user_code: string, expires_at: int, interval: int}
+ * Each connection has an id, which the page sends back, so a page left open on an earlier one can't
+ * act on the one that replaced it.
+ *
+ * @phpstan-type Connection array{id: string, issuer: string, name: string, response_issuer: bool, key: string, reconnect: bool, device_code: string, user_code: string, expires_at: int, interval: int}
  */
 final class InstanceConnections
 {
@@ -47,9 +51,10 @@ final class InstanceConnections
     /** @return array<string, mixed>|null the connection this administrator is waiting on, without its device code */
     public function current(User $actor): ?array
     {
-        $connection = $this->read($actor);
+        $connection = $this->read($actor->getKey());
 
         return $connection === null ? null : [
+            'id' => $connection['id'],
             'issuer' => $connection['issuer'],
             'name' => $connection['name'],
             'response_issuer' => $connection['response_issuer'],
@@ -97,7 +102,9 @@ final class InstanceConnections
             $this->unanswered();
         }
 
+        Cache::put(self::askedKey(hash('sha256', $opened['device_code'])), $actor->getKey(), self::TTL);
         $this->write($actor, [
+            'id' => Str::random(20),
             'issuer' => $issuer,
             'name' => $instance['name'],
             'response_issuer' => $instance['response_issuer'],
@@ -111,9 +118,9 @@ final class InstanceConnections
     }
 
     /** What the other side has decided: pending, approved, denied or expired. */
-    public function status(User $actor): string
+    public function status(User $actor, string $id): string
     {
-        $connection = $this->pending($actor);
+        $connection = $this->pending($actor, $id);
         $status = $this->ask($connection['issuer'], 'connections/status', ['device_code' => $connection['device_code']])->json('status');
 
         return in_array($status, ['pending', 'approved', 'denied', 'expired'], true) ? $status : $this->unanswered();
@@ -127,27 +134,27 @@ final class InstanceConnections
      * @param  array{domain: string, aliases: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int}|null  $rule
      * @return array{provider: IdentityProvider, rule: SignInRule|null}
      */
-    public function finish(Request $http, User $actor, ?array $rule): array
+    public function finish(Request $http, User $actor, string $id, ?array $rule): array
     {
         $this->assertRecent($http, $actor);
 
-        $issuer = $this->pending($actor)['issuer'];
+        $issuer = $this->pending($actor, $id)['issuer'];
 
         // One at a time for an instance, whoever asks: collecting replaces the secret, so an earlier
         // answer must not be stored over a later one.
         try {
             return Cache::lock('auth-manager:federation-connection:finish:'.hash('sha256', $issuer), 60)
-                ->block(15, function () use ($http, $actor, $rule, $issuer): array {
-                    $connection = $this->pending($actor);
+                ->block(15, function () use ($http, $actor, $id, $rule): array {
+                    $connection = $this->pending($actor, $id);
                     $existing = $this->provider($connection['issuer']);
-                    if ($connection['issuer'] !== $issuer || ($connection['reconnect'] ? $existing?->key !== $connection['key'] : $existing !== null)) {
+                    if ($connection['reconnect'] ? $existing?->key !== $connection['key'] : $existing !== null) {
                         throw ValidationException::withMessages(['issuer' => 'The identity providers here changed since this connection started. Start again.']);
                     }
                     if ($existing === null && $rule === null) {
                         throw ValidationException::withMessages(['domain' => 'Enter the domain whose people sign in there.']);
                     }
                     $created = $this->collect($http, $actor, $connection, $existing, $rule);
-                    $this->cancel($actor);
+                    $this->cancel($actor, $id);
 
                     return $created;
                 });
@@ -195,9 +202,25 @@ final class InstanceConnections
     }
 
     /** Forget the request here. The other side's copy expires by itself. */
-    public function cancel(User $actor): void
+    public function cancel(User $actor, string $id): void
     {
-        Cache::forget(self::cacheKey($actor));
+        if (($this->read($actor->getKey())['id'] ?? null) === $id) {
+            Cache::forget(self::cacheKey($actor->getKey()));
+        }
+    }
+
+    /**
+     * Whether this instance opened a request at another, which asks before it approves it. A request
+     * that was cancelled, finished or replaced no longer counts.
+     *
+     * @param  string  $request  the SHA-256 of its device code
+     */
+    public function confirms(string $request, string $issuer): bool
+    {
+        $actor = Cache::get(self::askedKey($request));
+        $connection = is_int($actor) || is_string($actor) ? $this->read($actor) : null;
+
+        return $connection !== null && $connection['issuer'] === $issuer && hash_equals(hash('sha256', $connection['device_code']), $request);
     }
 
     /** The issuer for an address as people type it: without a scheme, or with a trailing slash. */
@@ -263,13 +286,18 @@ final class InstanceConnections
     }
 
     /** @return Connection */
-    private function pending(User $actor): array
+    private function pending(User $actor, string $id): array
     {
-        return $this->read($actor) ?? throw ValidationException::withMessages(['issuer' => 'No connection is in progress. Start again.']);
+        $connection = $this->read($actor->getKey()) ?? throw ValidationException::withMessages(['issuer' => 'No connection is in progress. Start again.']);
+        if ($connection['id'] !== $id) {
+            throw ValidationException::withMessages(['issuer' => 'You started another connection since, in another tab or window. Reload this page to see it.']);
+        }
+
+        return $connection;
     }
 
     /** @return Connection|null */
-    private function read(User $actor): ?array
+    private function read(int|string $actor): ?array
     {
         $stored = Cache::get(self::cacheKey($actor));
         try {
@@ -284,11 +312,16 @@ final class InstanceConnections
     /** @param Connection $connection */
     private function write(User $actor, array $connection): void
     {
-        Cache::put(self::cacheKey($actor), Crypt::encryptString(json_encode($connection, JSON_THROW_ON_ERROR)), self::TTL);
+        Cache::put(self::cacheKey($actor->getKey()), Crypt::encryptString(json_encode($connection, JSON_THROW_ON_ERROR)), self::TTL);
     }
 
-    private static function cacheKey(User $actor): string
+    private static function cacheKey(int|string $actor): string
     {
-        return 'auth-manager:federation-connection:asking:'.$actor->getKey();
+        return 'auth-manager:federation-connection:asking:'.$actor;
+    }
+
+    private static function askedKey(string $request): string
+    {
+        return 'auth-manager:federation-connection:asked:'.$request;
     }
 }

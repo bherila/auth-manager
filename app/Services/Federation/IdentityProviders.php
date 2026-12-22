@@ -74,6 +74,10 @@ final class IdentityProviders
             $directory = $this->administrators->lockDirectory();
             $this->administrators->actor($directory, $actor, $request, recent: true);
             $locked = IdentityProvider::query()->whereKey($provider->getKey())->lockForUpdate()->firstOrFail();
+            // The secret is from the issuer the caller read, which may have been edited since.
+            if ($clientSecret !== null && $locked->issuer !== $provider->issuer) {
+                throw ValidationException::withMessages(['issuer' => 'This provider\'s issuer changed while it was reconnecting. Reconnect again.']);
+            }
             if (array_key_exists('type_settings', $changes)) {
                 $settings = $this->typeSettings($locked->type, $changes['type_settings']);
                 // A database may store JSON keys in its own order: the same values are no change.

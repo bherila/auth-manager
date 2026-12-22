@@ -38,23 +38,25 @@ final class FederationConnectionAdminController extends Controller
 
     public function status(Request $request): JsonResponse
     {
-        return $this->answer(['status' => $this->connections->status($this->actor($request))]);
+        return $this->answer(['status' => $this->connections->status($this->actor($request), $this->connection($request))]);
     }
 
     public function finish(Request $request): JsonResponse
     {
         $actor = $this->actor($request);
         // An existing provider keeps its rules; a new one starts with its first.
-        $rule = $this->connections->current($actor)['reconnect'] ?? false ? null
+        $id = $this->connection($request);
+        $current = $this->connections->current($actor);
+        $rule = $current === null || $current['id'] !== $id || $current['reconnect'] ? null
             : FederationAdminController::newRule($request->validate(FederationAdminController::ruleRules(required: true)));
-        $created = $this->connections->finish($request, $actor, $rule);
+        $created = $this->connections->finish($request, $actor, $id, $rule);
 
         return $this->answer(['provider' => $created['provider']->key, 'rule' => $created['rule']?->getKey()], 201);
     }
 
     public function cancel(Request $request): Response
     {
-        $this->connections->cancel($this->actor($request));
+        $this->connections->cancel($this->actor($request), $this->connection($request));
 
         return response()->noContent();
     }
@@ -68,12 +70,14 @@ final class FederationConnectionAdminController extends Controller
     {
         $code = $this->code($request);
         $input = $request->validate([
+            // The application shown as already connected, which this renews. Without it, a new one is registered.
+            'renew' => ['sometimes', 'string', 'max:64', 'prohibits:access,group'],
             // Who may sign in through the other instance. One already registered keeps its access list.
             'access' => ['sometimes', 'string', Rule::in([ApplicationAccessEntry::PRINCIPAL_ALL_USERS, ApplicationAccessEntry::PRINCIPAL_GROUP, ConnectionRequests::NOBODY])],
             'group' => ['required_if:access,group', 'prohibited_unless:access,group', 'integer', 'min:1'],
         ]);
         $application = $this->requests->approve($request, $this->actor($request), $code,
-            $input['access'] ?? null, isset($input['group']) ? (int) $input['group'] : null);
+            $input['renew'] ?? null, $input['access'] ?? null, isset($input['group']) ? (int) $input['group'] : null);
 
         return $this->answer(['application' => ['id' => (int) $application->getKey(), 'key' => $application->key, 'name' => $application->name]], 201);
     }
@@ -83,6 +87,12 @@ final class FederationConnectionAdminController extends Controller
         $this->requests->deny($request, $this->actor($request), $this->code($request));
 
         return response()->noContent();
+    }
+
+    /** The connection the page shows, which another tab may have replaced. */
+    private function connection(Request $request): string
+    {
+        return $request->validate(['connection' => ['required', 'string', 'max:40']])['connection'];
     }
 
     private function code(Request $request): string

@@ -64,7 +64,8 @@ sign-in. An issuer allowlist here still applies.
    `when_present`. A later outage of that page never weakens the check.
 2. The page shows a code, such as `K7Q-4MX-29P`. Give it to an administrator of the other instance,
    who enters it there under **Approve a connection**, checks the address and chooses who may use the
-   connection: everyone with an account, one group, or nobody yet.
+   connection: everyone with an account, one group, or nobody yet. Before it approves, that instance
+   asks this one whether the request is its own.
 3. Here, enter the domain and choose **Offer** (a preferred rule that asks first) or **Send straight
    there** (one that redirects), then **Connect**. This adds the enabled provider and its rule
    together. **Require** comes later, by editing the rule, after a test sign-in and with an
@@ -80,8 +81,11 @@ instance's own claim.
 stay, and its callback stays the same, so approving renews the application already registered with
 that callback and leaves its access list alone. The old secret works until the new one is collected.
 
-How it works, for another implementation or a firewall rule: the instance that asks makes all the
-requests, and the other never calls back.
+How it works, for another implementation or a firewall rule. The instance that asks makes every
+request but one: on approval, the other server calls it back at its issuer, so each must reach the
+other. That stops someone from opening a request in another instance's name, which on a renewal
+would replace that instance's secret. The question names the request by the SHA-256 of its device
+code, and the answer is yes only for a request still waiting at the instance that calls.
 
 | Route on the approving instance | Limit | Answer |
 | --- | --- | --- |
@@ -90,12 +94,15 @@ requests, and the other never calls back.
 | `POST /api/federation/connections/status` | 60/min per address | From `device_code`: `status` (`pending`, `approved`, `denied` or `expired`) and `expires_in` |
 | `POST /api/federation/connections/collect` | 20/min per address | From `device_code`, once approved: `client_id` and a new `client_secret`; otherwise 409 |
 
-All four answer 404 while federation is off. A request waits 30 minutes for approval, and again
-that long to be finished. A user code works once. The device code is the only credential for the last
-two routes: the asking instance keeps it encrypted in its cache and never sends it to the browser. The
+| `POST /api/federation/connections/confirm`, on the asking instance | 60/min per address | From `request` (the hash) and the caller's `issuer`: `confirmed` |
+
+All five answer 404 while federation is off. A request waits 30 minutes for approval, and again
+that long to be finished. A user code works once. The device code is the only credential for status
+and collecting: the asking instance keeps it encrypted in its cache and never sends it to the browser. The
 approving instance stores both codes as hashes and makes the client secret only when it is
 collected. Until the request expires, collecting again, after a lost response for example, replaces
-the secret.
+the secret. Approving a newer request for the same client ends the older one, and so does moving the
+client to another application.
 
 ### Provider types
 
@@ -416,11 +423,11 @@ throttle bucket, per administrator, and also spends the administrator API's
 | `DELETE /federation/providers/{key}` | `auth-manager.federation.providers.destroy`, 20/min | Refused while a rule or an active link uses it. |
 | `GET /federation/connection` | none (read) | The [connection](#connecting-two-instances) this administrator is waiting on, or null. 404 while federation is off, like the rest of these. |
 | `POST /federation/connection` | `auth-manager.federation.connection.start`, 10/min | `issuer`, the other instance's address. |
-| `GET /federation/connection/status` | `auth-manager.federation.connection.status`, 30/min | Asks the other instance. Needs no recent sign-in. |
-| `POST /federation/connection/finish` | `auth-manager.federation.connection.finish`, 10/min | A rule's fields, without `provider`. None when reconnecting. |
-| `DELETE /federation/connection` | `auth-manager.federation.connection.cancel`, 20/min | Forgets it here. Needs no recent sign-in. |
+| `GET /federation/connection/status` | `auth-manager.federation.connection.status`, 30/min | `connection`, the connection's id. Asks the other instance. Needs no recent sign-in. |
+| `POST /federation/connection/finish` | `auth-manager.federation.connection.finish`, 10/min | `connection`, and a rule's fields without `provider`, or none when reconnecting. |
+| `DELETE /federation/connection` | `auth-manager.federation.connection.cancel`, 20/min | `connection`. Forgets it here. Needs no recent sign-in. |
 | `POST /federation/connection-requests/find` | `auth-manager.federation.connection-requests.find`, 10/min | `code`. Which instance asks, for its callback, and the application it already has. |
-| `POST /federation/connection-requests/approve` | `auth-manager.federation.connection-requests.approve`, 10/min | `code`, and for a new application `access` (`all_users`, `group` with `group`, or `nobody`). |
+| `POST /federation/connection-requests/approve` | `auth-manager.federation.connection-requests.approve`, 10/min | `code`, and either `access` for a new application (`all_users`, `group` with `group`, or `nobody`) or `renew`, the key of the one `find` showed. |
 | `POST /federation/connection-requests/deny` | `auth-manager.federation.connection-requests.deny`, 10/min | `code`. |
 | `POST /federation/rules` | `auth-manager.federation.rules.store`, 20/min | `provider` is the provider's key. |
 | `PATCH /federation/rules/{id}` | `auth-manager.federation.rules.update`, 20/min | |

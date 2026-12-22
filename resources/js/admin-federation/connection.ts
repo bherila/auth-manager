@@ -1,5 +1,7 @@
 /** Another instance this one has asked to sign people in (docs/federation.md, "Connecting two instances"). */
 export interface Connection {
+  /** Sent back with every action, so an outdated tab can't act on a newer connection. */
+  id: string;
   issuer: string;
   name: string;
   /** Whether its replies always name it, so that the check can be required. */
@@ -41,9 +43,9 @@ export function connectionRule(data: FormData) {
   };
 }
 
-/** Who may sign in through the other instance, from the one select that asks. */
-export function approvalInput(code: string, access: string | null) {
-  if (access === null) return { code };
+/** Who may sign in through the other instance, from the one select that asks, or the application to renew. */
+export function approvalInput(code: string, access: string, renew?: string) {
+  if (renew !== undefined) return { code, renew };
   return access.startsWith('group:') ? { code, access: 'group', group: Number(access.slice('group:'.length)) } : { code, access };
 }
 

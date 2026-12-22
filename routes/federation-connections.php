@@ -16,4 +16,7 @@ Route::middleware([Mount::apiMiddleware(), RequireFederation::class])->prefix('/
         ->middleware('throttle:60,1,auth-manager.federation-connections.status')->name('federation.connections.status');
     Route::post('/connections/collect', [FederationConnectionController::class, 'collect'])
         ->middleware('throttle:20,1,auth-manager.federation-connections.collect')->name('federation.connections.collect');
+    // The one call the other way: an instance this one asked checks that the request is from here.
+    Route::post('/connections/confirm', [FederationConnectionController::class, 'confirm'])
+        ->middleware('throttle:60,1,auth-manager.federation-connections.confirm')->name('federation.connections.confirm');
 });
