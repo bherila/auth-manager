@@ -4,6 +4,8 @@ import { createRoot } from 'react-dom/client';
 
 import { errorText } from '@/admin-directory/types';
 import { ProviderFields, RuleFields } from '@/admin-federation/Editors';
+import { ApproveConnection, ConnectInstance } from '@/admin-federation/Connect';
+import { type Connection } from '@/admin-federation/connection';
 import { type Configuration, type EmergencyAccess, type Provider, type Rule, changedFields, providerInput, ruleInput, secretExpiresSoon, secretExpiry, secretMissing } from '@/admin-federation/configuration';
 import { ConfirmProvider, useConfirm } from '@/components/confirm-dialog';
 import { SignInAgainBar, useFreshSignIn } from '@/components/sign-in-again';
@@ -17,6 +19,7 @@ type Editor = { kind: 'providers'; item?: Provider } | { kind: 'rules'; item?: R
 type DraftMeta = { kind: Editor['kind']; item: string | number | null };
 
 const DRAFT_KEY = 'auth-manager.federation.draft';
+const CONNECT_DRAFT_KEY = 'auth-manager.federation.connect-draft';
 
 /** The editor a staged draft belongs to, if its provider or rule still exists. */
 function restoredEditor(config: Configuration): { editor: Editor; values: DraftValues } | null {
@@ -59,6 +62,13 @@ function Federation({ initial }: { initial: Configuration }) {
   const [message, setMessage] = useState(restored ? 'Your unsaved changes were kept while you signed in again. Review them, then save.' : '');
   const panel = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
+  // The server keeps a connection that waits for the other side, so it is still there after a reload.
+  const [connection, setConnection] = useState<Connection | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const [connectAddress, setConnectAddress] = useState('');
+  // Kept for the connection it was typed for, by its id.
+  const [connectDraft] = useState(() => takeDraft<string>(CONNECT_DRAFT_KEY));
+  const connectForm = useRef<HTMLFormElement>(null);
   const confirm = useConfirm();
   const discard = useConfirmDiscard();
   useUnsavedChanges(Number(dirty));
@@ -70,7 +80,13 @@ function Federation({ initial }: { initial: Configuration }) {
 
   useEffect(() => {
     void fetchWrapper.get(appPath('/api/admin/emergency-access')).then(setEmergency).catch((caught) => setError(errorText(caught)));
-  }, []);
+    if (!initial.deployment.enabled) return;
+    void (fetchWrapper.get(api + '/connection') as Promise<{ connection: Connection | null }>).then((answer) => {
+      // One started while this was loading is newer.
+      setConnection((current) => current ?? answer.connection);
+      if (answer.connection) setConnecting(true);
+    }).catch(() => undefined);
+  }, [initial.deployment.enabled]);
 
   useEffect(() => {
     const target = panel.current;
@@ -82,6 +98,7 @@ function Federation({ initial }: { initial: Configuration }) {
 
   /** Keep the open editor's edits in this tab while the person signs in again. */
   function stageDraft(): void {
+    if (connectForm.current && connection) saveDraft(CONNECT_DRAFT_KEY, connectForm.current, connection.id);
     if (!editor || !dirty || !form.current) return;
     const item = editor.kind === 'providers' ? (editor.item?.key ?? null) : (editor.item?.id ?? null);
     saveDraft<DraftMeta>(DRAFT_KEY, form.current, { kind: editor.kind, item });
@@ -96,6 +113,29 @@ function Federation({ initial }: { initial: Configuration }) {
     setDirty(false);
     setMessage('');
     setError('');
+  }
+
+  /** Open the connection steps, for a new instance or to renew an existing provider's client. */
+  async function connect(address = '') {
+    if (!await discard()) return;
+    setEditor(undefined);
+    setDirty(false);
+    setMessage('');
+    setError('');
+    setConnectAddress(address);
+    setConnecting(true);
+  }
+
+  /** Show the new provider and rule. An editor open beside the connection keeps its edits. */
+  async function connected(success: string) {
+    setConnecting(false);
+    setError('');
+    setMessage(success);
+    try {
+      setConfig(await fetchWrapper.get(api));
+    } catch (caught) {
+      setError(errorText(caught));
+    }
   }
 
   async function change(action: () => Promise<unknown>, success: string) {
@@ -197,10 +237,20 @@ function Federation({ initial }: { initial: Configuration }) {
           </form>
         )}
       </div>
+      {connecting && config.deployment.enabled && (
+        <ConnectInstance config={config} writable={writable} connection={connection} onConnection={setConnection} address={connectAddress} form={connectForm} draft={connectDraft?.meta === connection?.id ? connectDraft?.values : undefined}
+          onClose={() => setConnecting(false)}
+          onConnected={(done) => void connected(done)} />
+      )}
       <section className={card}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">Identity providers</h2>
-          {writable && <Button size="sm" disabled={busy} onClick={() => void changeEditor({ kind: 'providers' })}>Add provider</Button>}
+          {writable && (
+            <div className="flex flex-wrap gap-2">
+              {!connecting && <Button size="sm" disabled={busy} onClick={() => void connect()}>Connect an Auth Manager</Button>}
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void changeEditor({ kind: 'providers' })}>Add provider</Button>
+            </div>
+          )}
         </div>
         <p className={note}>Register the redirect URI at the upstream. Test with a linked person using a preferred rule before requiring sign-in.</p>
         {!config.providers.length && <p>No providers configured.</p>}
@@ -210,9 +260,9 @@ function Federation({ initial }: { initial: Configuration }) {
               <h3 className="font-semibold">{provider.display_name} · {provider.enabled ? 'Enabled' : provider.disabled_at ? 'Outage declared ' + new Date(provider.disabled_at).toLocaleString() : 'Disabled'}</h3>
               <p>{provider.key} · {provider.issuer}</p>
               <p className={note}>{describeType(config, provider)}</p>
-              <p className={note}>Client {provider.client_id} · Secret {provider.client_secret_reference ?? 'none'} {provider.client_secret_reference && !provider.client_secret_configured && '(missing)'} · Issuer check {provider.callback_issuer_policy.replace('_', ' ')}</p>
+              <p className={note}>Client {provider.client_id} · Secret {provider.client_secret_reference ?? (provider.client_secret_stored ? 'from connecting' : 'none')} {provider.client_secret_reference && !provider.client_secret_configured && '(missing)'} · Issuer check {provider.callback_issuer_policy.replace('_', ' ')}</p>
               {provider.enabled && !provider.client_secret_configured && (
-                <p className="text-destructive">{secretMissing(provider.client_secret_reference, false)}</p>
+                <p className="text-destructive">{secretMissing(provider.client_secret_reference, false, provider.client_secret_stored)}</p>
               )}
               {provider.client_secret_expires_on && (
                 <p className={secretExpiresSoon(provider.client_secret_expires_on) ? 'text-destructive' : note}>
@@ -222,7 +272,10 @@ function Federation({ initial }: { initial: Configuration }) {
               <p className={note}>Redirect URI <code className="select-all break-all">{provider.redirect_uri}</code></p>
               <p className={note}>{provider.tested_at ? 'Tested ' + new Date(provider.tested_at).toLocaleString() : 'Awaiting test sign-in'}</p>
             </div>
-            {actions({ kind: 'providers', item: provider })}
+            <div className="flex flex-wrap gap-2">
+              {writable && !connecting && provider.type === 'auth_manager' && <Button variant="outline" size="sm" disabled={busy} onClick={() => void connect(provider.issuer)}>Reconnect</Button>}
+              {actions({ kind: 'providers', item: provider })}
+            </div>
           </div>
         ))}
       </section>
@@ -246,6 +299,7 @@ function Federation({ initial }: { initial: Configuration }) {
           </div>
         ))}
       </section>
+      {config.deployment.enabled && <ApproveConnection writable={writable} />}
     </div>
   );
 }

@@ -115,7 +115,7 @@ final class FederatedSignIn
     /**
      * Whether a sign-in through this provider can start: enabled, of a type this release supports
      * with the settings that type needs, its issuer still within the deployment limits and its
-     * client secret still in deployment configuration.
+     * client secret still readable.
      */
     public function usable(?IdentityProvider $provider): bool
     {
@@ -123,8 +123,7 @@ final class FederatedSignIn
             && $provider->enabled
             && $this->types->supports($provider)
             && $this->limits->issuerRefusal($provider->issuer) === null
-            && $provider->client_secret_reference !== null
-            && $this->limits->resolveSecret($provider->client_secret_reference) !== null;
+            && $this->limits->clientSecret($provider) !== null;
     }
 
     /** Where the provider sends its authorization responses: one callback per provider. */
@@ -160,7 +159,7 @@ final class FederatedSignIn
             'provider' => $provider->key,
             'issuer' => $provider->issuer,
             'client_id' => $provider->client_id,
-            'client_secret' => $this->limits->resolveSecret((string) $provider->client_secret_reference),
+            'client_secret' => $this->limits->clientSecret($provider),
             'redirect_uri' => self::callbackUrl($provider),
             'authorization_response_iss' => $provider->callback_issuer_policy,
         ], app(FederationTransport::class));

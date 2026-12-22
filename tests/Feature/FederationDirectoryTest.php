@@ -73,6 +73,7 @@ class FederationDirectoryTest extends TestCase
             'linked_by' => 'admin', 'linked_at' => now(), 'verification_source' => 'administrator',
             'retired_at' => now(), 'retired_reason' => 'provider_deleted',
         ]);
+        $provider->forceFill(['client_secret' => 'synthetic-secret-value'])->save();
         $file = $this->directory.'/private.json';
         $this->artisan('identity:directory-export', ['--output' => $file])->assertSuccessful();
         $bytes = PrivateArchiveFile::read($file);
@@ -80,6 +81,7 @@ class FederationDirectoryTest extends TestCase
         $archive = DirectoryArchive::decode($bytes);
         $row = DirectoryArchive::unpackRow($archive['payload']['tables']['identity_providers'][0]);
         $this->assertSame('family', $row['client_secret_reference']);
+        $this->assertArrayNotHasKey('client_secret', $row);
         $this->assertNotContains('synthetic-secret-value', $row);
         $this->freshTarget();
         app(DirectoryTransfer::class)->import($archive['checksum'], $archive['payload'], true);

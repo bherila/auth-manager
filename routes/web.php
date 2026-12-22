@@ -16,6 +16,7 @@ use BWH\AuthManager\Http\Controllers\EmailProofController;
 use BWH\AuthManager\Http\Controllers\EmergencyAccessAdminController;
 use BWH\AuthManager\Http\Controllers\FederatedSignInController;
 use BWH\AuthManager\Http\Controllers\FederationAdminController;
+use BWH\AuthManager\Http\Controllers\FederationConnectionAdminController;
 use BWH\AuthManager\Http\Controllers\HomeController;
 use BWH\AuthManager\Http\Controllers\IdentityLifecycleController;
 use BWH\AuthManager\Http\Controllers\ImpersonationAdminController;
@@ -181,6 +182,23 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
                 ->where('provider', '[a-z][a-z0-9-]{0,63}')->middleware('throttle:20,1,auth-manager.federation.providers.update');
             Route::delete('/providers/{provider}', [FederationAdminController::class, 'destroyProvider'])
                 ->where('provider', '[a-z][a-z0-9-]{0,63}')->middleware('throttle:20,1,auth-manager.federation.providers.destroy');
+            // Connecting two Auth Manager instances: this one signing in through another...
+            Route::get('/connection', [FederationConnectionAdminController::class, 'show']);
+            Route::post('/connection', [FederationConnectionAdminController::class, 'start'])
+                ->middleware('throttle:10,1,auth-manager.federation.connection.start');
+            Route::get('/connection/status', [FederationConnectionAdminController::class, 'status'])
+                ->middleware('throttle:30,1,auth-manager.federation.connection.status');
+            Route::post('/connection/finish', [FederationConnectionAdminController::class, 'finish'])
+                ->middleware('throttle:10,1,auth-manager.federation.connection.finish');
+            Route::delete('/connection', [FederationConnectionAdminController::class, 'cancel'])
+                ->middleware('throttle:20,1,auth-manager.federation.connection.cancel');
+            // ...and another asking to sign in through this one.
+            Route::post('/connection-requests/find', [FederationConnectionAdminController::class, 'find'])
+                ->middleware('throttle:10,1,auth-manager.federation.connection-requests.find');
+            Route::post('/connection-requests/approve', [FederationConnectionAdminController::class, 'approve'])
+                ->middleware('throttle:10,1,auth-manager.federation.connection-requests.approve');
+            Route::post('/connection-requests/deny', [FederationConnectionAdminController::class, 'deny'])
+                ->middleware('throttle:10,1,auth-manager.federation.connection-requests.deny');
             Route::post('/rules', [FederationAdminController::class, 'storeRule'])
                 ->middleware('throttle:20,1,auth-manager.federation.rules.store');
             Route::patch('/rules/{rule}', [FederationAdminController::class, 'updateRule'])

@@ -259,7 +259,8 @@ audit ID order, especially repeat bindings of a retired pair, address changes an
 The audit holds subject hashes, so it cannot safely recreate a binding. Recheck any new link
 with its owner and require fresh proof. Reapply removals and restrictions, including rule,
 provider and emergency-access changes, using the administrator screens. Check the exact issuer,
-domains, secret reference and local emergency administrator, then test the upstream again.
+domains, secret reference and local emergency administrator, then test the upstream again. Reconnect
+a [connected instance](federation.md#connecting-two-instances) whose stored secret is older than its last reconnection.
 
 Run the following with the epoch **before** the raise in `old_epoch`. Review the dry run
 first. Even an empty unlink file must be applied to clear every restored upstream and outage

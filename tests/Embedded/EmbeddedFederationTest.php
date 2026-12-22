@@ -3,6 +3,7 @@
 namespace Tests\Embedded;
 
 use BWH\AuthManager\Embedded\EmbeddedContext;
+use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\FederationLimits;
 use Illuminate\Support\Facades\Schema;
 
@@ -31,6 +32,16 @@ final class EmbeddedFederationTest extends EmbeddedTestCase
         $this->assertSame(self::HOST.'/auth', $limits->localIssuer());
         config(['auth-manager.federation.allowed_issuers' => [self::HOST.'/auth']]);
         $this->assertNotNull($limits->issuerRefusal(self::HOST.'/auth'));
+    }
+
+    public function test_an_embedded_instance_connects_under_its_mount(): void
+    {
+        config(['auth-manager.federation.enabled' => true, 'auth-manager.federation.allowed_issuers' => ['https://family-id.example.test']]);
+        $this->getJson(self::HOST.'/auth/api/federation/instance')->assertOk()->assertJsonPath('issuer', self::HOST.'/auth');
+        $this->assertStringStartsWith(self::HOST.'/auth/login/federation/', FederatedSignIn::callbackTemplate());
+        $this->postJson(self::HOST.'/auth/api/federation/connections', [
+            'issuer' => 'https://partner.example.test/auth', 'name' => 'Example App', 'redirect_uri' => 'https://partner.example.test/auth/login/federation/family/callback',
+        ])->assertCreated()->assertJsonStructure(['device_code', 'user_code', 'expires_in', 'interval']);
     }
 
     public function test_the_federation_tables_carry_the_provider_prefix(): void

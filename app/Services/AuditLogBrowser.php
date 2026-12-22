@@ -21,7 +21,7 @@ final class AuditLogBrowser
         'access' => ['access_list_', 'access_group_', 'directory_client_', 'application_sign_up', 'api_', 'dynamic_client_'],
         'invitations' => ['invite_', 'invitation_', 'access_invitation'],
         'directory' => ['directory_user_', 'directory_name_', 'directory_email_', 'directory_password_', 'directory_passkeys_', 'directory_recovery_', 'identity_', 'local_identity_', 'emergency_access_'],
-        'administration' => ['provider_administrator_', 'user_roles_', 'impersonation_', 'application_icon_', 'application_registered', 'application_registration_', 'sign_in_rule_'],
+        'administration' => ['provider_administrator_', 'user_roles_', 'impersonation_', 'application_icon_', 'application_registered', 'application_registration_', 'sign_in_rule_', 'federation_connection_'],
         'mail' => ['outbound_mail_'],
     ];
 

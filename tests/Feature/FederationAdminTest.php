@@ -336,7 +336,7 @@ class FederationAdminTest extends TestCase
             $this->assertCount(3, $parts, "{$uri} needs a prefixed bucket");
             $buckets[] = $parts[2];
         }
-        $this->assertCount(10, $buckets);
+        $this->assertCount(16, $buckets);
         $this->assertSame($buckets, array_values(array_unique($buckets)));
     }
 

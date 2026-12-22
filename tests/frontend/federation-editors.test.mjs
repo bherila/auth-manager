@@ -109,3 +109,9 @@ test('a PATCH does not resubmit unchanged outage or domain settings', () => {
   assert.deepEqual(changedFields({ aliases: ['partner.example.test'], fallback_methods: [] },
     { aliases: ['partner.example.test'], fallback_methods: ['passkey'] }), { fallback_methods: [] });
 });
+
+test('a provider whose secret came from connecting only misses it when it cannot be read', () => {
+  assert.equal(secretMissing(null, true, true), null);
+  assert.match(secretMissing(null, false, true), /Reconnect it/);
+  assert.match(secretMissing(null, false), /No client secret is chosen/);
+});
