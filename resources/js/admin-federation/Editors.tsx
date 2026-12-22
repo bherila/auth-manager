@@ -16,12 +16,15 @@ export function ProviderFields({ config, provider, draft }: { config: Configurat
   const drafted = types.find((item) => item.key === value('type'))?.key;
   const [typeKey, setTypeKey] = useState(provider?.type ?? drafted ?? types[0]?.key);
   const [key, setKey] = useState(provider?.key ?? value('key') ?? '');
+  const [clientId, setClientId] = useState(value('client_id', provider?.client_id) ?? '');
   const [issuer, setIssuer] = useState(value('issuer', provider?.issuer) ?? '');
   // By type and field, so switching the type and back keeps what was entered.
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [secret, setSecret] = useState(value('client_secret_reference', reference) ?? '');
   const [enabled, setEnabled] = useState(draftChecked(draft, 'enabled') ?? provider?.enabled ?? false);
-  const missing = enabled ? secretMissing(secret || null, deployment.secret_references.includes(secret)) : null;
+  // A stored secret belongs to its client and issuer: the server drops it when either changes.
+  const keepsStored = !!provider?.client_secret_stored && clientId === provider.client_id && issuer === provider.issuer;
+  const missing = enabled ? secretMissing(secret || null, secret ? deployment.secret_references.includes(secret) : keepsStored && !!provider?.client_secret_configured, keepsStored && !secret) : null;
   const type = types.find((item) => item.key === typeKey);
   const setting = (field: ProviderField): string => settings[typeKey + '.' + field.name] ?? value(typeSettingName(field), provider?.type_settings[field.name]) ?? '';
 
@@ -52,12 +55,12 @@ export function ProviderFields({ config, provider, draft }: { config: Configurat
         )}
       </label>}
       <label>Client ID
-        <Input name="client_id" required maxLength={191} defaultValue={value('client_id', provider?.client_id)} />
+        <Input name="client_id" required maxLength={191} value={clientId} onChange={(event) => setClientId(event.target.value)} />
         <span className="text-muted-foreground text-xs">Copy the client ID issued by the upstream provider when you register this site{provider ? '' : ' with the redirect URI below'}. Use the ID paired with the client secret, not the secret itself.</span>
       </label>
       <label>Client secret reference
         <select className={selectStyle} name="client_secret_reference" value={secret} onChange={(event) => setSecret(event.target.value)}>
-          <option value="">No secret</option>
+          <option value="">{keepsStored ? 'The one from connecting' : 'No secret'}</option>
           {reference && !deployment.secret_references.includes(reference) && <option value={reference}>{reference} (missing)</option>}
           {deployment.secret_references.map((name) => <option key={name}>{name}</option>)}
         </select>

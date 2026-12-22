@@ -34,13 +34,68 @@ upstream cannot be this instance.
 
 ### Secrets are references
 
-A provider stores the *name* of its client secret (`client_secret_reference`), never the secret.
+Except for [two connected instances](#connecting-two-instances), a provider stores the *name* of its
+client secret (`client_secret_reference`), never the secret.
 The reference resolves only to a secret deployment configuration declares, as above: a reference to
 `APP_KEY`, to any other environment variable, or to a file is refused when it is saved and resolves
 to nothing. No API response, page or audit row contains a secret value. The administrator response
-shows the reference and whether deployment configuration holds it (`client_secret_configured`).
+shows the reference and whether there is a usable secret (`client_secret_configured`).
+
+Connecting two Auth Manager instances hands the secret over server to server, so nobody sees or
+copies it, and there is no deployment configuration to put it in. It is stored in
+`identity_providers.client_secret`, encrypted with the application key, and `client_secret_stored`
+says that the provider has one. It is never in a response, page, audit row or
+[directory archive](portable-directory.md). A secret reference takes its place, and changing the
+provider's client ID or issuer clears it. If the application key is replaced without keeping the
+old one in `APP_PREVIOUS_KEYS`, or the provider comes from an archive, it can't be read: reconnect.
+
 The federation page warns about an enabled provider without a usable secret, because nobody can sign in
 through it.
+
+### Connecting two instances
+
+For another Auth Manager, `/admin/federation` can do the registration on both sides. Federation must
+be on (`AUTH_MANAGER_FEDERATION_ENABLED`) on both, and each side needs an administrator with a recent
+sign-in. An issuer allowlist here still applies.
+
+1. Here, choose **Connect an Auth Manager** and enter the other instance's address. This instance
+   reads `GET {issuer}/api/federation/instance` once: its name, its exact issuer, and whether every
+   authorization response names it. If so, `callback_issuer_policy` is `required`, otherwise
+   `when_present`. A later outage of that page never weakens the check.
+2. The page shows a code, such as `K7Q-4MX-29P`. Give it to an administrator of the other instance,
+   who enters it there under **Approve a connection**, checks the address and chooses who may use the
+   connection: everyone with an account, one group, or nobody yet.
+3. Here, enter the domain and choose **Offer** (a preferred rule that asks first) or **Send straight
+   there** (one that redirects), then **Connect**. This adds the enabled provider and its rule
+   together. **Require** comes later, by editing the rule, after a test sign-in and with an
+   [emergency administrator](#emergency-access).
+
+Approving registers an application there with one confidential `identity:read` client, whose only
+callback is the one in the request, and an [access list](application-access-lists.md) with that one
+entry. The request must name the federation callback at the asking instance's own issuer, so the
+address the administrator checks is where people and codes go. The name shown is the other
+instance's own claim.
+
+**Reconnect** on a provider runs the same steps again to renew its secret. Its rules and linked people
+stay, and its callback stays the same, so approving renews the application already registered with
+that callback and leaves its access list alone. The old secret works until the new one is collected.
+
+How it works, for another implementation or a firewall rule: the instance that asks makes all the
+requests, and the other never calls back.
+
+| Route on the approving instance | Limit | Answer |
+| --- | --- | --- |
+| `GET /api/federation/instance` | 60/min per address | `contract_version` 1, `issuer`, `name`, `response_issuer` |
+| `POST /api/federation/connections` | 10/min per address, 30/min in all | From `issuer`, `name` and `redirect_uri`: `device_code`, `user_code`, `expires_in`, `interval` |
+| `POST /api/federation/connections/status` | 60/min per address | From `device_code`: `status` (`pending`, `approved`, `denied` or `expired`) and `expires_in` |
+| `POST /api/federation/connections/collect` | 20/min per address | From `device_code`, once approved: `client_id` and a new `client_secret`; otherwise 409 |
+
+All four answer 404 while federation is off. A request waits 30 minutes for approval, and again
+that long to be finished. A user code works once. The device code is the only credential for the last
+two routes: the asking instance keeps it encrypted in its cache and never sends it to the browser. The
+approving instance stores both codes as hashes and makes the client secret only when it is
+collected. Until the request expires, collecting again, after a lost response for example, replaces
+the secret.
 
 ### Provider types
 
@@ -164,7 +219,7 @@ sign in to test it, then delete the old secret.
 
 | Table | Holds |
 | --- | --- |
-| `identity_providers` | One upstream: a stable `key`, `display_name`, `type` (`auth_manager`, `google` or `entra`), the exact `issuer`, `client_id`, `client_secret_reference`, `enabled`, `callback_issuer_policy` for the RFC 9207 `iss` on its authorization response (`required`, `advertised` or `when_present`), and `type_settings`, the values its [type](#provider-types) declares. Key and issuer are unique. |
+| `identity_providers` | One upstream: a stable `key`, `display_name`, `type` (`auth_manager`, `google` or `entra`), the exact `issuer`, `client_id`, `client_secret_reference` or the encrypted `client_secret` of a [connected instance](#connecting-two-instances), `enabled`, `callback_issuer_policy` for the RFC 9207 `iss` on its authorization response (`required`, `advertised` or `when_present`), and `type_settings`, the values its [type](#provider-types) declares. Key and issuer are unique. |
 | `sign_in_rules` | Routing for one domain and its aliases: its provider, `enabled`, `mode` (`preferred` or `required`; the former `optional` always behaved as `preferred` and is now stored as it), `upstream_prompt` (`redirect` straight after the address, or `confirm` first), `fallback_mode` (`always`, `provider_disabled` or `never`) with `fallback_methods` (`passkey`, `email_code`), and `refresh_window_days` (default 7, at most 90). A rule's provider cannot be deleted while the rule exists. |
 | `sign_in_rule_domains` | Every domain a rule claims, its own (`alias` false) and its aliases, normalized. `domain` is unique across all rules. |
 | `linked_identities` | An upstream identity linked to a local account: `user_id`, `identity_provider_id`, `issuer`, `upstream_subject`, `linked_by` (`self` or `admin`), `linked_at`, `last_authenticated_at`, `window_renewed_at`, the verification evidence (`verification_source`, `verified_email`), and `retired_at`/`retired_reason`/`former_user_id`. |
@@ -359,6 +414,14 @@ throttle bucket, per administrator, and also spends the administrator API's
 | `POST /federation/providers` | `auth-manager.federation.providers.store`, 20/min | 404 while federation is off. |
 | `PATCH /federation/providers/{key}` | `auth-manager.federation.providers.update`, 20/min | `key` and `type` cannot change; `issuer` only while no link references the provider. |
 | `DELETE /federation/providers/{key}` | `auth-manager.federation.providers.destroy`, 20/min | Refused while a rule or an active link uses it. |
+| `GET /federation/connection` | none (read) | The [connection](#connecting-two-instances) this administrator is waiting on, or null. 404 while federation is off, like the rest of these. |
+| `POST /federation/connection` | `auth-manager.federation.connection.start`, 10/min | `issuer`, the other instance's address. |
+| `GET /federation/connection/status` | `auth-manager.federation.connection.status`, 30/min | Asks the other instance. Needs no recent sign-in. |
+| `POST /federation/connection/finish` | `auth-manager.federation.connection.finish`, 10/min | A rule's fields, without `provider`. None when reconnecting. |
+| `DELETE /federation/connection` | `auth-manager.federation.connection.cancel`, 20/min | Forgets it here. Needs no recent sign-in. |
+| `POST /federation/connection-requests/find` | `auth-manager.federation.connection-requests.find`, 10/min | `code`. Which instance asks, for its callback, and the application it already has. |
+| `POST /federation/connection-requests/approve` | `auth-manager.federation.connection-requests.approve`, 10/min | `code`, and for a new application `access` (`all_users`, `group` with `group`, or `nobody`). |
+| `POST /federation/connection-requests/deny` | `auth-manager.federation.connection-requests.deny`, 10/min | `code`. |
 | `POST /federation/rules` | `auth-manager.federation.rules.store`, 20/min | `provider` is the provider's key. |
 | `PATCH /federation/rules/{id}` | `auth-manager.federation.rules.update`, 20/min | |
 | `DELETE /federation/rules/{id}` | `auth-manager.federation.rules.destroy`, 20/min | |
@@ -382,8 +445,9 @@ federation is enabled.
 1. Back up the directory and verify the [recovery procedure](recovery.md). Apply the additive
    migrations with federation off. Leave all instances off until every serving process runs
    compatible code. Keep signing keys, sessions, databases and client registrations separate.
-2. On the upstream, register the local instance as an OAuth client: with `identity:read` on another
-   Auth Manager, or as described for [Google](#google-workspace) and [Entra](#microsoft-entra-id).
+2. For another Auth Manager, [connect the two](#connecting-two-instances), which also does step 4's
+   provider and rule. Otherwise, on the upstream, register the local instance as an OAuth client:
+   with `identity:read` on an Auth Manager, or as described for [Google](#google-workspace) and [Entra](#microsoft-entra-id).
    For a provider keyed `family`, the redirect might be
    `https://local.example.test/login/federation/family/callback`. Include the exact mount
    prefix when embedded. Grant access to a synthetic pilot account. Verify callers support
@@ -446,6 +510,7 @@ changed fields (`changed_fields`), never their secret values.
 | Event | Target |
 | --- | --- |
 | `identity_provider_created`, `identity_provider_updated`, `identity_provider_deleted` | The provider: `identity_provider_id`, `identity_provider_key`, `issuer` (no person) |
+| `federation_connection_approved`, `federation_connection_denied`, `federation_connection_collected` | On the approving instance: the asking `issuer` and, except for a denial, the `oauth_client_id`. Collecting has no administrator. Approving also writes `application_registered` and the access list entry, or has `renewed`. |
 | `sign_in_rule_created`, `sign_in_rule_updated`, `sign_in_rule_deleted` | The rule: `sign_in_rule_id`, its provider and `domains` (no person) |
 | `linked_identity_bound`, `linked_identity_unlinked` | The person: `linked_identity_id`, `identity_provider_id`, `issuer`, `upstream_subject_sha256`, `linked_by` |
 | `emergency_access_designated`, `emergency_access_removed` | The person |

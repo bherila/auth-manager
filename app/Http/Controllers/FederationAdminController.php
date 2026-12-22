@@ -124,18 +124,9 @@ final class FederationAdminController extends Controller
     {
         $input = $request->validate([
             'provider' => ['required', 'string', 'max:64'],
-            ...$this->ruleRules(required: true),
+            ...self::ruleRules(required: true),
         ]);
-        $rule = $this->rules->create($request, $this->actor($request), $this->provider($input['provider']), [
-            'domain' => $input['domain'],
-            'aliases' => array_values($input['aliases'] ?? []),
-            'enabled' => (bool) $input['enabled'],
-            'mode' => $input['mode'],
-            'upstream_prompt' => $input['upstream_prompt'],
-            'fallback_mode' => $input['fallback_mode'],
-            'fallback_methods' => array_values($input['fallback_methods'] ?? []),
-            'refresh_window_days' => (int) ($input['refresh_window_days'] ?? SignInRule::REFRESH_WINDOW_DEFAULT_DAYS),
-        ]);
+        $rule = $this->rules->create($request, $this->actor($request), $this->provider($input['provider']), self::newRule($input));
 
         return response()->json(['rule' => $this->rulePayload($rule)], 201);
     }
@@ -144,7 +135,7 @@ final class FederationAdminController extends Controller
     {
         $input = $request->validate([
             'provider' => ['sometimes', 'string', 'max:64'],
-            ...$this->ruleRules(required: false),
+            ...self::ruleRules(required: false),
         ]);
         $provider = array_key_exists('provider', $input) ? $this->provider($input['provider']) : null;
         unset($input['provider']);
@@ -160,8 +151,28 @@ final class FederationAdminController extends Controller
         return response()->noContent();
     }
 
+    /**
+     * A new rule's attributes from input {@see ruleRules()} accepted.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array{domain: string, aliases: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int}
+     */
+    public static function newRule(array $input): array
+    {
+        return [
+            'domain' => $input['domain'],
+            'aliases' => array_values($input['aliases'] ?? []),
+            'enabled' => (bool) $input['enabled'],
+            'mode' => $input['mode'],
+            'upstream_prompt' => $input['upstream_prompt'],
+            'fallback_mode' => $input['fallback_mode'],
+            'fallback_methods' => array_values($input['fallback_methods'] ?? []),
+            'refresh_window_days' => (int) ($input['refresh_window_days'] ?? SignInRule::REFRESH_WINDOW_DEFAULT_DAYS),
+        ];
+    }
+
     /** @return array<string, list<mixed>> */
-    private function ruleRules(bool $required): array
+    public static function ruleRules(bool $required): array
     {
         $presence = $required ? 'required' : 'sometimes';
 
@@ -201,7 +212,7 @@ final class FederationAdminController extends Controller
             static fn (?string $value): bool => $value !== null);
     }
 
-    /** @return array<string, mixed> Never the secret itself: only its reference and whether deployment configuration holds it. */
+    /** @return array<string, mixed> Never the secret itself: only its reference and whether there is one. */
     private function providerPayload(IdentityProvider $provider): array
     {
         return [
@@ -212,8 +223,9 @@ final class FederationAdminController extends Controller
             'issuer' => $provider->issuer,
             'client_id' => $provider->client_id,
             'client_secret_reference' => $provider->client_secret_reference,
-            'client_secret_configured' => $provider->client_secret_reference !== null
-                && $this->limits->secretReferenceRefusal($provider->client_secret_reference) === null,
+            'client_secret_configured' => $this->limits->clientSecret($provider) !== null,
+            // Handed over by the other instance when they were connected, rather than referenced.
+            'client_secret_stored' => $provider->client_secret_reference === null && $provider->getRawOriginal('client_secret') !== null,
             'client_secret_expires_on' => $this->types->secretExpiresOn($provider),
             'enabled' => $provider->enabled,
             'callback_issuer_policy' => $provider->callback_issuer_policy,

@@ -57,7 +57,8 @@ issuer and subject pairs. A retired pair stays claimed even after its account or
 purged. Import refuses duplicate pairs, active links to a missing or deleted account, mismatched
 issuers, and conflicting rule domains. Configure the target issuer allowlist and client secret
 references before importing. A required rule also needs federation enabled and a designated
-local emergency administrator. Check emergency access and test the upstream on the target
+local emergency administrator. [Reconnect](federation.md#connecting-two-instances) a connected
+Auth Manager on the target, because its stored secret is not copied. Check emergency access and test the upstream on the target
 before opening traffic. A copied `last_authenticated_at` records history only. The target
 requires a new renewal before a required rule permits refresh.
 A version 7 archive still imports with empty federation tables. If the source had links that

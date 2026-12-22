@@ -2,8 +2,10 @@
 
 namespace BWH\AuthManager\Services\Federation;
 
+use BWH\AuthManager\Models\IdentityProvider;
 use BWH\AuthManager\Support\AuthManagerProfile;
 use BWH\AuthManager\Support\Mount;
+use Illuminate\Contracts\Encryption\DecryptException;
 use InvalidArgumentException;
 
 /**
@@ -41,6 +43,12 @@ final class FederationLimits
         return (string) config('auth-manager.issuer');
     }
 
+    /** Whether an issuer is this provider's own, however it is written. */
+    public function isLocal(string $issuer): bool
+    {
+        return self::comparable($issuer) === self::comparable($this->localIssuer());
+    }
+
     /** Why an upstream issuer is refused, or null when it is permitted. */
     public function issuerRefusal(string $issuer): ?string
     {
@@ -52,7 +60,7 @@ final class FederationLimits
         if (str_ends_with($issuer, '/') || strlen($issuer) > 255) {
             return 'The issuer must be given exactly, without a trailing slash, in at most 255 characters.';
         }
-        if (self::comparable($issuer) === self::comparable($this->localIssuer())) {
+        if ($this->isLocal($issuer)) {
             return 'The issuer is this provider\'s own: an upstream cannot be this instance.';
         }
         $allowed = $this->allowedIssuers();
@@ -94,6 +102,25 @@ final class FederationLimits
             return null;
         }
         $value = config('auth-manager.federation.client_secrets')[$reference] ?? null;
+
+        return is_string($value) && $value !== '' ? $value : null;
+    }
+
+    /**
+     * The secret a provider signs in with: what its reference names, or else the one the other
+     * instance handed over when they were connected. A stored secret this application key cannot
+     * read counts as none.
+     */
+    public function clientSecret(IdentityProvider $provider): ?string
+    {
+        if ($provider->client_secret_reference !== null) {
+            return $this->resolveSecret($provider->client_secret_reference);
+        }
+        try {
+            $value = $provider->client_secret;
+        } catch (DecryptException) {
+            return null;
+        }
 
         return is_string($value) && $value !== '' ? $value : null;
     }

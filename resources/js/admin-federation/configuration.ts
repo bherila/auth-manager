@@ -27,6 +27,8 @@ export interface Provider {
   client_id: string;
   client_secret_reference: string | null;
   client_secret_configured: boolean;
+  /** Handed over when the two instances were connected, rather than referenced. */
+  client_secret_stored: boolean;
   client_secret_expires_on: string | null;
   enabled: boolean;
   callback_issuer_policy: string;
@@ -98,8 +100,9 @@ export function secretExpiry(date: string, now = Date.now()): string {
 }
 
 /** Why an enabled provider can't sign anyone in for want of its client secret, or null when it has one. */
-export function secretMissing(reference: string | null, configured: boolean): string | null {
+export function secretMissing(reference: string | null, configured: boolean, stored = false): string | null {
   if (configured) return null;
+  if (stored) return "The secret from connecting can't be read, probably because the application key changed. Reconnect it, or choose a secret reference.";
   return (reference ? `This deployment has no secret named ${reference}` : 'No client secret is chosen')
     + ", so people can't sign in through this provider.";
 }

@@ -213,6 +213,13 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('auth-manager.reconciliation-ip', static fn (Request $request): Limit => Limit::perMinute((int) config('auth-manager.reconciliation.per_ip_per_minute', 600))
             ->by('reconciliation-ip:'.$request->ip()));
 
+        // Another instance asking to connect (docs/federation.md): each request waits in the cache, so
+        // there is a limit for everyone together as well.
+        RateLimiter::for('auth-manager.federation-connections', static fn (Request $request): array => [
+            Limit::perMinute(10)->by('federation-connections-ip:'.$request->ip()),
+            Limit::perMinute(30)->by('federation-connections-all'),
+        ]);
+
         // Invitation links, per client IP: opening one, accepting one, signing in or out from one.
         RateLimiter::for('auth-manager.invitations', static fn (Request $request): Limit => Limit::perMinute(30)->by('invitations:'.$request->ip()));
 
