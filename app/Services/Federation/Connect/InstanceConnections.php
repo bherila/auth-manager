@@ -10,6 +10,7 @@ use BWH\AuthManager\Services\Federation\FederationLimits;
 use BWH\AuthManager\Services\Federation\IdentityProviders;
 use BWH\AuthManager\Services\Federation\SignInRules;
 use BWH\AuthManager\Services\ProviderAdministrators;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
@@ -130,22 +131,29 @@ final class InstanceConnections
     {
         $this->assertRecent($http, $actor);
 
-        // One at a time: collecting replaces the secret, so a second click must not outdate the first's.
-        return Cache::lock(self::cacheKey($actor).':finish', 60)
-            ->block(15, function () use ($http, $actor, $rule): array {
-                $connection = $this->pending($actor);
-                $existing = $this->provider($connection['issuer']);
-                if ($connection['reconnect'] ? $existing?->key !== $connection['key'] : $existing !== null) {
-                    throw ValidationException::withMessages(['issuer' => 'The identity providers here changed since this connection started. Start again.']);
-                }
-                if ($existing === null && $rule === null) {
-                    throw ValidationException::withMessages(['domain' => 'Enter the domain whose people sign in there.']);
-                }
-                $created = $this->collect($http, $actor, $connection, $existing, $rule);
-                $this->cancel($actor);
+        $issuer = $this->pending($actor)['issuer'];
 
-                return $created;
-            });
+        // One at a time for an instance, whoever asks: collecting replaces the secret, so an earlier
+        // answer must not be stored over a later one.
+        try {
+            return Cache::lock('auth-manager:federation-connection:finish:'.hash('sha256', $issuer), 60)
+                ->block(15, function () use ($http, $actor, $rule, $issuer): array {
+                    $connection = $this->pending($actor);
+                    $existing = $this->provider($connection['issuer']);
+                    if ($connection['issuer'] !== $issuer || ($connection['reconnect'] ? $existing?->key !== $connection['key'] : $existing !== null)) {
+                        throw ValidationException::withMessages(['issuer' => 'The identity providers here changed since this connection started. Start again.']);
+                    }
+                    if ($existing === null && $rule === null) {
+                        throw ValidationException::withMessages(['domain' => 'Enter the domain whose people sign in there.']);
+                    }
+                    $created = $this->collect($http, $actor, $connection, $existing, $rule);
+                    $this->cancel($actor);
+
+                    return $created;
+                });
+        } catch (LockTimeoutException) {
+            throw ValidationException::withMessages(['issuer' => 'This instance is being connected in another window. Wait a minute, then try again.']);
+        }
     }
 
     /**

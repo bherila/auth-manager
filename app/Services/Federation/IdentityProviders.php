@@ -91,6 +91,9 @@ final class IdentityProviders
             }
             // A stored secret belongs to the client and issuer that gave it, and a reference replaces it.
             if ($clientSecret !== null) {
+                // Comparing the two would decrypt the old one, which a replaced application key can't read.
+                $locked->client_secret = null;
+                $locked->syncOriginalAttribute('client_secret');
                 $locked->client_secret = $clientSecret;
                 $changed[] = 'client_secret';
             } elseif ($locked->getRawOriginal('client_secret') !== null

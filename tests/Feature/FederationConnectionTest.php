@@ -306,6 +306,34 @@ class FederationConnectionTest extends TestCase
         $this->assertSame(self::SECRET, IdentityProvider::query()->sole()->client_secret);
     }
 
+    public function test_reconnecting_replaces_a_secret_this_application_key_cannot_read(): void
+    {
+        $this->fakeUpstream();
+        $admin = $this->admin();
+        $this->provider();
+        $unreadable = (new Encrypter(random_bytes(32), 'AES-256-CBC'))->encryptString('synthetic-old-secret');
+        DB::table('identity_providers')->update(['client_secret' => $unreadable]);
+        $this->start($admin, self::UPSTREAM)->assertCreated();
+        $this->postJson('/api/admin/federation/connection/finish')->assertCreated();
+        $this->assertSame(self::SECRET, IdentityProvider::query()->sole()->client_secret);
+    }
+
+    public function test_two_administrators_cannot_finish_for_the_same_instance_together(): void
+    {
+        $free = null;
+        Http::fake([self::UPSTREAM.'/api/federation/connections/collect' => function () use (&$free) {
+            $free = Cache::lock('auth-manager:federation-connection:finish:'.hash('sha256', self::UPSTREAM), 5)->get();
+
+            return Http::response(['client_id' => 'upstream-client', 'client_secret' => self::SECRET]);
+        }]);
+        $this->fakeUpstream();
+        $admin = $this->admin();
+        $this->provider();
+        $this->start($admin, self::UPSTREAM)->assertCreated();
+        $this->postJson('/api/admin/federation/connection/finish')->assertCreated();
+        $this->assertFalse($free, 'another administrator waits until the new secret is stored');
+    }
+
     public function test_a_provider_added_or_removed_meanwhile_starts_the_connection_over(): void
     {
         $this->fakeUpstream();
