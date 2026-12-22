@@ -12,11 +12,13 @@ use BWH\AuthManager\Http\Middleware\EnforceAuthenticationRequest;
 use BWH\AuthManager\Models\IdentityProvider;
 use BWH\AuthManager\Models\LinkedIdentity;
 use BWH\AuthManager\Models\SignInRule;
+use BWH\AuthManager\Models\SignInRuleDomain;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Federation\LinkedIdentities;
+use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderRefusal;
 use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderType;
 use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderTypes;
 use BWH\AuthManager\Services\Federation\SignInRules;
@@ -75,20 +77,23 @@ class FederatedSignInController extends Controller
      * Route as you type: which provider an address's domain signs in with, for the sign-in form to
      * offer "Continue with …" before it is submitted. It reveals no more than submitting the address
      * to `route` does, under its own throttle, and changes nothing: the server still decides on every
-     * submit (docs/federation.md, "Signing in").
+     * submit (docs/federation.md, "Signing in"). `email_code` is the domain's answer to whether a
+     * sign-in code may be emailed, from the policy that decides when one is requested.
      */
-    public function lookup(Request $request): JsonResponse
+    public function lookup(Request $request, FederationPolicy $policy): JsonResponse
     {
         $validated = $request->validate(['email' => 'required|string|email|max:254']);
         $rule = $this->signIn->routingActive() ? app(SignInRules::class)->forEmail(trim($validated['email'])) : null;
+        $emailCode = config('auth-manager.sign_in.code_only') && $policy->allowsEmailCode($rule);
         if (! $rule instanceof SignInRule || $rule->provider === null) {
-            return response()->json(['provider' => null, 'available' => false, 'required' => false])->header('Cache-Control', 'no-store');
+            return response()->json(['provider' => null, 'available' => false, 'required' => false, 'email_code' => $emailCode])->header('Cache-Control', 'no-store');
         }
 
         return response()->json([
             'provider' => $rule->provider->display_name,
             'available' => $this->signIn->usable($rule->provider),
             'required' => $rule->mode === SignInRule::MODE_REQUIRED,
+            'email_code' => $emailCode,
         ])->header('Cache-Control', 'no-store');
     }
 
@@ -151,21 +156,28 @@ class FederatedSignInController extends Controller
         } catch (OAuthCallbackRejected $rejected) {
             $this->auditLoginFailed($request, null, null, 'Federated sign-in refused: '.$rejected->reason->value, 'federated');
 
-            return $this->failed($rejected->reason === OAuthCallbackFailure::AuthorizationDenied
-                ? "Sign-in with {$provider->display_name} was cancelled."
-                : "We couldn't complete sign-in with {$provider->display_name}. Start again.");
+            return $this->failed(match ($rejected->reason) {
+                OAuthCallbackFailure::AuthorizationDenied => "Sign-in with {$provider->display_name} was cancelled.",
+                OAuthCallbackFailure::AuthenticationRequirementUnmet => "{$provider->display_name} didn't confirm that you just signed in there. Sign out of it, then start again. If that doesn't help, ask an administrator.",
+                default => "We couldn't complete sign-in with {$provider->display_name}. Start again.",
+            });
         } catch (ConnectionException|HttpExceptionInterface $failure) {
             if ($failure instanceof ConnectionException || $failure->getStatusCode() === 503
                 || ($failure instanceof OAuthTokenRequestFailed && ! $failure->definitive)) {
                 $this->auditLoginFailed($request, null, null, 'Federated sign-in failed: upstream unavailable', 'federated');
                 throw new ServiceUnavailableHttpException(60, 'The identity provider is temporarily unavailable.');
             }
+            if ($failure->getStatusCode() === 502 && ! $failure instanceof OAuthTokenRequestFailed) {
+                $this->auditLoginFailed($request, null, null, 'Federated sign-in failed: upstream returned no usable account', 'federated');
+
+                return $this->failed("{$provider->display_name} didn't return a usable account. It may have no email address. Ask an administrator.");
+            }
             $this->auditLoginFailed($request, null, null, 'Federated sign-in failed: upstream refused', 'federated');
 
             return $this->failed("We couldn't complete sign-in with {$provider->display_name}. Start again.");
         }
 
-        return $this->complete($request, $provider, $result, $flow['intended']);
+        return $this->complete($request, $provider, $result, $flow['intended'], $flow['rule_id']);
     }
 
     /** Stop linking an upstream identity this browser signed in as. */
@@ -207,19 +219,19 @@ class FederatedSignInController extends Controller
         }
     }
 
-    private function complete(Request $request, IdentityProvider $provider, FederatedIdentity $result, ?string $intended): RedirectResponse
+    private function complete(Request $request, IdentityProvider $provider, FederatedIdentity $result, ?string $intended, int $ruleId): RedirectResponse
     {
         $type = $this->types->find($provider->type);
         abort_unless($type instanceof ProviderType, 404);
         $issuer = $result->issuer;
         $subject = $type->subjectFrom($result->identity);
         $refused = hash_equals($provider->issuer, $issuer) && LinkedIdentities::validSubject($provider->type, $subject)
-            ? $type->refuse($provider, $result->identity)
-            : 'Federated sign-in returned an unusable identity';
+            ? $type->refuse($provider, $result->identity, SignInRuleDomain::query()->where('sign_in_rule_id', $ruleId)->pluck('domain')->all())
+            : new ProviderRefusal('Federated sign-in returned an unusable identity');
         if ($refused !== null) {
-            $this->auditLoginFailed($request, null, null, $refused, 'federated');
+            $this->auditLoginFailed($request, null, null, $refused->audit, 'federated');
 
-            return $this->failed("We couldn't complete sign-in with {$provider->display_name}. Start again.");
+            return $this->failed($refused->message ?? "We couldn't complete sign-in with {$provider->display_name}. Start again.");
         }
 
         $link = $this->links->activeLink($provider, $issuer, $subject);

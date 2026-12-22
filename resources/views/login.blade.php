@@ -33,6 +33,8 @@
                             shows route-notice and turns password-submit into
                             "Continue with <provider>" (formaction data-continue-url, start=1).
                             use-password brings the row back where the rule allows a password.
+                            Where the domain's rule refuses an emailed code, the code island hides its
+                            request button and forgot-password.
        change-email         back to the first step from a routed one
        federation-start-form  "Continue with <provider>" for a routed address
        federation-error     why an upstream sign-in didn't complete

@@ -41,6 +41,11 @@ final class ProviderSchedule
             $schedule->command('auth-manager:audit-export')->hourly()->withoutOverlapping();
         }
 
+        // Some upstreams' client secrets expire (docs/federation.md): warn while there is time.
+        if (config('auth-manager.federation.enabled') === true) {
+            $schedule->command('auth-manager:federation-secret-expiry')->dailyAt('09:10')->withoutOverlapping();
+        }
+
         // Expiry is enforced by the model immediately; this revokes residual
         // credentials and marks a bounded batch disabled if the scheduler runs.
         $schedule->command('auth-manager:test-logins expire')->everyMinute()->withoutOverlapping();

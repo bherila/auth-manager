@@ -16,6 +16,7 @@ use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\LinkedIdentities;
 use BWH\AuthManager\Services\Federation\ProviderTypes\AuthManagerType;
 use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderField;
+use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderRefusal;
 use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderType;
 use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderTypes;
 use BWH\AuthManager\Services\Federation\SignInRules;
@@ -51,19 +52,24 @@ class ProviderTypesTest extends TestCase
         ]);
     }
 
-    public function test_the_release_supports_auth_manager_only_and_it_has_no_settings_of_its_own(): void
+    public function test_auth_manager_has_no_settings_of_its_own_and_an_unknown_type_is_refused(): void
     {
         $types = new ProviderTypes;
-        $this->assertSame([['key' => 'auth_manager', 'label' => 'Auth Manager', 'fields' => []]], $types->payload());
-        $this->assertTrue($types->accepts('auth_manager', null));
-        $this->assertFalse($types->accepts('auth_manager', self::SETTINGS));
-        $this->assertFalse($types->accepts('unknown', null));
+        $this->assertSame(['auth_manager', 'google', 'entra'], $types->keys());
+        $this->assertSame(['key' => 'auth_manager', 'label' => 'Auth Manager', 'issuer_template' => null, 'callback_issuer_policy' => null, 'fields' => []], $types->payload()[0]);
+        $this->assertTrue($types->accepts('auth_manager', null, self::ISSUER, 'required'));
+        $this->assertFalse($types->accepts('auth_manager', self::SETTINGS, self::ISSUER, 'required'));
+        $this->assertFalse($types->accepts('unknown', null, self::ISSUER, 'required'));
 
         $admin = $this->admin();
         $this->recent($admin)->postJson('/api/admin/federation/providers', $this->input(['type' => 'unknown']))
             ->assertUnprocessable()->assertJsonValidationErrors('type');
         $this->recent($admin)->postJson('/api/admin/federation/providers', $this->input(['type' => 'auth_manager', 'type_settings' => self::SETTINGS]))
             ->assertUnprocessable()->assertJsonValidationErrors('type_settings');
+        foreach (['issuer', 'callback_issuer_policy'] as $entered) {
+            $this->recent($admin)->postJson('/api/admin/federation/providers', array_diff_key($this->input(['type' => 'auth_manager']), [$entered => true]))
+                ->assertUnprocessable()->assertJsonValidationErrors($entered);
+        }
         $this->recent($admin)->postJson('/api/admin/federation/providers', $this->input(['type' => 'auth_manager']))->assertCreated();
         $this->assertNull(IdentityProvider::query()->sole()->type_settings);
     }
@@ -146,6 +152,7 @@ class ProviderTypesTest extends TestCase
         $query = $this->start();
         $this->assertSame('synthetic:read', $query['scope']);
         $this->assertSame('synthetic-tenant', $query['tenant_hint']);
+        $this->assertSame('synthetic-client', $query['client_id'], 'A type adds parameters and replaces none.');
         $this->assertArrayNotHasKey('auth_manager_federation', $query);
 
         $this->upstream('refused');
@@ -258,14 +265,24 @@ class ProviderTypesTest extends TestCase
                 return [new ProviderField('tenant', 'Tenant', maxLength: 40, rules: ['regex:/\A[a-z-]+\z/']), new ProviderField('hint', 'Hint', required: false)];
             }
 
+            public function issuerTemplate(): ?string
+            {
+                return null;
+            }
+
+            public function callbackIssuerPolicy(): ?string
+            {
+                return null;
+            }
+
             public function clientSettings(IdentityProvider $provider): array
             {
                 return ['scope' => 'synthetic:read', 'identity_path' => '/me'];
             }
 
-            public function authorizationParameters(IdentityProvider $provider): array
+            public function authorizationParameters(IdentityProvider $provider, bool $fresh): array
             {
-                return ['tenant_hint' => $provider->type_settings['tenant'] ?? ''];
+                return ['tenant_hint' => $provider->type_settings['tenant'] ?? '', 'client_id' => 'never-replaced'];
             }
 
             public function validSubject(string $subject): bool
@@ -283,9 +300,9 @@ class ProviderTypesTest extends TestCase
                 return false;
             }
 
-            public function refuse(IdentityProvider $provider, OAuthIdentity $identity): ?string
+            public function refuse(IdentityProvider $provider, OAuthIdentity $identity, array $domains): ?ProviderRefusal
             {
-                return $identity->subject === 'refused' ? 'Synthetic refusal' : null;
+                return $identity->subject === 'refused' ? new ProviderRefusal('Synthetic refusal') : null;
             }
         }]));
     }

@@ -98,14 +98,14 @@ interface SignInAgainBarProps {
 }
 
 /**
- * The one bar a page shows when its changes need a recent sign-in: sticky at the top of the
- * content, never a password box. The person signs in again and comes straight back here.
+ * The one bar a page shows when its changes need a recent sign-in: sticky under the page
+ * header, never a password box. The person signs in again and comes straight back here.
  */
 export function SignInAgainBar({ state, action, detail, afterRefusal = false, inline = false, onNavigate }: SignInAgainBarProps) {
   const titleId = useId();
   if (state.fresh !== false || (afterRefusal && !state.refused)) return null;
   const upstream = state.upstream;
-  const box = `${inline ? '' : 'sticky top-0 z-10 '}flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sky-900 shadow-sm dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100`;
+  const box = `${inline ? '' : 'sticky top-16 z-10 '}flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sky-900 shadow-sm dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100`;
   const icon = <span aria-hidden="true" className="bg-background flex size-9 flex-none items-center justify-center rounded-full"><Lock className="size-4" /></span>;
 
   // Sign in again could only bring an upstream sign-in here, which this purpose doesn't accept:

@@ -10,7 +10,7 @@
     <main class="mx-auto max-w-5xl space-y-6 px-4 py-8">
         <header>
             <h1 class="text-2xl font-bold tracking-tight">Federation</h1>
-            <p class="text-muted-foreground mt-2 text-sm">Route sign-in to another Auth Manager. People and application access stay under local control.</p>
+            <p class="text-muted-foreground mt-2 text-sm">Route sign-in to another identity provider. People and application access stay under local control.</p>
         </header>
         <section aria-labelledby="limits-heading" class="bg-muted/40 border-border space-y-3 rounded-xl border p-5 text-sm">
             <h2 id="limits-heading" class="font-semibold">Deployment limits · Locked</h2>
@@ -26,7 +26,7 @@
                 <div><dt class="text-muted-foreground">Code-only sign-in</dt><dd>{{ $deployment['code_only'] ? 'Enabled' : 'Disabled' }}</dd></div>
             </dl>
         </section>
-        <script type="application/json" id="federation-data">{!! \Illuminate\Support\Js::encode(compact('deployment', 'provider_types', 'providers', 'rules')) !!}</script>
+        <script type="application/json" id="federation-data">{!! \Illuminate\Support\Js::encode(compact('deployment', 'provider_types', 'redirect_uri_template', 'providers', 'rules')) !!}</script>
         <div id="admin-federation-mount">
             <noscript>Enable JavaScript to review identity providers and sign-in rules.</noscript>
         </div>

@@ -1,5 +1,5 @@
 @props(['href', 'action', 'upstream' => null, 'detail' => null])
-{{-- The server-rendered twin of resources/js/components/sign-in-again.tsx (docs/account-security.md#signing-in-again). --}}
+{{-- The server-rendered twin of resources/js/components/sign-in-again.tsx (docs/account-security.md#signing-in-again). Its page has no fixed header, so it sticks to the very top. --}}
 <section aria-labelledby="sign-in-again-title" data-test="sign-in-again-bar"
     class="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sky-900 shadow-sm dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100">
     <span aria-hidden="true" class="bg-background flex size-9 flex-none items-center justify-center rounded-full">

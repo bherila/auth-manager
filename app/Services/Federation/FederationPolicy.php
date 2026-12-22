@@ -55,6 +55,13 @@ final class FederationPolicy
                 && config('auth-manager.sign_in.code_only') && config('auth-manager.federation.website_recovery')));
     }
 
+    /** Whether a sign-in code may be emailed under this rule; null is an address no rule applies to. */
+    public function allowsEmailCode(?SignInRule $rule): bool
+    {
+        return $rule === null || $rule->mode !== SignInRule::MODE_REQUIRED
+            || $this->fallback($rule, SignInRule::FALLBACK_EMAIL_CODE);
+    }
+
     /** Keep refresh checks local. Retry the same lineage after the account renews its window. */
     public function current(User $user): bool
     {

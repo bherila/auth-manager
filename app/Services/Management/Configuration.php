@@ -25,7 +25,7 @@ use Laravel\Passport\ClientRepository;
 final class Configuration
 {
     public const CATALOG = [
-        'federation.setup' => 'Create a provider and preferred exact-domain rule. {key,display_name,issuer,client_id,client_secret_reference,callback_issuer_policy: required|advertised|when_present,domain}. Confirmation, passkey fallback, seven days. No secret values.',
+        'federation.setup' => 'Create a provider for another Auth Manager and a preferred exact-domain rule. {key,display_name,issuer,client_id,client_secret_reference,callback_issuer_policy: required|advertised|when_present,domain}. Confirmation, passkey fallback, seven days. No secret values.',
         'client.create' => 'Register a confidential identity:read client with one HTTPS callback. {name,redirect_uri}. Secret delivered once outside Code Mode.',
         'grant.add' => 'Give a person direct sign-in to an unmanaged static identity client. {client_id,email}.',
         'grant.remove' => 'Remove a direct grant and revoke tokens. {client_id,email}. Group access and application ACLs are separate.',
