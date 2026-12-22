@@ -17,12 +17,14 @@ use BWH\AuthManager\Services\Federation\Connect\InstanceConnections;
 use BWH\AuthManager\Services\Federation\Connect\InstanceName;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\FederationLimits;
+use Illuminate\Cache\Events\ForgettingKey;
 use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
@@ -323,7 +325,9 @@ class FederationConnectionTest extends TestCase
                 'user_code' => 'K7Q-4MX-29P', 'expires_at' => now()->timestamp + 1800, 'interval' => 5,
             ]]);
         $this->assertStringNotContainsString(self::DEVICE, $start->getContent());
-        $this->assertStringNotContainsString(self::DEVICE, (string) Cache::get('auth-manager:federation-connection:asking:'.$admin->id));
+        $stored = Cache::get('auth-manager:federation-connection:asking:'.$admin->id.':'.hash('sha256', $start->json('connection.id')));
+        $this->assertIsString($stored);
+        $this->assertStringNotContainsString(self::DEVICE, $stored);
         Http::assertSent(fn (HttpRequest $request): bool => $request->url() === self::UPSTREAM.'/api/federation/connections'
             && $request['issuer'] === config('auth-manager.issuer')
             && $request['redirect_uri'] === config('auth-manager.issuer').'/login/federation/kinship-id-example-test/callback');
@@ -415,6 +419,23 @@ class FederationConnectionTest extends TestCase
         $this->getJson($url)->assertJsonPath('connection.id', $second);
         $this->assertSame(0, IdentityProvider::query()->count());
         $this->postJson($url.'/finish', $this->rule())->assertUnprocessable()->assertJsonValidationErrors('connection');
+    }
+
+    public function test_cancelling_leaves_a_connection_started_at_the_same_moment(): void
+    {
+        $this->fakeUpstream();
+        $admin = $this->admin();
+        $first = $this->start($admin, self::UPSTREAM)->assertCreated()->json('connection.id');
+        $second = null;
+        Event::listen(function (ForgettingKey $event) use ($admin, &$second): void {
+            if ($second === null && str_contains($event->key, 'federation-connection:asking:')) {
+                $second = '';
+                $second = $this->start($admin, self::UPSTREAM)->assertCreated()->json('connection.id');
+            }
+        });
+        $this->deleteJson('/api/admin/federation/connection', ['connection' => $first])->assertNoContent();
+        $this->assertNotEmpty($second);
+        $this->getJson('/api/admin/federation/connection')->assertJsonPath('connection.id', $second);
     }
 
     public function test_a_provider_moved_to_another_issuer_while_collecting_keeps_its_own_secret(): void

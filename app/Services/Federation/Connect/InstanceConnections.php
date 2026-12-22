@@ -204,9 +204,7 @@ final class InstanceConnections
     /** Forget the request here. The other side's copy expires by itself. */
     public function cancel(User $actor, string $id): void
     {
-        if (($this->read($actor->getKey())['id'] ?? null) === $id) {
-            Cache::forget(self::cacheKey($actor->getKey()));
-        }
+        Cache::forget(self::connectionKey($actor->getKey(), $id));
     }
 
     /**
@@ -299,7 +297,8 @@ final class InstanceConnections
     /** @return Connection|null */
     private function read(int|string $actor): ?array
     {
-        $stored = Cache::get(self::cacheKey($actor));
+        $id = Cache::get(self::currentKey($actor));
+        $stored = is_string($id) ? Cache::get(self::connectionKey($actor, $id)) : null;
         try {
             $connection = is_string($stored) ? json_decode(Crypt::decryptString($stored), true) : null;
         } catch (DecryptException) {
@@ -309,15 +308,26 @@ final class InstanceConnections
         return is_array($connection) ? $connection : null;
     }
 
-    /** @param Connection $connection */
+    /**
+     * Each connection has an entry of its own, and another names the current one. So cancelling or
+     * finishing one can never remove another that starts at the same moment.
+     *
+     * @param  Connection  $connection
+     */
     private function write(User $actor, array $connection): void
     {
-        Cache::put(self::cacheKey($actor->getKey()), Crypt::encryptString(json_encode($connection, JSON_THROW_ON_ERROR)), self::TTL);
+        Cache::put(self::connectionKey($actor->getKey(), $connection['id']), Crypt::encryptString(json_encode($connection, JSON_THROW_ON_ERROR)), self::TTL);
+        Cache::put(self::currentKey($actor->getKey()), $connection['id'], self::TTL);
     }
 
-    private static function cacheKey(int|string $actor): string
+    private static function currentKey(int|string $actor): string
     {
-        return 'auth-manager:federation-connection:asking:'.$actor;
+        return 'auth-manager:federation-connection:current:'.$actor;
+    }
+
+    private static function connectionKey(int|string $actor, string $id): string
+    {
+        return 'auth-manager:federation-connection:asking:'.$actor.':'.hash('sha256', $id);
     }
 
     private static function askedKey(string $request): string
