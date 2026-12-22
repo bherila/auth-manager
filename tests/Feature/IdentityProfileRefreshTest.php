@@ -17,12 +17,14 @@ use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\ClientRepository;
 use Laravel\Passport\Passport;
+use Tests\Concerns\RunsProviderSchedule;
 use Tests\TestCase;
 
 /** Issue #46: a central name/email change reaches a relying application before the next sign-in. */
 final class IdentityProfileRefreshTest extends TestCase
 {
     use RefreshDatabase;
+    use RunsProviderSchedule;
 
     private const ENDPOINT = '/api/reconciliation/identity-profile';
 
@@ -96,6 +98,23 @@ final class IdentityProfileRefreshTest extends TestCase
 
         $user->forceFill(['email_verified_at' => null])->save();
         $this->profile($client, $secret, $user->providerSubject(), $credential)->assertOk()->assertJsonMissingPath('email_verified');
+    }
+
+    public function test_the_scheduled_token_purge_keeps_a_sign_in_for_as_long_as_its_credential_lasts(): void
+    {
+        $this->freezeTime();
+        [$client, $secret] = $this->client();
+        $user = $this->person('Example Person', 'person@example.test');
+        $credential = (string) $this->signIn($user, $client, $secret)->json('profile_refresh.token');
+        $signIns = DB::table('oauth_access_tokens')->count();
+
+        $this->travel(30 * 86400 - 1)->seconds();
+        $this->runScheduled('auth-manager:purge-tokens');
+        $this->profile($client, $secret, $user->providerSubject(), $credential)->assertOk()->assertJsonPath('available', true);
+
+        $this->travel(2)->days();
+        $this->runScheduled('auth-manager:purge-tokens');
+        $this->assertLessThan($signIns, DB::table('oauth_access_tokens')->count());
     }
 
     public function test_neither_a_client_credential_nor_a_subject_nor_another_persons_credential_discloses_a_profile(): void

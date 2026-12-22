@@ -39,8 +39,10 @@ Route::prefix(config('passport.path', 'oauth'))
             ]
             : [];
 
+        // Every throttle here names its own bucket. Without a name, routes share one counter per
+        // caller, and application servers call several of these from one address.
         Route::post('/token', [AccessTokenController::class, 'issueToken'])
-            ->middleware([...$oauthServerMiddleware, 'throttle'])
+            ->middleware([...$oauthServerMiddleware, 'throttle:60,1,auth-manager.oauth.token'])
             ->name('token');
 
         // Relying-party initiated logout. On the `web` middleware so it can reach — and
@@ -68,7 +70,7 @@ Route::prefix(config('passport.path', 'oauth'))
             ->middleware($authorizationMiddleware)
             ->name('authorizations.authorize');
 
-        Route::middleware($authorizationMiddleware)
+        Route::middleware([...$authorizationMiddleware, 'throttle:60,1,auth-manager.oauth.decide'])
             ->group(function (): void {
                 Route::post('/authorize', [ApproveAuthorizationController::class, 'approve'])
                     ->name('authorizations.approve');
@@ -115,13 +117,13 @@ if (AgentAccess::enabled()) {
 if (config('auth-manager.oauth_server') && config('auth-manager.dynamic_client_registration')) {
     Route::prefix(config('passport.path', 'oauth'))
         ->post('/register', OAuthDynamicClientRegistrationController::class)
-        ->middleware([EnsureOAuthServerEnabled::class, 'throttle:10,1'])
+        ->middleware([EnsureOAuthServerEnabled::class, 'throttle:10,1,auth-manager.oauth.register'])
         ->name('oauth.register');
 }
 
 if (config('auth-manager.oauth_server') && config('auth-manager.introspection')) {
     Route::prefix(config('passport.path', 'oauth'))
         ->post('/introspect', OAuthTokenIntrospectionController::class)
-        ->middleware([EnsureOAuthServerEnabled::class, 'throttle:300,1'])
+        ->middleware([EnsureOAuthServerEnabled::class, 'throttle:300,1,auth-manager.oauth.introspect'])
         ->name('oauth.introspect');
 }

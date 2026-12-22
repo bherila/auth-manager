@@ -189,8 +189,8 @@ importers:
         specifier: 1.10.0
         version: 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       bwh-auth:
-        specifier: https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.11.0/bwh-auth-0.11.0.tgz
-        version: https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.11.0/bwh-auth-0.11.0.tgz(lucide-react@1.94.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.11.1/bwh-auth-0.11.1.tgz
+        version: https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.11.1/bwh-auth-0.11.1.tgz(lucide-react@1.94.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -683,9 +683,9 @@ packages:
     resolution: {integrity: sha512-ooviqdwwgfIfNmDwo94wlshcdzfO64XV0Cg6oDsDYBJfITDz1EngD2z7DkbvCWn+XIMsIqW27sEVF6qcpJrRcg==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
 
-  bwh-auth@https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.11.0/bwh-auth-0.11.0.tgz:
-    resolution: {integrity: sha512-7qFrnAFGsSnOUM+GqlaJhWIIhiS+JO94Rizelu78ZWcE/+76KfbUo16Tix3Rc5kvRy+UD0CfyyTLfewYnd2dgw==, tarball: https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.11.0/bwh-auth-0.11.0.tgz}
-    version: 0.11.0
+  bwh-auth@https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.11.1/bwh-auth-0.11.1.tgz:
+    resolution: {integrity: sha512-P5c1FmV0ux9uG1EJ93Tya1vNCtV+y8ZcYqrV8fvb0HSVYnyH/RwDNsNeGcfLk2suhLb6KYVcbS6FAAKvHDAuBQ==, tarball: https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.11.1/bwh-auth-0.11.1.tgz}
+    version: 0.11.1
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
       lucide-react: '>=0.468.0 <2.0.0'
@@ -1470,7 +1470,7 @@ snapshots:
   auto-bind@5.0.1:
     optional: true
 
-  bwh-auth@https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.11.0/bwh-auth-0.11.0.tgz(lucide-react@1.94.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  bwh-auth@https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.11.1/bwh-auth-0.11.1.tgz(lucide-react@1.94.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       lucide-react: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       react: 19.3.1

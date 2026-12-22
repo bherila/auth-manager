@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use BWH\Auth\Models\TwoFactorAttempt;
+use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Mail\EmailProofMail;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\EmailProof;
@@ -322,7 +323,7 @@ final class EmailProofTest extends TestCase
         $client = app(ClientRepository::class)->createAuthorizationCodeGrantClient('Example Application '.Str::random(6), [self::CALLBACK]);
         app(OAuthClientGrantService::class)->grant((string) $user->getKey(), (string) $client->getKey());
 
-        $location = (string) $this->actingAs($user)->get('/oauth/authorize?'.http_build_query([
+        $location = (string) $this->actingAs($user)->withSession([EnsureCredentialVersion::SESSION_KEY => (int) $user->credential_version])->get('/oauth/authorize?'.http_build_query([
             'client_id' => (string) $client->getKey(),
             'redirect_uri' => self::CALLBACK,
             'response_type' => 'code',

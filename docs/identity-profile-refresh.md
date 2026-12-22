@@ -56,9 +56,10 @@ Store the token with the session, encrypted, never in logs. It is at most 256 ch
 `expires_at` is fixed when the sign-in happens: `AUTH_MANAGER_PROFILE_REFRESH_DAYS` (default 30,
 at most 90) after the sign-in's access token was issued. Reading a profile never extends it and
 never issues another credential; a later sign-in gives a new one. `0` turns the feature off: no
-credential is issued and any presented is refused. Pruning expired access tokens (for example
-`passport:purge`) or rotating the application key ends credentials early; both fail closed, and
-the application keeps its sign-in projection.
+credential is issued and any presented is refused. The scheduled token purge keeps expired rows
+a day longer than this. Running `passport:purge` by hand without a matching `--hours`, or rotating
+the application key, ends credentials early; both fail closed, and the application keeps its
+sign-in projection.
 
 ## Reading the profile
 
@@ -105,7 +106,9 @@ nor the profile; applications must not either.
 
 Adopt an answer only when its `subject` and `credential_version` equal the session's baseline and
 its `recovery_epoch` is not higher than the session's. Apply the application's own email policy to
-a changed address, exactly as at sign-in (for example, require `email_verified`). Bind accounts by
+a changed address, exactly as at sign-in (for example, require `email_verified`). An address an
+administrator changes ends the credential, so it arrives with the person's next sign-in; a refresh
+carries a changed name, or a changed capitalization of the address. Bind accounts by
 provider and subject; never look an account up by the returned email.
 
 `bherila/auth-laravel` implements this client side alongside `ProviderSession`, off by default.

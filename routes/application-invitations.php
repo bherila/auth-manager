@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Route;
 // Admission invitations an application requests for itself; see docs/application-invitations.md.
 // Off for every application until it is listed in AUTH_MANAGER_APPLICATION_INVITATIONS.
 Route::prefix('/api/application-invitations')
-    ->middleware([Mount::apiMiddleware(), 'throttle:60,1', AuthenticateApplicationInvitationRequest::class])
+    ->middleware([Mount::apiMiddleware(), 'throttle:60,1,auth-manager.application-invitations', AuthenticateApplicationInvitationRequest::class])
     ->group(function (): void {
         Route::post('/', [ApplicationInvitationController::class, 'store'])->name('application-invitations.store');
         // A read, but a POST: the actor assertion covers a body.
@@ -29,7 +29,7 @@ Route::prefix('/api/application-invitations')
 // docs/application-invitations.md, "Codes and allowances". Every call is a POST: the actor
 // assertion covers a body. Managing needs AUTH_MANAGER_APPLICATION_ADMINISTRATION too.
 Route::prefix('/api/application-invite-codes')
-    ->middleware([Mount::apiMiddleware(), 'throttle:60,1', AuthenticateApplicationInvitationRequest::class])
+    ->middleware([Mount::apiMiddleware(), 'throttle:60,1,auth-manager.application-invite-codes', AuthenticateApplicationInvitationRequest::class])
     ->group(function (): void {
         Route::post('/', [ApplicationInviteAdministrationController::class, 'storeCode'])->name('application-invite-codes.store');
         Route::post('/list', [ApplicationInviteAdministrationController::class, 'codes'])->name('application-invite-codes.index');
@@ -39,7 +39,7 @@ Route::prefix('/api/application-invite-codes')
     });
 
 Route::prefix('/api/application-invite-allowances')
-    ->middleware([Mount::apiMiddleware(), 'throttle:60,1', AuthenticateApplicationInvitationRequest::class])
+    ->middleware([Mount::apiMiddleware(), 'throttle:60,1,auth-manager.application-invite-allowances', AuthenticateApplicationInvitationRequest::class])
     ->group(function (): void {
         Route::post('/list', [ApplicationInviteAdministrationController::class, 'allowances'])->name('application-invite-allowances.index');
         Route::post('/set', [ApplicationInviteAdministrationController::class, 'setAllowance'])->name('application-invite-allowances.set');

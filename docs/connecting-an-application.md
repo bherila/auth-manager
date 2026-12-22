@@ -53,7 +53,9 @@ Weigh:
 - **Rate limits and edge rules.** Throttles, firewall and CDN rules apply per host. On a
   shared instance, one application's traffic or an attack on it counts against the sign-in
   limits of all of them, and edge rules cannot differ per application. A dedicated instance
-  can be tuned for its own traffic.
+  can be tuned for its own traffic. Each endpoint counts its own requests per calling address:
+  60 token requests and, on the resource profile, 300 introspections a minute. One doesn't use
+  up the other, but applications behind one egress address share each.
 - **Staging.** A staging pair (a separate staging instance for a staging application) lets
   you rehearse this runbook, key rotation and contract-version changes without touching
   production people or keys. Never point a staging application at a production instance.
