@@ -68,7 +68,10 @@ export function ConnectInstance({ config, writable, connection, onConnection, ad
       setNow(Date.now());
       try {
         const answer = await fetchWrapper.get(api + '/connection/status?connection=' + encodeURIComponent(id)) as { status: ConnectionStatus };
-        if (current) setStatus(answer.status);
+        // The first decision counts: an older check may still answer that it is pending.
+        if (!current || answer.status === 'pending') return;
+        current = false;
+        setStatus(answer.status);
       } catch {
         // A missed check is not an answer: keep waiting for the next one.
       }
