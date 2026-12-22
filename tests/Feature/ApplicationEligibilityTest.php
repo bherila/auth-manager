@@ -8,9 +8,11 @@ use BWH\AuthManager\Models\ApiConsent;
 use BWH\AuthManager\Models\ApiGrant;
 use BWH\AuthManager\Models\ApiPersonalToken;
 use BWH\AuthManager\Models\RegisteredApplication;
+use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\ApiAuthorization\AgentCredentials;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
@@ -278,6 +280,31 @@ final class ApplicationEligibilityTest extends TestCase
         RegisteredApplication::where('key', 'records')->update(['enabled' => true]);
         $this->assertSame([], $this->questions());
         $this->renew($tokens)->assertOk();
+    }
+
+    public function test_a_registration_someone_else_binds_while_the_application_answers_gets_no_consent(): void
+    {
+        $nonce = $this->screen()->assertOk()->viewData('nonce');
+        $other = User::factory()->create(['user_role' => 'user']);
+        $this->respond = function (array $answer) use ($other) {
+            DB::table('api_agents')->where('id', $this->client)->update(['user_id' => $other->id]);
+
+            return Http::response($answer);
+        };
+        $this->decide($nonce)->assertForbidden();
+        $this->assertDatabaseCount('api_consents', 0);
+        $this->assertDatabaseCount('api_grants', 0);
+    }
+
+    public function test_a_password_reset_while_the_application_answers_creates_no_personal_token(): void
+    {
+        $this->respond = function (array $answer) {
+            User::whereKey($this->owner->id)->increment('credential_version');
+
+            return Http::response($answer);
+        };
+        $this->personalToken()->assertStatus(422)->assertSee('Your sign-in has changed.');
+        $this->assertDatabaseCount('api_personal_tokens', 0);
     }
 
     public function test_a_grant_that_changes_while_the_application_answers_is_checked_again(): void

@@ -69,7 +69,7 @@ final class ApiIntrospectionCredentials
         $header = $request->headers->get('Authorization');
         $posted = $request->request->has('client_id') || $request->request->has('client_secret');
         if ($header !== null) {
-            if ($posted || ! preg_match('/\ABasic ([A-Za-z0-9+\/=]{1,1024})\z/', $header, $match)) {
+            if ($posted || ! preg_match('/\A(?i:Basic) ([A-Za-z0-9+\/=]{1,1024})\z/', $header, $match)) {
                 return false;
             }
             $pair = base64_decode($match[1], true);

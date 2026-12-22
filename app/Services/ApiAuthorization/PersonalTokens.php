@@ -92,7 +92,11 @@ final readonly class PersonalTokens
         $this->assertAllowed($this->eligibility->fresh($user, $this->target($api, $definition, $offer), $scopes), $definition);
 
         return DB::transaction(function () use ($user, $api, $name, $scopes, $lifetime, $offer, $request): array {
-            User::whereKey($user->id)->lockForUpdate()->first();
+            $current = User::whereKey($user->id)->lockForUpdate()->first();
+            // A password reset while the application was asked: a token of the old generation would never work.
+            if ((int) $current?->credential_version !== (int) $user->credential_version) {
+                throw new InvalidArgumentException('Your sign-in has changed. Sign in again, then create the token.');
+            }
             if (ApiPersonalToken::where('user_id', $user->id)->where('expires_at', '>', now())->count() >= self::LIMIT) {
                 throw new InvalidArgumentException('Revoke a token before creating another.');
             }

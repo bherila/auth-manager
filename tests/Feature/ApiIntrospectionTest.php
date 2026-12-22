@@ -108,9 +108,15 @@ final class ApiIntrospectionTest extends TestCase
         $this->postJson('/oauth/agents/introspect', ['token' => $tokens['access_token'], 'client_id' => $records['client_id'], 'client_secret' => $records['secret']])
             ->assertBadRequest();
         $this->introspect('')->assertBadRequest();
+        // The scheme's name is case-insensitive (RFC 9110, 11.1).
+        foreach ([$records['secret'] => 200, 'wrong' => 401] as $secret => $status) {
+            $this->post('/oauth/agents/introspect', ['token' => $tokens['access_token']], $form + [
+                'Authorization' => 'basic '.base64_encode($records['client_id'].':'.$secret),
+            ])->assertStatus($status);
+        }
 
         $fail = fn () => $this->post('/oauth/agents/introspect', ['token' => 'x', 'client_id' => $records['client_id'], 'client_secret' => 'wrong'], $form);
-        for ($i = 0; $i < 28; $i++) {
+        for ($i = 0; $i < 27; $i++) {
             $fail()->assertUnauthorized();
         }
         $fail()->assertStatus(429)->assertHeader('Retry-After')->assertJsonPath('error', 'slow_down');

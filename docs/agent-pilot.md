@@ -222,6 +222,10 @@ To roll back, revert application discovery first, turn off the flag and
 rebuild configuration and routes. Keep the tables and keys. Turning the flag
 off pauses issuance and does not permanently revoke existing grants.
 
+Going back to a release without API consent also ends every connection that
+renewed on this one: the earlier release does not recognize its policy digest
+and removes the grant. Those clients have to connect again.
+
 This pilot excludes legacy aliases and REST permissions. Keep
 applications needing those features on their current issuers. See the
 [full design](api-authorization.md) for the remaining migration work.

@@ -135,6 +135,8 @@ final readonly class AgentCredentials
             DB::table('api_agents')->where('id', $client->id)->update(['user_id' => $user->id, 'updated_at' => now()]);
 
             $grant->policy_hash = $target['policy_hash'];
+            // From here on introspection checks the consent of a grant made before consent records.
+            $grant->scopes ??= $grant->grantedScopes();
 
             return $this->issue($grant, $user->providerSubject(), $target['definition']['lifetimes']);
         }, 3);

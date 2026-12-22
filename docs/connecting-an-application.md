@@ -300,8 +300,9 @@ Turn it on in this order:
    It fails when delegated access is off, the entry lacks `eligibility` or the application has no key.
    This changes who decides, so existing connections end and clients connect again.
 
-While the application cannot answer, new connections, refreshes and new personal tokens wait: the provider
-answers 503 and keeps existing refresh tokens usable. The log names the application and the outcome once a
+While the application cannot answer, new connections and refreshes wait: the provider answers 503 and keeps
+existing refresh tokens usable. A new personal token is refused with a 422 and a message instead, and
+the person submits the form again. The log names the application and the outcome once a
 minute. `AUTH_MANAGER_API_ELIGIBILITY_PER_MINUTE` (600) bounds the questions to one application; the
 application's own limit on them should not be lower.
 

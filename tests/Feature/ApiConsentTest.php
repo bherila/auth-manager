@@ -19,6 +19,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use RuntimeException;
 use Tests\Concerns\IssuesAgentTokens;
 use Tests\TestCase;
 
@@ -244,6 +245,20 @@ final class ApiConsentTest extends TestCase
         $this->assertDatabaseCount('api_consents', 0);
     }
 
+    public function test_a_disconnect_that_cannot_be_audited_does_not_happen(): void
+    {
+        $tokens = $this->exchange($this->code())->assertOk()->json();
+        $consent = ApiConsent::sole();
+        AuthAuditLog::creating(static function (AuthAuditLog $log): void {
+            if ($log->event === ApiConsents::REVOKED_EVENT) {
+                throw new RuntimeException('The audit log is unavailable.');
+            }
+        });
+        $this->browser()->post('/oauth/agents/connections/'.$consent->id.'/revoke')->assertStatus(500);
+        $this->assertNull($consent->fresh()->revoked_at);
+        $this->renew($tokens)->assertOk();
+    }
+
     public function test_disconnecting_one_api_keeps_the_registration_for_another(): void
     {
         $billing = $this->connectionApi('billing', 'https://billing.example.test/mcp');
@@ -449,6 +464,13 @@ final class ApiConsentTest extends TestCase
         $tokens = $this->renew($tokens)->assertOk()->assertJsonPath('scope', 'mcp:use')->json();
         $this->assertSame(['mcp:use'], ApiConsent::sole()->scopes);
         $this->introspect($tokens['access_token'])->assertJsonPath('active', true);
+        // From then on its tokens stand on that consent, also at introspection.
+        $this->assertSame(['mcp:use'], ApiGrant::sole()->scopes);
+        $consent = ApiConsent::sole();
+        $text = $consent->text_hash;
+        $consent->forceFill(['text_hash' => str_repeat('0', 64)])->save();
+        $this->introspect($tokens['access_token'])->assertExactJson(['active' => false]);
+        $consent->forceFill(['text_hash' => $text])->save();
         $this->screen()->assertStatus(303);
 
         // A revoked consent is not recreated for an unrecorded grant.

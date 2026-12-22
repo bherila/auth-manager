@@ -135,6 +135,13 @@ final class ApiClientAdminTest extends TestCase
             'bound' => 1, 'unbound' => 2, 'recent' => 2, 'people' => 1, 'denied' => false], $groups[0]);
         $this->assertSame(['bound' => 0, 'unbound' => 1, 'people' => 0], array_intersect_key($groups[1], array_flip(['bound', 'unbound', 'people'])));
 
+        // Nor is one from before a restore: its next renewal ends it.
+        $epoch = ApiGrant::sole()->recovery_epoch;
+        ApiGrant::query()->update(['recovery_epoch' => $epoch + 1]);
+        $this->assertSame(0, $this->get('/admin/api-clients')->viewData('groups')->items()[0]['people']);
+        ApiGrant::query()->update(['recovery_epoch' => $epoch]);
+        $this->assertSame(1, $this->get('/admin/api-clients')->viewData('groups')->items()[0]['people']);
+
         // A connection past its limit is no longer live, though its registration remains.
         ApiGrant::query()->update(['expires_at' => now()->subMinute()]);
         $this->assertSame(0, $this->get('/admin/api-clients')->viewData('groups')->items()[0]['people']);
@@ -223,6 +230,20 @@ final class ApiClientAdminTest extends TestCase
         $this->admin()->post("/admin/api-clients/{$fingerprint}/revoke", ['confirm' => '1'])->assertStatus(303);
         $this->assertSame(1, AuthAuditLog::where('event', ApiClients::CLIENTS_REVOKED_EVENT)->count());
         $this->get('/admin/api-clients/'.$fingerprint)->assertNotFound();
+    }
+
+    public function test_revoking_a_fingerprint_counts_connections_from_before_consent_records_once(): void
+    {
+        $this->exchange($this->code())->assertOk();
+        $this->exchange($this->code())->assertOk();
+        ApiConsent::query()->delete();
+        ApiGrant::query()->update(['scopes' => null]);
+        $this->client = $this->registration()->json('client_id');
+        $this->exchange($this->code())->assertOk();
+
+        $this->admin()->post('/admin/api-clients/'.$this->fingerprint().'/revoke', ['confirm' => '1'])->assertStatus(303);
+        $counts = AuthAuditLog::where('event', ApiClients::CLIENTS_REVOKED_EVENT)->sole()->metadata;
+        $this->assertSame([2, 3], [$counts['connections'], $counts['grants']]);
     }
 
     public function test_an_administrator_sees_and_revokes_one_connection_or_token(): void

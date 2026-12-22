@@ -130,7 +130,7 @@ final class ApiConsents
      */
     public function revoke(User $user, string $client, string $key, Request $request, ?User $administrator = null): bool
     {
-        $ended = DB::transaction(function () use ($user, $client, $key): bool {
+        return DB::transaction(function () use ($user, $client, $key, $request, $administrator): bool {
             // The order AgentCredentials::exchange() locks in, so a refresh in progress finishes
             // first and its grant is then deleted, or waits and finds none.
             User::whereKey($user->id)->lockForUpdate()->first();
@@ -139,9 +139,10 @@ final class ApiConsents
                 ->whereNull('revoked_at')->update(['revoked_at' => now(), 'updated_at' => now()]);
             $grants = ApiGrant::where('user_id', $user->id)->where('client_id', $client)->where('api', $key)->delete();
 
-            return $consents + $grants > 0;
-        }, 3);
-        if ($ended) {
+            if ($consents + $grants === 0) {
+                return false;
+            }
+            // With the revocation, so neither is ever stored without the other.
             AuthAuditLog::create([
                 'user_id' => $user->getKey(), 'acting_user_id' => ($administrator ?? $user)->getKey(), 'email' => $user->email,
                 'event' => self::REVOKED_EVENT, 'succeeded' => true, 'auth_method' => $administrator ? 'admin' : null,
@@ -149,9 +150,9 @@ final class ApiConsents
                 'session_id' => $request->session()->getId(),
                 'metadata' => ['client_id' => $client, 'api' => $key],
             ]);
-        }
 
-        return $ended;
+            return true;
+        }, 3);
     }
 
     /** Delete the person's registrations that no API is connected through any more, or just this one. */

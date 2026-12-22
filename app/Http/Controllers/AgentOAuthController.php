@@ -10,6 +10,7 @@ use BWH\Auth\Support\ClientIp;
 use BWH\AuthManager\Models\ApiConsent;
 use BWH\AuthManager\Models\ApiGrant;
 use BWH\AuthManager\Models\RegisteredApplication;
+use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\ApiAuthorization\AgentAccess;
 use BWH\AuthManager\Services\ApiAuthorization\AgentCredentials;
 use BWH\AuthManager\Services\ApiAuthorization\ApiConsents;
@@ -269,9 +270,18 @@ final class AgentOAuthController
 
             return $this->present($request, [...$pending, 'scopes' => $decision->scopes], $target, $decision, $client->name);
         }
-        $consents->record($request->user(), $pending['input']['client_id'], $pending['api'], $target['definition'], $pending['scopes'], $pending['input']['redirect_uri']);
+        $code = DB::transaction(function () use ($request, $oauth, $consents, $pending, $target, $decision): string {
+            // The application may have taken a while to answer. Checked again under the locks exchange() takes, in
+            // its order: once another person has bound the registration, no consent may be recorded for it.
+            User::whereKey($request->user()->id)->lockForUpdate()->first();
+            $client = DB::table('api_agents')->where('id', $pending['input']['client_id'])->lockForUpdate()->first();
+            abort_unless($client && ($client->user_id === null || (string) $client->user_id === (string) $request->user()->id), 403);
+            $consents->record($request->user(), $client->id, $pending['api'], $target['definition'], $pending['scopes'], $pending['input']['redirect_uri']);
 
-        return $this->respond($pending['input'], ['code' => $oauth->authorize($request->user(), $pending, $decision)]);
+            return $oauth->authorize($request->user(), $pending, $decision);
+        }, 3);
+
+        return $this->respond($pending['input'], ['code' => $code]);
     }
 
     /** Send the browser back to the client with the authorization response. */

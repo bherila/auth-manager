@@ -10,6 +10,7 @@ use BWH\AuthManager\Models\ApiPersonalToken;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\DirectoryAdminAuditLogger;
 use BWH\AuthManager\Services\ProviderAdministrators;
+use BWH\AuthManager\Services\RecoveryHighWater;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
@@ -42,6 +43,7 @@ final readonly class ApiClients
         private PersonalTokens $tokens,
         private ProviderAdministrators $administrators,
         private DirectoryAdminAuditLogger $audit,
+        private RecoveryHighWater $recovery,
     ) {}
 
     /**
@@ -146,7 +148,11 @@ final readonly class ApiClients
             $ids = DB::table('api_agents')->where('fingerprint', $fingerprint)->select('id');
             $revoked = [
                 'registrations' => $clients->count(),
-                'connections' => ApiConsent::whereIn('client_id', $ids)->whereNull('revoked_at')->count(),
+                // One per person, client and API, also when only a grant from before consent records shows it.
+                'connections' => DB::query()->fromSub(
+                    DB::table('api_consents')->whereIn('client_id', $ids)->whereNull('revoked_at')->select('user_id', 'client_id', 'api')
+                        ->union(DB::table('api_grants')->whereIn('client_id', $ids)->whereNull('scopes')->where('expires_at', '>', now())
+                            ->select('user_id', 'client_id', 'api')), 'connected')->count(),
                 'grants' => ApiGrant::whereIn('client_id', $ids)->where('expires_at', '>', now())->count(),
                 'people' => $clients->pluck('user_id')->filter()->unique()->count(),
             ];
@@ -252,6 +258,8 @@ final readonly class ApiClients
     {
         $people = DB::table('api_grants')->join('api_agents as clients', 'clients.id', '=', 'api_grants.client_id')
             ->whereIn('fingerprint', $fingerprints)->whereNotNull('refresh_hash')->where('expires_at', '>', now())
+            // A restore ends every earlier grant at its next renewal.
+            ->where('recovery_epoch', $this->recovery->epoch())
             ->distinct()->select('fingerprint', 'api_grants.user_id');
 
         return DB::query()->fromSub($people, 'live')->groupBy('fingerprint')->select('fingerprint')
