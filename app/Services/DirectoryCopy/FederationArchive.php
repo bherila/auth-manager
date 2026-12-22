@@ -34,7 +34,8 @@ final class FederationArchive
             $issuer = (string) $provider['issuer'];
             $key = (string) $provider['key'];
             if (isset($issuers[$issuer]) || isset($keys[$key]) || ! preg_match(IdentityProvider::KEY_PATTERN, $key)
-                || ! $this->types->accepts((string) $provider['type'], $provider['type_settings'] === null ? null : (json_decode($provider['type_settings'], true) ?? false))
+                || ! $this->types->accepts((string) $provider['type'], $provider['type_settings'] === null ? null : (json_decode($provider['type_settings'], true) ?? false),
+                    $issuer, (string) $provider['callback_issuer_policy'])
                 || ! in_array($provider['callback_issuer_policy'], IdentityProvider::CALLBACK_ISSUER_POLICIES, true)
                 || ! in_array($provider['enabled'], ['0', '1'], true)
                 || $this->limits->issuerRefusal($issuer) !== null

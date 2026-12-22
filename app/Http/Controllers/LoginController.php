@@ -407,7 +407,7 @@ class LoginController extends Controller
 
         $policy = app(FederationPolicy::class);
         $rule = $user ? $policy->required($user) : null;
-        if ($user && $user->canLogin() && (! $rule || $policy->fallback($rule, SignInRule::FALLBACK_EMAIL_CODE))) {
+        if ($user && $user->canLogin() && $policy->allowsEmailCode($rule)) {
             $attempt = $twoFactor->startChallenge($user, $request, ! $rule && $remember);
             if ($rule) {
                 $request->session()->put(FederationPolicy::CODE, [

@@ -5,6 +5,7 @@ export interface RouteAnswer {
   provider: string | null;
   available: boolean;
   required: boolean;
+  email_code: boolean;
 }
 
 /** The part after the last @, lowercased, once it looks like a domain (it has a dot); otherwise null. */
@@ -14,6 +15,11 @@ export function routableDomain(email: string): string | null {
   const domain = email.slice(at + 1).trim().toLowerCase();
 
   return /^[^\s@]+\.[^\s@.]+$/.test(domain) ? domain : null;
+}
+
+/** Whether to offer an emailed code: as the server answered, or still offered when it didn't answer. */
+export function mayEmailCode(answer: RouteAnswer | null): boolean {
+  return answer?.email_code ?? true;
 }
 
 /**

@@ -9,6 +9,9 @@ use Illuminate\Validation\ValidationException;
 /** The provider types this release supports. A type that is not here can be neither saved nor signed in through. */
 final class ProviderTypes
 {
+    /** The setting that holds when the client secret stops working, for a type whose secrets expire. */
+    public const string SECRET_EXPIRES_ON = 'client_secret_expires_on';
+
     /** @var array<string, ProviderType> */
     private readonly array $types;
 
@@ -16,7 +19,7 @@ final class ProviderTypes
     public function __construct(?array $types = null)
     {
         $byKey = [];
-        foreach ($types ?? [new AuthManagerType] as $type) {
+        foreach ($types ?? [new AuthManagerType, new GoogleType, new EntraType] as $type) {
             $byKey[$type->key()] = $type;
         }
         $this->types = $byKey;
@@ -39,12 +42,14 @@ final class ProviderTypes
         return array_map('strval', array_keys($this->types));
     }
 
-    /** @return list<array{key: string, label: string, fields: list<array<string, mixed>>}> */
+    /** @return list<array{key: string, label: string, issuer_template: string|null, callback_issuer_policy: string|null, fields: list<array<string, mixed>>}> */
     public function payload(): array
     {
         return array_map(static fn (ProviderType $type): array => [
             'key' => $type->key(),
             'label' => $type->label(),
+            'issuer_template' => $type->issuerTemplate(),
+            'callback_issuer_policy' => $type->callbackIssuerPolicy(),
             'fields' => array_map(static fn (ProviderField $field): array => $field->payload(), $type->fields()),
         ], $this->all());
     }
@@ -87,24 +92,52 @@ final class ProviderTypes
         return $settings === [] ? null : $settings;
     }
 
-    /** Whether a provider's type is supported and its stored settings still satisfy it. */
-    public function supports(IdentityProvider $provider): bool
+    /**
+     * The issuer a type fixes for these settings, or null when the administrator enters it.
+     *
+     * @param  array<string, string>|null  $settings
+     */
+    public function issuer(ProviderType $type, ?array $settings): ?string
     {
-        return $this->accepts($provider->type, $provider->type_settings);
+        $template = $type->issuerTemplate();
+        if ($template === null) {
+            return null;
+        }
+        $values = [];
+        foreach ($settings ?? [] as $name => $value) {
+            $values['{'.$name.'}'] = $value;
+        }
+
+        return strtr($template, $values);
     }
 
-    public function accepts(string $key, mixed $settings): bool
+    /** Whether a provider's type is supported and everything stored still fits it. */
+    public function supports(IdentityProvider $provider): bool
+    {
+        return $this->accepts($provider->type, $provider->type_settings, $provider->issuer, $provider->callback_issuer_policy);
+    }
+
+    public function accepts(string $key, mixed $settings, string $issuer, string $callbackIssuerPolicy): bool
     {
         $type = $this->find($key);
         if ($type === null) {
             return false;
         }
         try {
-            $this->settings($type, $settings);
-
-            return true;
+            $settings = $this->settings($type, $settings);
         } catch (ValidationException) {
             return false;
         }
+
+        return ($this->issuer($type, $settings) ?? $issuer) === $issuer
+            && ($type->callbackIssuerPolicy() ?? $callbackIssuerPolicy) === $callbackIssuerPolicy;
+    }
+
+    /** The day a provider's client secret stops working, `YYYY-MM-DD`, when its type records one. */
+    public function secretExpiresOn(IdentityProvider $provider): ?string
+    {
+        $date = $provider->type_settings[self::SECRET_EXPIRES_ON] ?? null;
+
+        return is_string($date) && $date !== '' ? $date : null;
     }
 }

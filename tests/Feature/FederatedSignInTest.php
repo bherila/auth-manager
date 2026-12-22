@@ -97,10 +97,10 @@ class FederatedSignInTest extends TestCase
         $this->rule($this->provider());
 
         $this->postJson('/login/route', ['email' => 'routing@'.self::DOMAIN])->assertOk()
-            ->assertExactJson(['provider' => 'Kinship Directory', 'available' => true, 'required' => false])
+            ->assertExactJson(['provider' => 'Kinship Directory', 'available' => true, 'required' => false, 'email_code' => true])
             ->assertHeader('Cache-Control', 'no-store, private');
         $this->postJson('/login/route', ['email' => 'routing@elsewhere.example.test'])->assertOk()
-            ->assertExactJson(['provider' => null, 'available' => false, 'required' => false]);
+            ->assertExactJson(['provider' => null, 'available' => false, 'required' => false, 'email_code' => true]);
         $this->assertNull(session(FederatedSignIn::ROUTE_KEY), 'a lookup routes nothing: the server decides on submit');
         $this->postJson('/login/route', ['email' => 'not an address'])->assertUnprocessable();
 

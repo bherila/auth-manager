@@ -16,6 +16,7 @@ use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Federation\LinkedIdentities;
 use BWH\AuthManager\Services\UserAccountStatusService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
@@ -126,6 +127,52 @@ class FederationPolicyTest extends TestCase
         $this->provider->forceFill(['enabled' => true, 'revision' => 3, 'reenabled_at' => now()])->save();
         $this->get('/settings')->assertRedirect('/login');
         $this->assertGuest();
+    }
+
+    public function test_the_route_lookup_offers_an_emailed_code_exactly_where_one_would_be_sent(): void
+    {
+        $this->assertEmailCode(false, 'required');
+
+        $this->rule->forceFill(['mode' => 'preferred'])->save();
+        $this->assertEmailCode(true, 'preferred');
+
+        $this->rule->forceFill(['mode' => 'required'])->save();
+        $this->provider->forceFill(['enabled' => false, 'disabled_at' => now()])->save();
+        $this->assertEmailCode(true, 'required, with an emailed-code fallback during a declared outage');
+
+        config(['auth-manager.federation.website_recovery' => false]);
+        $this->assertEmailCode(false, 'the deployment does not permit the fallback');
+        config(['auth-manager.federation.website_recovery' => true]);
+
+        $this->rule->forceFill(['fallback_methods' => ['passkey']])->save();
+        $this->assertEmailCode(false, 'the fallback lists passkeys only');
+
+        // The routing stays on for another domain; this address's domain matches no rule.
+        DB::table('sign_in_rule_domains')->update(['domain' => 'elsewhere.example.test']);
+        $this->assertEmailCode(true, 'no rule');
+    }
+
+    public function test_the_route_lookup_gives_an_emergency_administrator_and_an_unknown_address_the_same_answer(): void
+    {
+        $admin = $this->admin();
+        $domain = explode('@', $admin->email)[1];
+        DB::table('sign_in_rule_domains')->update(['domain' => $domain]);
+
+        $known = $this->postJson('/login/route', ['email' => $admin->email])->assertOk()->assertJsonPath('email_code', false);
+        $unknown = $this->postJson('/login/route', ['email' => 'nobody@'.$domain])->assertOk();
+        $this->assertSame($known->getContent(), $unknown->getContent());
+        $this->get('/login?emergency=1')->assertOk()->assertSee('id="email-code-login-mount"', false)->assertDontSee('data-route-url', false);
+    }
+
+    /** The lookup's answer for the person's domain, and whether a requested code really is sent. */
+    private function assertEmailCode(bool $offered, string $case): void
+    {
+        TwoFactorAttempt::query()->delete();
+        $this->travel(1)->hours(); // past the emailed-code limit for one address
+        $domain = explode('@', $this->person->email)[1];
+        $this->assertSame($offered, $this->postJson('/login/route', ['email' => 'routing@'.$domain])->assertOk()->json('email_code'), $case);
+        $this->postJson('/login/email-code', ['email' => $this->person->email])->assertOk();
+        $this->assertSame($offered ? 1 : 0, TwoFactorAttempt::count(), $case);
     }
 
     public function test_email_recovery_confers_no_administrative_authority(): void

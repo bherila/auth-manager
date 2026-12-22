@@ -94,8 +94,8 @@ backup lost from the hourly off-box audit copy.
 
 ## Identity federation
 
-An installation can delegate sign-in for selected email domains to another Auth Manager instance
-while keeping its own directory and subjects. Federation is off by default. Administrators can pilot a preferred
+An installation can delegate sign-in for selected email domains to another Auth Manager instance,
+Google Workspace or Microsoft Entra ID while keeping its own directory and subjects. Federation is off by default. Administrators can pilot a preferred
 provider, require upstream sign-in and declare an outage from the [federation
 screens](docs/federation.md). Verify emergency access and relying application
 compatibility before enforcing a rule.

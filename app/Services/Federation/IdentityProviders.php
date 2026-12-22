@@ -34,7 +34,7 @@ final class IdentityProviders
     ) {}
 
     /**
-     * @param  array{key: string, display_name: string, type: string, issuer: string, client_id: string, client_secret_reference: string|null, enabled: bool, callback_issuer_policy: string, type_settings?: array<string, mixed>|null}  $attributes
+     * @param  array{key: string, display_name: string, type: string, issuer: string|null, client_id: string, client_secret_reference: string|null, enabled: bool, callback_issuer_policy: string|null, type_settings?: array<string, mixed>|null}  $attributes
      */
     public function create(Request $request, User $actor, array $attributes): IdentityProvider
     {
@@ -45,6 +45,7 @@ final class IdentityProviders
             if ($settings !== null) {
                 $attributes['type_settings'] = $settings;
             }
+            $attributes = [...$attributes, ...$this->fixedByType($attributes['type'], $settings, $attributes)];
             $this->assertWithinLimits($attributes['issuer'], $attributes['client_secret_reference']);
             if (IdentityProvider::query()->where('key', $attributes['key'])->exists()) {
                 throw ValidationException::withMessages(['key' => 'Another identity provider already uses this key.']);
@@ -76,6 +77,7 @@ final class IdentityProviders
                 }
             }
             $locked->forceFill(array_intersect_key($changes, array_flip(self::MUTABLE)));
+            $locked->forceFill($this->fixedByType($locked->type, $locked->type_settings, $changes, $locked));
             $changed = array_keys($locked->getDirty());
             if ($changed === []) {
                 return $locked;
@@ -152,6 +154,36 @@ final class IdentityProviders
         }
 
         return $this->types->settings($type, $input);
+    }
+
+    /**
+     * The issuer and callback policy to store: what the type fixes, or else what was given or is
+     * already stored. A given value the type does not allow is refused, not replaced.
+     *
+     * @param  array<string, string>|null  $settings
+     * @param  array<string, mixed>  $given
+     * @return array<string, string>
+     */
+    private function fixedByType(string $key, ?array $settings, array $given, ?IdentityProvider $stored = null): array
+    {
+        $type = $this->types->find($key);
+        if ($type === null) {
+            return []; // A stored provider of a type this release lacks can still be disabled.
+        }
+        $values = [];
+        foreach (['issuer' => $this->types->issuer($type, $settings), 'callback_issuer_policy' => $type->callbackIssuerPolicy()] as $name => $fixed) {
+            $input = $given[$name] ?? null;
+            if ($fixed !== null && $input !== null && $input !== $fixed) {
+                throw ValidationException::withMessages([$name => $type->label().' providers always use '.$fixed.'.']);
+            }
+            $value = $fixed ?? $input ?? $stored?->getAttribute($name);
+            if (! is_string($value) || $value === '') {
+                throw ValidationException::withMessages([$name => $name === 'issuer' ? 'Enter the issuer.' : 'Choose how to check the callback issuer.']);
+            }
+            $values[$name] = $value;
+        }
+
+        return $values;
     }
 
     /**
