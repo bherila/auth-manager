@@ -97,6 +97,23 @@ class PruneAuditLogTest extends TestCase
         $this->assertSame($kept, $this->ids());
     }
 
+    public function test_a_rollback_only_the_high_water_guard_noticed_stops_the_deletion_until_the_epoch_is_raised(): void
+    {
+        config(['auth-manager.recovery.audit_export.disk' => 'audit-export']);
+        $kept = [$this->audit(60), $this->audit(59)];
+        $this->artisan('auth-manager:audit-export')->assertExitCode(0);
+        // Seen by the guard but not exported yet, then lost: the last exported row is still there.
+        $lost = $this->audit(58);
+        $this->assertTrue(app(RecoveryHighWater::class)->current());
+        DB::table('auth_audit_log')->where('id', $lost)->delete();
+
+        $this->artisan(self::COMMAND)->expectsOutputToContain('No audit row was deleted')->assertExitCode(1);
+        $this->assertSame($kept, $this->ids());
+
+        config(['auth-manager.recovery.epoch' => 2]);
+        $this->artisan(self::COMMAND)->expectsOutputToContain('Deleted 1 audit rows')->assertExitCode(0);
+    }
+
     public function test_an_unreadable_off_box_copy_stops_the_deletion(): void
     {
         config(['auth-manager.recovery.audit_export.disk' => 'synthetic-missing-disk']);

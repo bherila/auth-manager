@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Console\Commands;
 use BWH\Auth\Models\AuthAuditLog;
 use BWH\AuthManager\Services\OffboxAuditExport;
 use BWH\AuthManager\Services\OffboxAuditExportRefused;
+use BWH\AuthManager\Services\RecoveryHighWater;
 use Illuminate\Console\Command;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -24,7 +25,7 @@ final class PruneAuditLog extends Command
 
     protected $description = 'Delete audit-log rows older than BHERILA_AUTH_AUDIT_RETENTION_DAYS that recovery no longer needs';
 
-    public function handle(OffboxAuditExport $export): int
+    public function handle(OffboxAuditExport $export, RecoveryHighWater $highWater): int
     {
         if (config('bherila-auth.audit.retention_days') === null) {
             $this->info('No retention period is set; every audit row is kept.');
@@ -36,6 +37,14 @@ final class PruneAuditLog extends Command
             $this->warn('BHERILA_AUTH_AUDIT_RETENTION_DAYS is not a whole number of days from 1 through 36500; nothing was deleted.');
 
             return self::SUCCESS;
+        }
+
+        // A restore the operator has not acknowledged yet: the rows are evidence until they have.
+        if (! $highWater->current()) {
+            Log::error('The audit log was not pruned: the recovery high-water guard does not trust this database.');
+            $this->error('The database looks rolled back, or the high-water record cannot be checked (docs/recovery.md). No audit row was deleted.');
+
+            return self::FAILURE;
         }
 
         $keepFrom = (int) $this->auditRows()->max('id');
