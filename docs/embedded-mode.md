@@ -419,9 +419,10 @@ the zip's `shasum` (SHA-1, which Composer verifies) and the exact version:
                 },
                 "require": {
                     "php": "^8.5",
-                    "bherila/auth-laravel": "^0.34.11",
+                    "bherila/auth-laravel": "^0.35.1",
+                    "firebase/php-jwt": "^7.3",
                     "laravel/framework": "^13.46.0",
-                    "laravel/passport": "^13.12",
+                    "laravel/passport": "^13.13",
                     "laravel/tinker": "^3.2",
                     "league/flysystem-aws-s3-v3": "^3.35.3",
                     "symfony/brevo-mailer": "^8.2",
