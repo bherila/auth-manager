@@ -340,6 +340,38 @@ class IdentityDeletionTest extends TestCase
         ]);
     }
 
+    public function test_purge_clears_the_persons_details_from_the_audit_log_and_keeps_the_events(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $target = User::factory()->create(['user_role' => 'user', 'email' => 'Person@example.test']);
+        $audit = static fn (?int $user, ?int $actor, ?string $email): int => (int) DB::table('auth_audit_log')->insertGetId([
+            'user_id' => $user, 'acting_user_id' => $actor, 'email' => $email, 'event' => 'synthetic_event', 'succeeded' => true,
+            'ip_address' => inet_pton('192.0.2.1'), 'user_agent' => 'Browser', 'session_id' => 'session', 'created_at' => now(),
+        ]);
+        $signIn = $audit($target->id, null, 'person@example.test');
+        $failed = $audit(null, null, 'person@example.test');
+        $onAnother = $audit($admin->id, $target->id, $admin->email);
+        $byAdmin = $audit($target->id, $admin->id, 'person@example.test');
+        $others = $audit($admin->id, null, $admin->email);
+        $strangers = $audit(null, null, 'other@example.test');
+
+        $this->actingAs($admin)->deleteJson("/api/admin/users/{$target->id}")->assertAccepted();
+        $this->assertSame('person@example.test', DB::table('auth_audit_log')->where('id', $signIn)->value('email'));
+        $this->artisan('identities:purge-tombstones')->expectsOutputToContain('Purged 1 identities')->assertSuccessful();
+
+        $kept = DB::table('auth_audit_log')->whereIn('id', [$signIn, $failed, $onAnother, $byAdmin, $others, $strangers])->orderBy('id')->get()
+            ->map(static fn (object $row): array => [$row->email, $row->ip_address !== null, $row->user_agent, $row->session_id])->all();
+        $network = [true, 'Browser', 'session'];
+        $this->assertSame([
+            [null, false, null, null],
+            [null, false, null, null],
+            [$admin->email, false, null, null],
+            [null, ...$network],
+            [$admin->email, ...$network],
+            ['other@example.test', ...$network],
+        ], $kept);
+    }
+
     public function test_retention_expiry_names_missing_apps_and_keeps_their_feed_available(): void
     {
         Carbon::setTestNow('2026-08-26 12:00:00');

@@ -107,6 +107,14 @@ falls below one day.
 Purging also deletes invitations to the person's address, and the delivery records of mail sent to
 that address or about those invitations ([mail delivery](mail-delivery.md)).
 
+The provider's [audit log](audit-log.md) keeps its events but loses the person's details: their
+email, IP address, browser and session on events they caused, and the same on failed sign-ins that
+name their address without an account. An event where someone else acted on the account loses only
+the person's email, because the other details are the other person's.
+
+This happens only when the identity is deleted here. An application that deletes its own account for
+a person leaves the provider identity, and its audit events, as they are.
+
 An unavailable application therefore cannot block provider deletion forever,
 but its absence is not treated as success. At retention expiry the provider
 stores the unacknowledged client IDs and names on the tombstone and emits a
