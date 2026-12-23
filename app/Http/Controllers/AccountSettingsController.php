@@ -7,6 +7,8 @@ use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\TrustedDevice;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccountSettingsService;
+use BWH\AuthManager\Services\ApiAuthorization\AgentAccess;
+use BWH\AuthManager\Services\ApiAuthorization\PersonalTokens;
 use BWH\AuthManager\Services\Federation\EmergencyAccessGuard;
 use BWH\AuthManager\Services\Federation\FederationLimits;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
@@ -33,8 +35,13 @@ final class AccountSettingsController extends Controller
         $links = $enabled ? app(LinkedIdentities::class)->payloads([$id])[$id] : null;
         $passkeyCount = PasskeyCredential::query()->where('user_id', $id)->count();
 
+        // A test sign-in can neither connect an agent nor create a token.
+        $agents = AgentAccess::enabled() && ! $user->isTestLogin();
+
         return response()->view('settings.account', [
             'person' => $user,
+            'agents' => $agents,
+            'personalTokens' => $agents && PersonalTokens::offered(),
             'verifiedMethod' => app(PasswordChangeProof::class)->method($request, $user),
             'linkedIdentities' => $links,
             'required' => $required,

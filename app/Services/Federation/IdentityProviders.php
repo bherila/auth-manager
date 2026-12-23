@@ -14,12 +14,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
+use SensitiveParameter;
 
 /**
  * Administering upstream identity providers (docs/federation.md, "Identity providers"). Every change
  * needs recent authentication and stays inside the deployment limits ({@see FederationLimits}):
  * the issuer must be permitted and never this provider's own, and the client secret is a reference
- * deployment configuration declares. Every change is audited with the names of the changed fields.
+ * deployment configuration declares, or one another instance handed over ({@see Connect\InstanceConnections}). Every change is audited with the names of the changed fields.
  */
 final class IdentityProviders
 {
@@ -34,17 +35,19 @@ final class IdentityProviders
     ) {}
 
     /**
-     * @param  array{key: string, display_name: string, type: string, issuer: string, client_id: string, client_secret_reference: string|null, enabled: bool, callback_issuer_policy: string, type_settings?: array<string, mixed>|null}  $attributes
+     * @param  array{key: string, display_name: string, type: string, issuer: string|null, client_id: string, client_secret_reference: string|null, enabled: bool, callback_issuer_policy: string|null, type_settings?: array<string, mixed>|null}  $attributes
+     * @param  string|null  $clientSecret  one the upstream handed over, to store encrypted
      */
-    public function create(Request $request, User $actor, array $attributes): IdentityProvider
+    public function create(Request $request, User $actor, array $attributes, #[SensitiveParameter] ?string $clientSecret = null): IdentityProvider
     {
-        return DB::transaction(function () use ($request, $actor, $attributes): IdentityProvider {
+        return DB::transaction(function () use ($request, $actor, $attributes, $clientSecret): IdentityProvider {
             $this->administrators->actor($this->administrators->lockDirectory(), $actor, $request, recent: true);
             $settings = $this->typeSettings($attributes['type'], $attributes['type_settings'] ?? null);
             unset($attributes['type_settings']);
             if ($settings !== null) {
                 $attributes['type_settings'] = $settings;
             }
+            $attributes = [...$attributes, ...$this->fixedByType($attributes['type'], $settings, $attributes)];
             $this->assertWithinLimits($attributes['issuer'], $attributes['client_secret_reference']);
             if (IdentityProvider::query()->where('key', $attributes['key'])->exists()) {
                 throw ValidationException::withMessages(['key' => 'Another identity provider already uses this key.']);
@@ -52,20 +55,29 @@ final class IdentityProviders
             $this->assertIssuerUnclaimed($attributes['issuer'], null);
             $provider = new IdentityProvider;
             $provider->forceFill($attributes);
+            $provider->client_secret = $clientSecret;
             $this->save($provider);
-            $this->audit->provider($request, $actor, FederationAudit::EVENT_PROVIDER_CREATED, $provider, array_keys($attributes));
+            $this->audit->provider($request, $actor, FederationAudit::EVENT_PROVIDER_CREATED, $provider,
+                [...array_keys($attributes), ...($clientSecret === null ? [] : ['client_secret'])]);
 
             return $provider;
         }, 3);
     }
 
-    /** @param array<string, mixed> $changes a subset of {@see self::MUTABLE} */
-    public function update(Request $request, User $actor, IdentityProvider $provider, array $changes): IdentityProvider
+    /**
+     * @param  array<string, mixed>  $changes  a subset of {@see self::MUTABLE}
+     * @param  string|null  $clientSecret  one the upstream handed over, to store encrypted
+     */
+    public function update(Request $request, User $actor, IdentityProvider $provider, array $changes, #[SensitiveParameter] ?string $clientSecret = null): IdentityProvider
     {
-        return DB::transaction(function () use ($request, $actor, $provider, $changes): IdentityProvider {
+        return DB::transaction(function () use ($request, $actor, $provider, $changes, $clientSecret): IdentityProvider {
             $directory = $this->administrators->lockDirectory();
             $this->administrators->actor($directory, $actor, $request, recent: true);
             $locked = IdentityProvider::query()->whereKey($provider->getKey())->lockForUpdate()->firstOrFail();
+            // The secret is from the issuer the caller read, which may have been edited since.
+            if ($clientSecret !== null && $locked->issuer !== $provider->issuer) {
+                throw ValidationException::withMessages(['issuer' => 'This provider\'s issuer changed while it was reconnecting. Reconnect again.']);
+            }
             if (array_key_exists('type_settings', $changes)) {
                 $settings = $this->typeSettings($locked->type, $changes['type_settings']);
                 // A database may store JSON keys in its own order: the same values are no change.
@@ -76,9 +88,22 @@ final class IdentityProviders
                 }
             }
             $locked->forceFill(array_intersect_key($changes, array_flip(self::MUTABLE)));
+            $locked->forceFill($this->fixedByType($locked->type, $locked->type_settings, $changes, $locked));
             $changed = array_keys($locked->getDirty());
-            if ($changed === []) {
+            if ($changed === [] && $clientSecret === null) {
                 return $locked;
+            }
+            // A stored secret belongs to the client and issuer that gave it, and a reference replaces it.
+            if ($clientSecret !== null) {
+                // Comparing the two would decrypt the old one, which a replaced application key can't read.
+                $locked->client_secret = null;
+                $locked->syncOriginalAttribute('client_secret');
+                $locked->client_secret = $clientSecret;
+                $changed[] = 'client_secret';
+            } elseif ($locked->getRawOriginal('client_secret') !== null
+                && ($locked->isDirty(['issuer', 'client_id']) || $locked->client_secret_reference !== null)) {
+                $locked->client_secret = null;
+                $changed[] = 'client_secret';
             }
             $this->assertWithinLimits($locked->issuer, $locked->client_secret_reference);
             if ($locked->isDirty('issuer')) {
@@ -152,6 +177,36 @@ final class IdentityProviders
         }
 
         return $this->types->settings($type, $input);
+    }
+
+    /**
+     * The issuer and callback policy to store: what the type fixes, or else what was given or is
+     * already stored. A given value the type does not allow is refused, not replaced.
+     *
+     * @param  array<string, string>|null  $settings
+     * @param  array<string, mixed>  $given
+     * @return array<string, string>
+     */
+    private function fixedByType(string $key, ?array $settings, array $given, ?IdentityProvider $stored = null): array
+    {
+        $type = $this->types->find($key);
+        if ($type === null) {
+            return []; // A stored provider of a type this release lacks can still be disabled.
+        }
+        $values = [];
+        foreach (['issuer' => $this->types->issuer($type, $settings), 'callback_issuer_policy' => $type->callbackIssuerPolicy()] as $name => $fixed) {
+            $input = $given[$name] ?? null;
+            if ($fixed !== null && $input !== null && $input !== $fixed) {
+                throw ValidationException::withMessages([$name => $type->label().' providers always use '.$fixed.'.']);
+            }
+            $value = $fixed ?? $input ?? $stored?->getAttribute($name);
+            if (! is_string($value) || $value === '') {
+                throw ValidationException::withMessages([$name => $name === 'issuer' ? 'Enter the issuer.' : 'Choose how to check the callback issuer.']);
+            }
+            $values[$name] = $value;
+        }
+
+        return $values;
     }
 
     /**

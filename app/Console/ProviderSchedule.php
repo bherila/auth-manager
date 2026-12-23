@@ -7,8 +7,10 @@ use BWH\AuthManager\Models\InvitationAcceptanceCode;
 use BWH\AuthManager\Models\TestLoginTicket;
 use BWH\AuthManager\Models\TrustedDevice;
 use BWH\AuthManager\Services\ApiAuthorization\AgentCredentials;
+use BWH\AuthManager\Services\ApiAuthorization\PersonalTokens;
 use Closure;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -24,6 +26,9 @@ final class ProviderSchedule
             if (Schema::hasTable('api_agents')) {
                 AgentCredentials::prune();
             }
+            if (Schema::hasTable('api_personal_tokens')) {
+                PersonalTokens::prune();
+            }
         }))->name('auth-manager:prune-api-agents')->hourly()->withoutOverlapping();
 
         $schedule->command('identities:purge-tombstones')
@@ -38,6 +43,11 @@ final class ProviderSchedule
 
         // Always registered: it does nothing until a retention period is set (docs/audit-log.md).
         $schedule->command('auth-manager:prune-audit-log')->daily()->withoutOverlapping();
+
+        // Some upstreams' client secrets expire (docs/federation.md): warn while there is time.
+        if (config('auth-manager.federation.enabled') === true) {
+            $schedule->command('auth-manager:federation-secret-expiry')->dailyAt('09:10')->withoutOverlapping();
+        }
 
         // Expiry is enforced by the model immediately; this revokes residual
         // credentials and marks a bounded batch disabled if the scheduler runs.
@@ -65,5 +75,26 @@ final class ProviderSchedule
         // Expired, from an earlier credential version, or all of them with the setting off.
         $schedule->call(static fn () => $within(static fn () => TrustedDevice::pruneUnusable()))
             ->name('trusted-devices:prune')->hourly()->withoutOverlapping();
+
+        // Self-registered OAuth clients nobody used for OAUTH_DYNAMIC_CLIENT_RETENTION_DAYS and that hold
+        // nothing live. A client an administrator or the catalog created is never pruned.
+        // Returning false marks the scheduled task failed, for example for a retention out of range.
+        $schedule->call(static fn () => $within(static fn (): bool => Artisan::call('bherila-auth:prune-dynamic-clients') === 0))
+            ->name('auth-manager:prune-dynamic-clients')->daily()->withoutOverlapping();
+
+        // Revoked tokens and codes, and expired ones once nothing reads their rows. An access token
+        // whose refresh token still works is kept.
+        $schedule->call(static fn () => $within(static fn (): bool => Artisan::call('passport:purge', ['--hours' => self::expiredTokenHours()]) === 0))
+            ->name('auth-manager:purge-tokens')->dailyAt('00:30')->withoutOverlapping();
+    }
+
+    /**
+     * How long an expired token's row is kept: a week, or longer where a profile-refresh credential,
+     * which is checked against the row of the sign-in it came from, outlives that
+     * (docs/identity-profile-refresh.md).
+     */
+    private static function expiredTokenHours(): int
+    {
+        return 24 * max(7, 1 + (int) config('auth-manager.reconciliation.profile_refresh_days', 0));
     }
 }

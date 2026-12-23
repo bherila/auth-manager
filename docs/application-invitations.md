@@ -181,7 +181,7 @@ changed by a refused request.
 | 503 | `replay_storage_unavailable` | Used assertion ids could not be recorded. Try again later. |
 
 The route also has a coarse per-address limit of 60 requests a minute, answered by the framework
-with `429`.
+with `429`. Invitations, codes and allowances each count their own.
 
 ### Who may invite
 

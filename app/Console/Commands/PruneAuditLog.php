@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Console\Commands;
 
+use BWH\Auth\Models\AuthAuditLog;
 use BWH\AuthManager\Services\OffboxAuditExport;
 use BWH\AuthManager\Services\OffboxAuditExportRefused;
 use Illuminate\Console\Command;
@@ -25,17 +26,13 @@ final class PruneAuditLog extends Command
 
     public function handle(OffboxAuditExport $export): int
     {
-        $configured = config('bherila-auth.audit.retention_days');
-        if ($configured === null) {
+        if (config('bherila-auth.audit.retention_days') === null) {
             $this->info('No retention period is set; every audit row is kept.');
 
             return self::SUCCESS;
         }
-        // Strict, because a blank line in .env cast to an integer would mean "keep 0 days".
-        $days = is_int($configured) || is_string($configured)
-            ? filter_var($configured, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 36500]])
-            : false;
-        if ($days === false) {
+        $days = AuthAuditLog::retentionDays();
+        if ($days === null) {
             $this->warn('BHERILA_AUTH_AUDIT_RETENTION_DAYS is not a whole number of days from 1 through 36500; nothing was deleted.');
 
             return self::SUCCESS;

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { type DraftValues, draftChecked, draftValue } from '@/lib/form-draft';
 
-import { type Configuration, type Provider, type Rule, typeSettingName } from './configuration';
+import { type Configuration, type Provider, type ProviderField, fixedIssuer, redirectUri, type Rule, secretMissing, typeSettingName } from './configuration';
 
 export const selectStyle = 'border-input bg-background mt-1 h-9 w-full rounded-md border px-2 text-sm';
 
@@ -13,11 +13,24 @@ export function ProviderFields({ config, provider, draft }: { config: Configurat
   const limited = deployment.issuer_allowlist_required || deployment.allowed_issuers.length > 0;
   const reference = provider?.client_secret_reference;
   const value = (name: string, saved?: string | null): string | undefined => draftValue(draft, name) ?? saved ?? undefined;
-  const [typeKey, setTypeKey] = useState(provider?.type ?? (value('type') || types[0]?.key));
+  const drafted = types.find((item) => item.key === value('type'))?.key;
+  const [typeKey, setTypeKey] = useState(provider?.type ?? drafted ?? types[0]?.key);
+  const [key, setKey] = useState(provider?.key ?? value('key') ?? '');
+  const [clientId, setClientId] = useState(value('client_id', provider?.client_id) ?? '');
+  const [issuer, setIssuer] = useState(value('issuer', provider?.issuer) ?? '');
+  // By type and field, so switching the type and back keeps what was entered.
+  const [settings, setSettings] = useState<Record<string, string>>({});
+  const [secret, setSecret] = useState(value('client_secret_reference', reference) ?? '');
+  const [enabled, setEnabled] = useState(draftChecked(draft, 'enabled') ?? provider?.enabled ?? false);
+  // A stored secret belongs to its client and issuer: the server drops it when either changes.
+  const keepsStored = !!provider?.client_secret_stored && clientId === provider.client_id && issuer === provider.issuer;
+  const missing = enabled ? secretMissing(secret || null, secret ? deployment.secret_references.includes(secret) : keepsStored && !!provider?.client_secret_configured, keepsStored && !secret) : null;
   const type = types.find((item) => item.key === typeKey);
+  const setting = (field: ProviderField): string => settings[typeKey + '.' + field.name] ?? value(typeSettingName(field), provider?.type_settings[field.name]) ?? '';
 
   return (
     <>
+      {!provider && types.length === 1 && <input type="hidden" name="type" value={typeKey} />}
       {!provider && types.length > 1 && (
         <label>Provider type
           <select className={selectStyle} name="type" value={typeKey} onChange={(event) => setTypeKey(event.target.value)}>
@@ -27,47 +40,52 @@ export function ProviderFields({ config, provider, draft }: { config: Configurat
         </label>
       )}
       <label>Provider key
-        <Input name="key" required pattern="[a-z][a-z0-9\-]*" maxLength={64} placeholder="partner" defaultValue={value('key', provider?.key)} readOnly={!!provider} />
+        <Input name="key" required pattern="[a-z][a-z0-9\-]*" maxLength={64} placeholder="partner" value={key} onChange={(event) => setKey(event.target.value)} readOnly={!!provider} />
         <span className="text-muted-foreground text-xs">Permanent · lowercase letters, numbers and hyphens. Start with a letter.</span>
       </label>
       <label>Display name<Input name="display_name" required maxLength={120} defaultValue={value('display_name', provider?.display_name)} /></label>
-      <label>Expected issuer
+      {!type?.issuer_template && <label>Expected issuer
         {limited ? (
-          <select className={selectStyle} name="issuer" required defaultValue={value('issuer', provider?.issuer) ?? ''}>
+          <select className={selectStyle} name="issuer" required value={issuer} onChange={(event) => setIssuer(event.target.value)}>
             <option value="">Choose a permitted issuer</option>
             {deployment.allowed_issuers.map((issuer) => <option key={issuer}>{issuer}</option>)}
           </select>
         ) : (
-          <Input type="url" name="issuer" required maxLength={255} placeholder="https://partner.example.test" defaultValue={value('issuer', provider?.issuer)} />
+          <Input type="url" name="issuer" required maxLength={255} placeholder="https://partner.example.test" value={issuer} onChange={(event) => setIssuer(event.target.value)} />
         )}
-      </label>
+      </label>}
       <label>Client ID
-        <Input name="client_id" required maxLength={191} defaultValue={value('client_id', provider?.client_id)} />
-        <span className="text-muted-foreground text-xs">Copy the client ID issued by the upstream provider when you register this site. Use the ID paired with the client secret, not the secret itself.</span>
+        <Input name="client_id" required maxLength={191} value={clientId} onChange={(event) => setClientId(event.target.value)} />
+        <span className="text-muted-foreground text-xs">Copy the client ID issued by the upstream provider when you register this site{provider ? '' : ' with the redirect URI below'}. Use the ID paired with the client secret, not the secret itself.</span>
       </label>
-      {type?.fields.map((field) => (
-        <label key={type.key + '.' + field.name}>{field.label}
-          <Input name={typeSettingName(field)} required={field.required} maxLength={field.max_length} placeholder={field.placeholder || undefined}
-            defaultValue={value(typeSettingName(field), provider?.type_settings[field.name])} />
-          {field.help && <span className="text-muted-foreground text-xs">{field.help}</span>}
-        </label>
-      ))}
       <label>Client secret reference
-        <select className={selectStyle} name="client_secret_reference" defaultValue={value('client_secret_reference', reference) ?? ''}>
-          <option value="">No secret</option>
+        <select className={selectStyle} name="client_secret_reference" value={secret} onChange={(event) => setSecret(event.target.value)}>
+          <option value="">{keepsStored ? 'The one from connecting' : 'No secret'}</option>
           {reference && !deployment.secret_references.includes(reference) && <option value={reference}>{reference} (missing)</option>}
           {deployment.secret_references.map((name) => <option key={name}>{name}</option>)}
         </select>
       </label>
-      <label>Callback issuer verification
+      {type?.fields.map((field) => (
+        <label key={type.key + '.' + field.name}>{field.label}
+          <Input type={field.input} name={typeSettingName(field)} required={field.required} maxLength={field.max_length} placeholder={field.placeholder || undefined}
+            className={field.input === 'date' ? 'dark:scheme-dark' : undefined}
+            value={setting(field)} onChange={(event) => setSettings({ ...settings, [type.key + '.' + field.name]: event.target.value })} />
+          {field.help && <span className="text-muted-foreground text-xs">{field.help}</span>}
+        </label>
+      ))}
+      {!type?.callback_issuer_policy && <label>Callback issuer verification
         <select className={selectStyle} name="callback_issuer_policy" defaultValue={value('callback_issuer_policy', provider?.callback_issuer_policy) ?? 'required'}>
           <option value="required">Always require issuer</option>
           <option value="advertised">Require if advertised</option>
           <option value="when_present">Verify when present</option>
         </select>
-      </label>
-      <label><input type="checkbox" name="enabled" defaultChecked={draftChecked(draft, 'enabled') ?? provider?.enabled} /> Enable provider</label>
-      <p className="text-muted-foreground text-xs">Type · {type?.label ?? typeKey}. Changing connection settings may require a new test sign-in.</p>
+      </label>}
+      <label><input type="checkbox" name="enabled" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /> Enable provider</label>
+      {missing && <p role="status" className="text-destructive text-sm sm:col-span-2">{missing}</p>}
+      {type?.issuer_template && <p className="text-muted-foreground text-xs sm:col-span-2">Issuer <code className="select-all break-all">{fixedIssuer(type.issuer_template,
+        Object.fromEntries(type.fields.map((field) => [field.name, setting(field)])))}</code></p>}
+      <p className="text-muted-foreground text-xs sm:col-span-2">Redirect URI <code className="select-all break-all">{provider?.redirect_uri ?? redirectUri(config.redirect_uri_template, key)}</code></p>
+      <p className="text-muted-foreground text-xs sm:col-span-2">Type · {type?.label ?? typeKey}. Changing connection settings may require a new test sign-in.</p>
     </>
   );
 }

@@ -115,7 +115,7 @@ final class FederatedSignIn
     /**
      * Whether a sign-in through this provider can start: enabled, of a type this release supports
      * with the settings that type needs, its issuer still within the deployment limits and its
-     * client secret still in deployment configuration.
+     * client secret still readable.
      */
     public function usable(?IdentityProvider $provider): bool
     {
@@ -123,8 +123,7 @@ final class FederatedSignIn
             && $provider->enabled
             && $this->types->supports($provider)
             && $this->limits->issuerRefusal($provider->issuer) === null
-            && $provider->client_secret_reference !== null
-            && $this->limits->resolveSecret($provider->client_secret_reference) !== null;
+            && $this->limits->clientSecret($provider) !== null;
     }
 
     /** Where the provider sends its authorization responses: one callback per provider. */
@@ -133,18 +132,34 @@ final class FederatedSignIn
         return route('auth-manager.login.federation.callback', ['provider' => $provider->key]);
     }
 
-    /** The named-server client for a provider, from its stored settings and resolved secret. */
-    public function client(IdentityProvider $provider): OAuthClient
+    /** {@see callbackUrl()} before the provider exists, with `{key}` where its key goes. */
+    public static function callbackTemplate(): string
+    {
+        return str_replace('provider-key', '{key}', route('auth-manager.login.federation.callback', ['provider' => 'provider-key']));
+    }
+
+    /**
+     * The named-server client for a provider, from its stored settings and resolved secret.
+     *
+     * @param  bool  $prompted  whether a forced sign-in only has to ask the person again, as after
+     *                          signing out here, and a type that reads an `id_token` may return no time
+     */
+    public function client(IdentityProvider $provider, bool $prompted = false): OAuthClient
     {
         $type = $this->types->find($provider->type);
         abort_unless($type !== null && $this->usable($provider), 404);
 
+        $settings = $type->clientSettings($provider);
+        if ($prompted && isset($settings['forced_sign_in'])) {
+            $settings['forced_sign_in'] = [...$settings['forced_sign_in'], 'require_auth_time' => false];
+        }
+
         return app(OAuthClient::class)->forServerSettings($provider->key, [
-            ...$type->clientSettings($provider),
+            ...$settings,
             'provider' => $provider->key,
             'issuer' => $provider->issuer,
             'client_id' => $provider->client_id,
-            'client_secret' => $this->limits->resolveSecret((string) $provider->client_secret_reference),
+            'client_secret' => $this->limits->clientSecret($provider),
             'redirect_uri' => self::callbackUrl($provider),
             'authorization_response_iss' => $provider->callback_issuer_policy,
         ], app(FederationTransport::class));
@@ -188,10 +203,12 @@ final class FederatedSignIn
         if ($reauthenticate) {
             $this->routeAddress($request, $user->email);
         }
-        $force = $reauthenticate || is_array($pending) || $request->session()->has(self::FORCE_LOGIN);
+        // Someone relies on this sign-in being fresh. After a local sign-out it only must not be silent.
+        $fresh = $reauthenticate || is_array($pending);
+        $force = $fresh || $request->session()->has(self::FORCE_LOGIN);
         $requirement = $force ? new AuthenticationRequirement(forceLogin: true) : null;
         try {
-            $client = $this->client($provider);
+            $client = $this->client($provider, prompted: ! $fresh);
             $response = $reauthenticate
                 ? $client->redirectForReauthentication($request, $requirement)
                 : $client->redirectForSignIn($request, $requirement);
@@ -201,12 +218,12 @@ final class FederatedSignIn
             }
             throw $failure;
         }
-        $extra = $this->types->find($provider->type)?->authorizationParameters($provider) ?? [];
+        parse_str((string) parse_url($response->getTargetUrl(), PHP_URL_QUERY), $query);
+        // The client's own parameters win: a type never repeats or replaces one.
+        $extra = array_diff_key($this->types->find($provider->type)?->authorizationParameters($provider, $fresh) ?? [], $query);
         if ($extra !== []) {
             $response->setTargetUrl($response->getTargetUrl().'&'.http_build_query($extra));
         }
-
-        parse_str((string) parse_url($response->getTargetUrl(), PHP_URL_QUERY), $query);
         $state = $query['state'] ?? null;
         abort_unless(is_string($state) && $state !== '', 500);
 

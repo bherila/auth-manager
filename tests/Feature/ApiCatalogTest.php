@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use BWH\Auth\OAuth\Api\ApiCatalogFragment;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Services\ApiAuthorization\ApiCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Tests\TestCase;
 
 final class ApiCatalogTest extends TestCase
@@ -17,14 +19,15 @@ final class ApiCatalogTest extends TestCase
     {
         $url = "https://{$key}.example.test";
 
-        return [
+        $api = [
             'application' => $key, 'name' => ucfirst($key), 'enabled' => true,
             'default_resource' => 'mcp',
             'resources' => ['mcp' => ['identifier' => $url.'/api/mcp', 'scopes' => ['mcp:use'], 'requires' => ['mcp:use']]],
             'scopes' => ['mcp:use' => ['description' => 'Connect a client', 'connection' => true]],
             'policy' => ['user_access' => 'granted', 'dynamic_registration' => true, 'first_party_consent_skip' => false],
-            'fragment' => ['sha256' => str_repeat('a', 64), 'generated_from' => 'private-build'],
         ];
+
+        return [...$api, 'fragment' => ['sha256' => ApiCatalogFragment::digest($api), 'generated_from' => 'private-build']];
     }
 
     private function load(array $apis, array $source = ['kind' => 'operator'], string $issuer = self::ISSUER): array
@@ -126,5 +129,52 @@ final class ApiCatalogTest extends TestCase
         $this->travelTo(now()->parse('2027-02-01'));
         $this->artisan('auth-manager:apis:check')->assertFailed();
         $this->getJson('/.well-known/api-catalog/records')->assertOk();
+    }
+
+    public function test_the_release_check_finds_an_entry_that_is_not_the_generated_fragment(): void
+    {
+        config([
+            'bherila-auth.oauth_server.resources' => [
+                'rest' => ['uri' => 'https://records.example.test/api', 'scopes' => ['records:write', 'records:read']],
+                'mcp' => ['uri' => 'https://records.example.test/mcp', 'scopes' => ['records:read', 'mcp:use']],
+            ],
+            'bherila-auth.oauth_server.scopes' => ['mcp:use' => 'Connect a client', 'records:read' => 'Read récords', 'records:write' => 'Change records'],
+            'bherila-auth.provider_api.sensitive_scopes' => 'records:write',
+            'bherila-auth.provider_api.catalog' => ['api' => 'records', 'name' => 'Records', 'default_resource' => 'rest'],
+        ]);
+        $fragment = ApiCatalogFragment::generate('records@example');
+        RegisteredApplication::create(['key' => 'records', 'name' => 'Records', 'launch_url' => 'https://records.example.test/login', 'enabled' => true]);
+        $entry = [
+            'application' => 'records', 'enabled' => true,
+            ...array_intersect_key($fragment, array_flip(['name', 'default_resource', 'resources', 'scopes'])),
+            'policy' => ['user_access' => 'granted', 'dynamic_registration' => true, 'first_party_consent_skip' => false],
+            'fragment' => ['sha256' => $fragment['sha256'], 'generated_from' => $fragment['generated_from']],
+        ];
+        $check = function (array $changes) use ($entry): int {
+            foreach ($changes as $field => $value) {
+                data_set($entry, $field, $value);
+            }
+            $catalog = $this->load(['records' => $entry]);
+            $this->assertSame([], $catalog['errors']);
+            config(['auth-manager.api_catalog' => $catalog]);
+
+            return Artisan::call('auth-manager:apis:check');
+        };
+
+        // The generated entry passes, with whatever the instance decides for itself.
+        $this->assertSame(0, $check([]));
+        $this->assertSame(0, $check(['enabled' => false, 'policy.user_access' => 'open', 'policy.access_token_ttl' => 'PT10M',
+            'resources.alias' => ['identifier' => 'https://records.example.test/old', 'scopes_from' => 'mcp', 'alias_until' => '2999-01-31']]));
+
+        foreach ([
+            'name' => 'Other', 'default_resource' => 'mcp',
+            'resources.rest.identifier' => 'https://records.example.test/other', 'resources.rest.scopes' => ['records:read'],
+            'resources.rest.requires' => ['records:read'], 'resources.more' => ['identifier' => 'https://records.example.test/more', 'scopes' => ['records:read']],
+            'scopes.records:read.description' => 'Read everything', 'scopes.records:write.sensitive' => false,
+            'fragment.sha256' => str_repeat('a', 64),
+        ] as $field => $value) {
+            $this->assertSame(1, $check([$field => $value]), $field);
+            $this->assertStringContainsString('records: its name, resources or scopes do not match the fragment digest', Artisan::output(), $field);
+        }
     }
 }

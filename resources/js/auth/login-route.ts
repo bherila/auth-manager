@@ -1,5 +1,6 @@
+import { setEmailCodeOffered } from './email-code-offer';
 import { LOGIN_DOM, loginEl } from './login-dom';
-import { mayCollapse, type RouteAnswer, routableDomain } from './login-route-rules';
+import { mayCollapse, mayEmailCode, type RouteAnswer, routableDomain } from './login-route-rules';
 
 const PAUSE_MS = 400;
 
@@ -9,7 +10,8 @@ const PAUSE_MS = 400;
  * Safari's field pairing survive. When the address's domain signs in elsewhere, the password row is
  * hidden (no Tab stop) and disabled (not submitted or filled), the notice takes its place and the
  * same submit button continues with that provider. Nothing moves while the person types: routing
- * waits for the email field to lose focus or for a pause. The server decides on every submit.
+ * waits for the email field to lose focus or for a pause. The emailed code is offered only where the
+ * server would send one, whether or not the row collapses. The server decides on every submit.
  */
 export function enhanceLoginRouting(): void {
   const form = loginEl<HTMLFormElement>(LOGIN_DOM.passwordForm);
@@ -84,6 +86,7 @@ export function enhanceLoginRouting(): void {
     window.clearTimeout(timer);
     const domain = routableDomain(email!.value);
     if (domain === null) {
+      setEmailCodeOffered(true);
       if (shown !== null) local();
       return;
     }
@@ -91,6 +94,7 @@ export function enhanceLoginRouting(): void {
     const answer = await lookup(domain);
     // The address changed while asking: the newer pause or blur routes it.
     if (routableDomain(email!.value) !== domain) return;
+    setEmailCodeOffered(mayEmailCode(answer));
     if (answer !== null && mayCollapse(answer, password!.value, passwordChosen)) routed(domain, answer);
     else if (shown !== null) local();
   }

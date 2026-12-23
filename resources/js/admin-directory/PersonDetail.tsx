@@ -112,7 +112,22 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
 
   async function updateEmail(event: FormEvent): Promise<void> {
     event.preventDefault();
-    await run(() => fetchWrapper.patch(appPath(`/api/admin/users/${user.id}/email`), { email }), `${user.name}'s email address was updated.`);
+    const save = () => fetchWrapper.patch(appPath(`/api/admin/users/${user.id}/email`), { email });
+    // Another capitalization is the same address, and signs nobody out.
+    if (email.trim().toLowerCase() === user.email.trim().toLowerCase()) {
+      await run(save, `${user.name}'s email address was updated.`);
+      return;
+    }
+    confirmThen(
+      {
+        title: `Change ${user.name}'s email address to ${email}?`,
+        description: 'They are signed out of every application and browser, and connected assistants stop working until they connect them again. They sign in with the new address.',
+        confirmLabel: 'Change email',
+        destructive: true,
+      },
+      save,
+      `${user.name}'s email address was updated and existing sessions and tokens were revoked.`,
+    );
   }
 
   async function resetPassword(event: FormEvent): Promise<void> {
@@ -237,6 +252,10 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
             revision={[user.status, user.roles.join(','), user.client_ids.join(','), user.group_ids.join(','), applied].join('|')} />
         </Section>
 
+        <Section id={`${key}-api-access`} title="API access" description="Agents this person connected and personal tokens they created. They can be revoked there.">
+          <a className="text-sm underline" href={appPath(`/admin/users/${user.id}/api-access`)}>See connections and tokens</a>
+        </Section>
+
         {unregistered.length > 0 ? (
           <Section
             id={`${key}-applications`}
@@ -289,7 +308,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
             </p>
           ) : null}
           {user.email_verified ? (
-            <p className="text-muted-foreground text-xs">{user.name} confirmed they receive mail at this address. Changing it clears the confirmation.</p>
+            <p className="text-muted-foreground text-xs">{user.name} confirmed they receive mail at this address. Changing it clears the confirmation and signs them out everywhere.</p>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-muted-foreground flex-1 text-xs">

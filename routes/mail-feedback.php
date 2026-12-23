@@ -11,9 +11,9 @@ use Illuminate\Support\Facades\Route;
 // shared token in BrevoFeedbackRequest, or Amazon SNS, authenticated by its message signature and the
 // topic allow-list in SesFeedbackRequest; each answers 404 while unconfigured.
 Route::post('/api/mail-feedback/brevo', BrevoFeedbackController::class)
-    ->middleware([Mount::apiMiddleware(), 'throttle:120,1'])
+    ->middleware([Mount::apiMiddleware(), 'throttle:120,1,auth-manager.mail-feedback.brevo'])
     ->name('mail-feedback.brevo');
 
 Route::post('/api/mail-feedback/ses', SesFeedbackController::class)
-    ->middleware([Mount::apiMiddleware(), 'throttle:120,1'])
+    ->middleware([Mount::apiMiddleware(), 'throttle:120,1,auth-manager.mail-feedback.ses'])
     ->name('mail-feedback.ses');

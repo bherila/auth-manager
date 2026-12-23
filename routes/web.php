@@ -5,6 +5,7 @@ use BWH\AuthManager\Http\Controllers\AccessGroupAdminController;
 use BWH\AuthManager\Http\Controllers\AccessInvitationController;
 use BWH\AuthManager\Http\Controllers\AccessListAdminController;
 use BWH\AuthManager\Http\Controllers\AccountSettingsController;
+use BWH\AuthManager\Http\Controllers\ApiClientAdminController;
 use BWH\AuthManager\Http\Controllers\ApplicationAccessController;
 use BWH\AuthManager\Http\Controllers\ApplicationIconAdminController;
 use BWH\AuthManager\Http\Controllers\ApplicationRegistryController;
@@ -15,6 +16,7 @@ use BWH\AuthManager\Http\Controllers\EmailProofController;
 use BWH\AuthManager\Http\Controllers\EmergencyAccessAdminController;
 use BWH\AuthManager\Http\Controllers\FederatedSignInController;
 use BWH\AuthManager\Http\Controllers\FederationAdminController;
+use BWH\AuthManager\Http\Controllers\FederationConnectionAdminController;
 use BWH\AuthManager\Http\Controllers\HomeController;
 use BWH\AuthManager\Http\Controllers\IdentityLifecycleController;
 use BWH\AuthManager\Http\Controllers\ImpersonationAdminController;
@@ -44,9 +46,9 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', HomeController::class)->name('home');
 
 Route::get('/login', [LoginController::class, 'show'])->name('login');
-Route::post('/login', [LoginController::class, 'login']);
-Route::post('/login/challenge/resend', [LoginController::class, 'resendPasswordChallenge'])->middleware('throttle:10,1')->name('login.challenge.resend');
-Route::post('/login/challenge/cancel', [LoginController::class, 'cancelPasswordChallenge'])->name('login.challenge.cancel');
+Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:auth-manager.password-login');
+Route::post('/login/challenge/resend', [LoginController::class, 'resendPasswordChallenge'])->middleware('throttle:10,1,auth-manager.login.challenge.resend')->name('login.challenge.resend');
+Route::post('/login/challenge/cancel', [LoginController::class, 'cancelPasswordChallenge'])->middleware('throttle:30,1,auth-manager.login.challenge.cancel')->name('login.challenge.cancel');
 Route::post('/login/email-code', [LoginController::class, 'requestEmailCode'])->middleware('throttle:auth-manager.email-code')->name('login.email-code');
 // Identity federation's sign-in steps (docs/federation.md, "Signing in"). 404 while federation is off.
 Route::middleware(RequireFederation::class)->group(function (): void {
@@ -63,12 +65,12 @@ Route::post('/forgot-password', [PasswordResetController::class, 'email'])->midd
 Route::get('/reset-password/{token}', [PasswordResetController::class, 'edit'])->name('password.reset');
 Route::post('/reset-password', [PasswordResetController::class, 'update'])->middleware('throttle:auth-manager.password-reset')->name('password.update');
 // The confirmation link mailed to an account's address, for its recipient: signed in or not.
-Route::middleware('throttle:30,1')->prefix('/email/confirm/{user}')->whereNumber('user')->group(function (): void {
+Route::middleware('throttle:30,1,auth-manager.email-proof')->prefix('/email/confirm/{user}')->whereNumber('user')->group(function (): void {
     Route::get('/', [EmailProofController::class, 'show'])->name('email-proof');
     Route::post('/', [EmailProofController::class, 'confirm'])->name('email-proof.confirm');
 });
-Route::post('/login/dev', [LoginController::class, 'devLogin'])->name('login.dev');
-Route::post('/login/dev-by-id', [LoginController::class, 'devLoginById'])->name('login.dev.by-id');
+Route::post('/login/dev', [LoginController::class, 'devLogin'])->middleware('throttle:60,1,auth-manager.login.dev')->name('login.dev');
+Route::post('/login/dev-by-id', [LoginController::class, 'devLoginById'])->middleware('throttle:60,1,auth-manager.login.dev')->name('login.dev.by-id');
 
 Route::post('/logout', function (Request $request) {
     Auth::logout();
@@ -83,11 +85,11 @@ Route::middleware([Authenticate::class, RequireActiveUser::class])->group(functi
     Route::get('/applications', HomeController::class)->name('applications');
     Route::get('/sign-in-return', ApplicationSignInReturnController::class)->name('sign-in-return');
     Route::get('/settings', [AccountSettingsController::class, 'show'])->name('settings.account');
-    Route::post('/settings/password/verify', [AccountSettingsController::class, 'verifyPasswordChange'])->middleware('throttle:5,1')->name('settings.password.verify');
-    Route::delete('/settings/password', [AccountSettingsController::class, 'removePassword'])->middleware('throttle:5,1')->name('settings.password.remove');
-    Route::put('/settings/password', [AccountSettingsController::class, 'changePassword'])->middleware('throttle:5,1')->name('settings.password');
-    Route::delete('/settings/trusted-devices', [AccountSettingsController::class, 'revokeTrustedDevices'])->name('settings.trusted-devices.destroy-all');
-    Route::delete('/settings/trusted-devices/{device}', [AccountSettingsController::class, 'revokeTrustedDevice'])->whereNumber('device')->name('settings.trusted-devices.destroy');
+    Route::post('/settings/password/verify', [AccountSettingsController::class, 'verifyPasswordChange'])->middleware('throttle:5,1,auth-manager.settings.password.verify')->name('settings.password.verify');
+    Route::delete('/settings/password', [AccountSettingsController::class, 'removePassword'])->middleware('throttle:5,1,auth-manager.settings.password.remove')->name('settings.password.remove');
+    Route::put('/settings/password', [AccountSettingsController::class, 'changePassword'])->middleware('throttle:5,1,auth-manager.settings.password.change')->name('settings.password');
+    Route::delete('/settings/trusted-devices', [AccountSettingsController::class, 'revokeTrustedDevices'])->middleware('throttle:30,1,auth-manager.settings.trusted-devices')->name('settings.trusted-devices.destroy-all');
+    Route::delete('/settings/trusted-devices/{device}', [AccountSettingsController::class, 'revokeTrustedDevice'])->whereNumber('device')->middleware('throttle:30,1,auth-manager.settings.trusted-devices')->name('settings.trusted-devices.destroy');
     // Signing in again before an action that needs a recent sign-in (docs/account-security.md).
     Route::get('/sign-in-again', [SignInAgainController::class, 'start'])->middleware('throttle:20,1,auth-manager.sign-in-again')->name('sign-in-again');
     Route::get('/sign-in-again/return', [SignInAgainController::class, 'finish'])->middleware('throttle:30,1,auth-manager.sign-in-again.return')->name('sign-in-again.return');
@@ -112,15 +114,38 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
     Route::get('/admin/identity-lifecycle', [IdentityLifecycleController::class, 'page'])->name('admin.identity-lifecycle');
     Route::get('/admin/mail-delivery', [MailDeliveryController::class, 'page'])->name('admin.mail-delivery');
     Route::get('/admin/audit-log', [AuditLogController::class, 'page'])->name('admin.audit-log');
+    // Clients and tokens that use the instance's APIs (docs/agent-pilot.md, "Administration").
+    Route::controller(ApiClientAdminController::class)->group(function (): void {
+        Route::prefix('/admin/api-clients')->group(function (): void {
+            Route::get('/', 'index')->middleware('throttle:60,1,auth-manager.admin.api-clients')->name('admin.api-clients');
+            Route::get('/{fingerprint}', 'show')->where('fingerprint', '[0-9a-f]{64}')
+                ->middleware('throttle:60,1,auth-manager.admin.api-clients.show')->name('admin.api-clients.show');
+            Route::post('/{fingerprint}/revoke', 'revoke')->where('fingerprint', '[0-9a-f]{64}')
+                ->middleware('throttle:10,1,auth-manager.admin.api-clients.revoke')->name('admin.api-clients.revoke');
+        });
+        Route::prefix('/admin/users/{user}/api-access')->group(function (): void {
+            Route::get('/', 'person')->whereNumber('user')
+                ->middleware('throttle:60,1,auth-manager.admin.api-access')->name('admin.users.api-access');
+            Route::post('/revoke', 'revokePerson')->whereNumber('user')
+                ->middleware('throttle:10,1,auth-manager.admin.api-access.revoke')->name('admin.users.api-access.revoke');
+            Route::post('/connections/{id}/revoke', 'revokeConnection')->whereNumber('user')->whereUuid('id')
+                ->middleware('throttle:30,1,auth-manager.admin.api-access.connection')->name('admin.users.api-access.connection');
+            Route::post('/tokens/{id}/revoke', 'revokeToken')->whereNumber('user')->whereUuid('id')
+                ->middleware('throttle:30,1,auth-manager.admin.api-access.token')->name('admin.users.api-access.token');
+        });
+    });
 
-    Route::prefix('/api/admin')->group(function (): void {
+    // Every write here spends the administrator's default write budget; a route that sends mail, fetches
+    // or decides sign-in also has a tighter one of its own.
+    Route::prefix('/api/admin')->middleware('throttle:auth-manager.admin-writes')->group(function (): void {
         Route::get('/applications', [ApplicationRegistryController::class, 'index'])->name('admin.applications.index');
         Route::post('/applications', [ApplicationRegistryController::class, 'store'])->name('admin.applications.store');
         Route::put('/applications/{application}', [ApplicationRegistryController::class, 'update'])->name('admin.applications.update');
         Route::get('/identity-lifecycle', [IdentityLifecycleController::class, 'index']);
         Route::get('/users', [DirectoryAdminController::class, 'index']);
         Route::get('/users/{user}', [DirectoryAdminController::class, 'show'])->whereNumber('user');
-        Route::post('/users', [DirectoryAdminController::class, 'store']);
+        // Creating an account emails its address.
+        Route::post('/users', [DirectoryAdminController::class, 'store'])->middleware('throttle:20,1,auth-manager.admin.users.store');
         Route::patch('/users/{user}/name', [DirectoryAdminController::class, 'updateName']);
         Route::patch('/users/{user}/email', [DirectoryAdminController::class, 'updateEmail']);
         Route::put('/users/{user}/provider-administrator', [DirectoryAdminController::class, 'updateAdministrator']);
@@ -128,14 +153,14 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
         Route::post('/users/{user}/enable', [DirectoryAdminController::class, 'enable']);
         Route::put('/users/{user}/password', [DirectoryAdminController::class, 'resetPassword']);
         Route::delete('/users/{user}/passkeys', [DirectoryAdminController::class, 'removePasskeys']);
-        Route::post('/users/{user}/recovery', [DirectoryAdminController::class, 'sendRecovery'])->middleware('throttle:10,1');
-        Route::post('/users/{user}/email-proof', [DirectoryAdminController::class, 'sendEmailProof'])->middleware('throttle:10,1');
+        Route::post('/users/{user}/recovery', [DirectoryAdminController::class, 'sendRecovery'])->middleware('throttle:10,1,auth-manager.admin.users.recovery');
+        Route::post('/users/{user}/email-proof', [DirectoryAdminController::class, 'sendEmailProof'])->middleware('throttle:10,1,auth-manager.admin.users.email-proof');
         Route::delete('/users/{user}', [DirectoryAdminController::class, 'destroy']);
         Route::put('/users/{user}/clients/{client}', [DirectoryAdminController::class, 'grantClient']);
         Route::delete('/users/{user}/clients/{client}', [DirectoryAdminController::class, 'revokeClient']);
         // "View as…" (docs/impersonation.md): off unless AUTH_MANAGER_IMPERSONATION_APPLICATIONS.
         Route::get('/users/{user}/impersonations', [ImpersonationAdminController::class, 'index'])->whereNumber('user');
-        Route::post('/users/{user}/impersonations', [ImpersonationAdminController::class, 'store'])->whereNumber('user')->middleware('throttle:10,1');
+        Route::post('/users/{user}/impersonations', [ImpersonationAdminController::class, 'store'])->whereNumber('user')->middleware('throttle:10,1,auth-manager.admin.users.impersonate');
         Route::delete('/users/{user}/impersonations/{impersonation}', [ImpersonationAdminController::class, 'destroy'])
             ->whereNumber('user')->where('impersonation', '[A-Za-z0-9]{1,64}');
         Route::get('/groups', [AccessGroupAdminController::class, 'index']);
@@ -157,6 +182,23 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
                 ->where('provider', '[a-z][a-z0-9-]{0,63}')->middleware('throttle:20,1,auth-manager.federation.providers.update');
             Route::delete('/providers/{provider}', [FederationAdminController::class, 'destroyProvider'])
                 ->where('provider', '[a-z][a-z0-9-]{0,63}')->middleware('throttle:20,1,auth-manager.federation.providers.destroy');
+            // Connecting two Auth Manager instances: this one signing in through another...
+            Route::get('/connection', [FederationConnectionAdminController::class, 'show']);
+            Route::post('/connection', [FederationConnectionAdminController::class, 'start'])
+                ->middleware('throttle:10,1,auth-manager.federation.connection.start');
+            Route::get('/connection/status', [FederationConnectionAdminController::class, 'status'])
+                ->middleware('throttle:30,1,auth-manager.federation.connection.status');
+            Route::post('/connection/finish', [FederationConnectionAdminController::class, 'finish'])
+                ->middleware('throttle:10,1,auth-manager.federation.connection.finish');
+            Route::delete('/connection', [FederationConnectionAdminController::class, 'cancel'])
+                ->middleware('throttle:20,1,auth-manager.federation.connection.cancel');
+            // ...and another asking to sign in through this one.
+            Route::post('/connection-requests/find', [FederationConnectionAdminController::class, 'find'])
+                ->middleware('throttle:10,1,auth-manager.federation.connection-requests.find');
+            Route::post('/connection-requests/approve', [FederationConnectionAdminController::class, 'approve'])
+                ->middleware('throttle:10,1,auth-manager.federation.connection-requests.approve');
+            Route::post('/connection-requests/deny', [FederationConnectionAdminController::class, 'deny'])
+                ->middleware('throttle:10,1,auth-manager.federation.connection-requests.deny');
             Route::post('/rules', [FederationAdminController::class, 'storeRule'])
                 ->middleware('throttle:20,1,auth-manager.federation.rules.store');
             Route::patch('/rules/{rule}', [FederationAdminController::class, 'updateRule'])
@@ -218,7 +260,7 @@ Route::get('/applications/manage', [ApplicationAccessController::class, 'directo
     ->middleware([Authenticate::class, RequireActiveUser::class, ApplicationAccessResponse::class])
     ->name('applications.manage');
 
-Route::middleware([Authenticate::class, RequireActiveUser::class, ApplicationAccessResponse::class])
+Route::middleware([Authenticate::class, RequireActiveUser::class, ApplicationAccessResponse::class, 'throttle:auth-manager.access-writes'])
     ->prefix('/applications/{application}/access')->group(function (): void {
         Route::get('/', [ApplicationAccessController::class, 'index'])->name('applications.access');
         Route::post('/browse', [ApplicationAccessController::class, 'browse'])->name('applications.access.browse');

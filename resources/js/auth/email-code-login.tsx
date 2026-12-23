@@ -1,11 +1,12 @@
 import { Mail } from 'lucide-react';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 
+import { emailCodeOffered, subscribeEmailCodeOffer } from './email-code-offer';
 import { LOGIN_DOM, loginEl } from './login-dom';
 import { CODE_LOCKED_MESSAGE, mapCodeError } from './login-errors';
 import { abortPasskeyAutofill, restartPasskeyAutofill } from './passkey-autofill';
@@ -65,6 +66,8 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState('');
   const [cooldown, setCooldown] = useState(0);
+  // False while the typed address's domain must use its provider (login-route.ts).
+  const offered = useSyncExternalStore(subscribeEmailCodeOffer, emailCodeOffered);
   const codeInputRef = useRef<HTMLInputElement>(null);
   // Bumped when leaving the code step so a verify or resend response that
   // arrives afterwards is ignored instead of redirecting or writing a stale error.
@@ -123,9 +126,9 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
     if (!forgot) return undefined;
     const onClick = (): void => void requestCode(true);
     forgot.addEventListener('click', onClick);
-    forgot.hidden = false;
+    forgot.hidden = !offered;
     return () => forgot.removeEventListener('click', onClick);
-  }, [requestCode]);
+  }, [requestCode, offered]);
 
   useEffect(() => {
     if (step === 'code') codeInputRef.current?.focus();
@@ -222,7 +225,7 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
   if (step !== 'code') {
     const requesting = step === 'requesting';
     return (
-      <form id="email-code-request-form" noValidate onSubmit={(event) => {
+      <form id="email-code-request-form" hidden={!offered} noValidate onSubmit={(event) => {
         event.preventDefault();
         if (!requesting) void requestCode();
       }}>

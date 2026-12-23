@@ -36,6 +36,9 @@ class LoginController extends Controller
 
     public const PASSWORD_CHALLENGE_SESSION_KEY = 'auth_manager_password_challenge';
 
+    /** Request attribute: a submitted password was checked and refused (the `auth-manager.password-login` limiter). */
+    public const PASSWORD_REJECTED = 'auth_manager_password_rejected';
+
     /** Codes one address can be sent through the password flow in the window below. */
     private const PASSWORD_CHALLENGE_MAIL_LIMIT = 5;
 
@@ -365,6 +368,7 @@ class LoginController extends Controller
 
     private function invalidCredentials(Request $request): RedirectResponse
     {
+        $request->attributes->set(self::PASSWORD_REJECTED, true);
         $this->auditLoginFailed($request, null, (string) $request->input('email', ''), 'Invalid credentials', 'password');
         $message = config('auth-manager.sign_in.code_only')
             ? "That email and password don't match. Try again, or email yourself a sign-in code."
@@ -403,7 +407,7 @@ class LoginController extends Controller
 
         $policy = app(FederationPolicy::class);
         $rule = $user ? $policy->required($user) : null;
-        if ($user && $user->canLogin() && (! $rule || $policy->fallback($rule, SignInRule::FALLBACK_EMAIL_CODE))) {
+        if ($user && $user->canLogin() && $policy->allowsEmailCode($rule)) {
             $attempt = $twoFactor->startChallenge($user, $request, ! $rule && $remember);
             if ($rule) {
                 $request->session()->put(FederationPolicy::CODE, [

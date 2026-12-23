@@ -30,6 +30,10 @@ Deleted people are never copied: export refuses a subject that is soft-deleted o
 the sending instance, and import refuses a subject that is soft-deleted or tombstoned on the
 receiving one.
 
+Accounts that have [removed their password](account-security.md#voluntary-password-removal) cannot
+be copied: the document carries neither that state nor their passkeys, so they would arrive with a
+password nobody knows. See [before you copy](#before-you-copy).
+
 ## The document
 
 `identity:export` prints one JSON document to standard output:
@@ -53,6 +57,23 @@ sequence, its highest id including soft-deleted rows, and its highest tombstoned
 The document contains password hashes. Stream it from one host to the other instead of
 saving it; export refuses to print to an interactive terminal unless `--allow-terminal` is
 passed.
+
+## Before you copy
+
+Everyone selected needs a password on the sending instance. If any of them has removed theirs,
+`identity:export` names those subjects on standard error, exits with an error and exports nobody,
+including the others selected. For each one, restore a password on the sending instance first:
+
+- the person signs in there with a passkey or email code and chooses **Set a password** under
+  **Account and security**, or completes a password reset where self-service reset is enabled; or
+- an administrator sets a temporary password for them in the directory. Use this for a disabled
+  account, which cannot sign in.
+
+Then run the same export again. The person needs that password on the receiving instance. For an
+account that must sign in through [federation](federation.md) and so cannot be given a password,
+or to move people without restoring passwords, use the whole-directory
+[portable archive](portable-directory.md), which carries passwordless accounts and compatible
+passkeys.
 
 ## Running a copy
 

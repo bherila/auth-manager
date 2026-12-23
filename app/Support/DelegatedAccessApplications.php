@@ -31,9 +31,15 @@ final class DelegatedAccessApplications
      */
     public const VERSION = DelegatedContract::VERSION_3;
 
+    /**
+     * The optional fourth field of an entry (`'eligibility' => true` in a literal map): the application
+     * answers {@see DelegatedContract::ELIGIBILITY}, asked before a token for its APIs is issued.
+     */
+    public const ELIGIBILITY = 'eligibility';
+
     private const VERSION_RULE = 'contract version must be 3; earlier versions are no longer supported';
 
-    /** @var array<string, array{endpoint: string, contract_version: int}>|null */
+    /** @var array<string, array{endpoint: string, contract_version: int, eligibility?: true}>|null */
     private ?array $applications = null;
 
     private ?InvalidArgumentException $failure = null;
@@ -44,7 +50,7 @@ final class DelegatedAccessApplications
     /**
      * The validated map, or an `invalid_configuration` refusal when it is malformed.
      *
-     * @return array<string, array{endpoint: string, contract_version: int}>
+     * @return array<string, array{endpoint: string, contract_version: int, eligibility?: true}>
      *
      * @throws DelegatedAccessException
      */
@@ -69,7 +75,7 @@ final class DelegatedAccessApplications
     /**
      * One application's entry, or null when it is not configured.
      *
-     * @return array{endpoint: string, contract_version: int}|null
+     * @return array{endpoint: string, contract_version: int, eligibility?: true}|null
      *
      * @throws DelegatedAccessException when the map is malformed
      */
@@ -82,7 +88,7 @@ final class DelegatedAccessApplications
      * A literal `applications` map in configuration takes precedence over the environment
      * string. Both are validated with the same rules.
      *
-     * @return array<string, array{endpoint: string, contract_version: int}>
+     * @return array<string, array{endpoint: string, contract_version: int, eligibility?: true}>
      *
      * @throws InvalidArgumentException
      */
@@ -96,7 +102,7 @@ final class DelegatedAccessApplications
     }
 
     /**
-     * @return array<string, array{endpoint: string, contract_version: int}>
+     * @return array<string, array{endpoint: string, contract_version: int, eligibility?: true}>
      *
      * @throws InvalidArgumentException
      */
@@ -106,29 +112,33 @@ final class DelegatedAccessApplications
             return [];
         }
         if (! is_string($value)) {
-            throw self::invalid('must be a comma-separated list of key|https://endpoint|contract_version entries');
+            throw self::invalid('must be a comma-separated list of key|https://endpoint|contract_version[|eligibility] entries');
         }
 
         $applications = [];
         foreach (explode(',', $value) as $index => $entry) {
             $position = $index + 1;
             $fields = explode('|', trim($entry));
-            if (count($fields) !== 3) {
-                throw self::invalid("entry {$position} must have the form key|https://endpoint|contract_version");
+            if (count($fields) !== 3 && count($fields) !== 4) {
+                throw self::invalid("entry {$position} must have the form key|https://endpoint|contract_version[|eligibility]");
             }
-            [$key, $endpoint, $version] = array_map('trim', $fields);
+            [$key, $endpoint, $version, $addition] = [...array_map('trim', $fields), null];
             if ($version !== (string) self::VERSION) {
                 throw self::invalid("entry {$position} ".self::VERSION_RULE);
             }
 
-            $applications = self::withEntry($applications, $key, $endpoint, (int) $version, "entry {$position}");
+            if ($addition !== null && $addition !== self::ELIGIBILITY) {
+                throw self::invalid("entry {$position} may add only ".self::ELIGIBILITY.' as a fourth field');
+            }
+
+            $applications = self::withEntry($applications, $key, $endpoint, (int) $version, "entry {$position}", eligibility: $addition !== null);
         }
 
         return $applications;
     }
 
     /**
-     * @return array<string, array{endpoint: string, contract_version: int}>
+     * @return array<string, array{endpoint: string, contract_version: int, eligibility?: true}>
      *
      * @throws InvalidArgumentException
      */
@@ -152,17 +162,21 @@ final class DelegatedAccessApplications
                 throw self::invalid("{$label} ".self::VERSION_RULE, 'delegated-access.applications');
             }
 
-            $applications = self::withEntry($applications, $key, $entry['endpoint'], $version, $label, 'delegated-access.applications');
+            if (! is_bool($entry[self::ELIGIBILITY] ?? false)) {
+                throw self::invalid("{$label} eligibility must be true or false", 'delegated-access.applications');
+            }
+
+            $applications = self::withEntry($applications, $key, $entry['endpoint'], $version, $label, 'delegated-access.applications', $entry[self::ELIGIBILITY] ?? false);
         }
 
         return $applications;
     }
 
     /**
-     * @param  array<string, array{endpoint: string, contract_version: int}>  $applications
-     * @return array<string, array{endpoint: string, contract_version: int}>
+     * @param  array<string, array{endpoint: string, contract_version: int, eligibility?: true}>  $applications
+     * @return array<string, array{endpoint: string, contract_version: int, eligibility?: true}>
      */
-    private static function withEntry(array $applications, string $key, string $endpoint, int $version, string $label, string $source = self::ENVIRONMENT): array
+    private static function withEntry(array $applications, string $key, string $endpoint, int $version, string $label, string $source = self::ENVIRONMENT, bool $eligibility = false): array
     {
         if (strlen($key) > RegisteredApplication::KEY_MAX_LENGTH || preg_match(RegisteredApplication::KEY_PATTERN, $key) !== 1) {
             throw self::invalid("{$label} has an invalid application key", $source);
@@ -174,7 +188,7 @@ final class DelegatedAccessApplications
             throw self::invalid("{$label} endpoint must be an absolute HTTPS URL without credentials, query, or fragment", $source);
         }
 
-        $applications[$key] = ['endpoint' => $endpoint, 'contract_version' => $version];
+        $applications[$key] = ['endpoint' => $endpoint, 'contract_version' => $version, ...($eligibility ? [self::ELIGIBILITY => true] : [])];
 
         return $applications;
     }

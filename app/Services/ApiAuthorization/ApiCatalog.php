@@ -93,6 +93,37 @@ final class ApiCatalog
         return ['apis' => $apis, 'errors' => $errors, 'omitted_resource_api' => $omitted];
     }
 
+    /**
+     * Apply the operator's kill switch. A switched off API is treated like one whose entry says
+     * `enabled: false`, and its entry is unchanged again once the key is removed, so grants resume.
+     * An entry that switches nothing off is only an error for the release check to report.
+     */
+    public static function switchOff(array $catalog, mixed $value): array
+    {
+        $catalog['switched_off'] = [];
+        if ($value === null) {
+            return $catalog;
+        }
+        foreach (is_string($value) ? explode(',', $value) : [null] as $key) {
+            $key = is_string($key) ? trim($key) : null;
+            if ($key === '' || in_array($key, $catalog['switched_off'], true)) {
+                continue;
+            }
+            $api = self::key($key) ? $catalog['apis'][$key] ?? null : null;
+            if (! self::key($key)) {
+                $catalog['errors'][] = 'AUTH_MANAGER_APIS_DISABLED must list API keys separated by commas.';
+            } elseif ($api === null || ($api['legacy'] ?? false)) {
+                $catalog['errors'][] = $key.': listed in AUTH_MANAGER_APIS_DISABLED, but the catalog has no valid entry for it';
+            } else {
+                $catalog['apis'][$key]['enabled'] = false;
+                $catalog['switched_off'][] = $key;
+            }
+        }
+        $catalog['errors'] = array_values(array_unique($catalog['errors']));
+
+        return $catalog;
+    }
+
     /** Release-only checks never invalidate a running release at midnight. */
     public static function releaseErrors(array $catalog, ?array $applications, string $today): array
     {
@@ -189,7 +220,8 @@ final class ApiCatalog
         return $resources;
     }
 
-    private static function seconds(mixed $duration): int
+    /** Seconds in one catalog duration, such as PT5M or P30D. */
+    public static function seconds(mixed $duration): int
     {
         self::require(is_string($duration) && preg_match('/\AP(?:(\d{1,3})D|T(\d{1,6})([HMS]))\z/', $duration, $parts), 'invalid duration');
 

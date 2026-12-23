@@ -79,7 +79,8 @@ Invitation writes use the normal invitation audit and delivery flow.
   `email`. These operate on direct grants to active, static identity clients
   outside application access lists. Removal revokes tokens. Use the ordinary
   access pages for groups or managed clients.
-- `federation.setup` creates a new provider and preferred exact-domain rule.
+- `federation.setup` creates a new provider and preferred exact-domain rule, for
+  another Auth Manager only. Add Google Workspace and Entra ID on the federation page.
   It requires an allowed issuer and an installed secret reference. The rule
   asks before continuing, uses a seven-day window and allows passkey fallback.
   It neither links accounts nor replaces an existing rule. See

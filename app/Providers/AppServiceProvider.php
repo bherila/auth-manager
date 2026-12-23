@@ -11,6 +11,7 @@ use BWH\Auth\OAuth\Server\ResourceAccessToken;
 use BWH\AuthManager\Auth\EmailKeyUserProvider;
 use BWH\AuthManager\Http\Controllers\LoginController;
 use BWH\AuthManager\Http\Controllers\OAuthAuthorizationController;
+use BWH\AuthManager\Http\Middleware\ApplicationAccessResponse;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Listeners\LockDownReportedAccount;
@@ -91,6 +92,8 @@ class AppServiceProvider extends ServiceProvider
     {
         // Accounts are found by address the way the directory keeps addresses unique.
         Auth::provider(EmailKeyUserProvider::DRIVER, static fn ($app, array $config): EmailKeyUserProvider => new EmailKeyUserProvider($app['hash'], $config['model']));
+        // A coarse per-address bound; the per-credential budget is applied after authentication.
+        RateLimiter::for('auth-manager.api-introspection', static fn (Request $request): Limit => Limit::perMinute(6000)->by('api-introspection-ip:'.$request->ip()));
         RateLimiter::for('auth-manager.registration-ip', static fn (Request $request): Limit => Limit::perMinute(30)->by('registration-ip:'.$request->ip()));
         RateLimiter::for('auth-manager.email-code', static function (Request $request): array {
             $blocked = static fn (Request $request, array $headers) => response()->json([
@@ -137,23 +140,58 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        $address = static function (Request $request): string {
+            $input = $request->input('email');
+
+            return hash('sha256', mb_strtolower(trim(is_string($input) ? $input : '')));
+        };
+
+        // Password sign-in, on top of the lockout the controller applies to an address and IP
+        // together (5 wrong passwords in 15 minutes). Per IP, 20 a minute, as submitting an address
+        // allows. Per address, 30 wrong passwords in 5 minutes from everywhere: a correct password and
+        // a request the lockout already refused do not count, so one IP adds at most 5 and cannot use
+        // the budget up alone. It clears within 5 minutes, and passkeys, emailed codes and resets are
+        // never affected.
+        RateLimiter::for('auth-manager.password-login', static function (Request $request) use ($address): array {
+            $blocked = static fn (Request $request, array $headers) => back(fallback: route('auth-manager.login'))
+                ->withErrors(['email' => "Too many sign-in attempts. Please try again in {$headers['Retry-After']} seconds."])
+                ->withInput($request->only('email', 'remember'))
+                ->withHeaders($headers);
+
+            return [
+                Limit::perMinute(20)->by('password-login-ip:'.$request->ip())->response($blocked),
+                Limit::perMinutes(5, 30)->by('password-login-address:'.$address($request))
+                    ->after(static fn (): bool => $request->attributes->getBoolean(LoginController::PASSWORD_REJECTED))
+                    ->response($blocked),
+            ];
+        });
+
+        // Default budgets for signed-in administration, per person: writes only, so reading and
+        // browsing the directory spend nothing. Saving in the directory sends one request per
+        // staged change, so the first leaves room for a large batch.
+        $person = static fn (Request $request): string => (string) ($request->user()?->getAuthIdentifier() ?? $request->ip());
+        RateLimiter::for('auth-manager.admin-writes', static fn (Request $request): Limit => $request->isMethodSafe()
+            ? Limit::none()
+            : Limit::perMinute(300)->by('admin-writes:'.$person($request)));
+        // An application's access pages: plain forms, answered on the page they came from.
+        RateLimiter::for('auth-manager.access-writes', static fn (Request $request): Limit => $request->isMethodSafe()
+            ? Limit::none()
+            : Limit::perMinute(120)->by('access-writes:'.$person($request))->response(
+                static fn (Request $request, array $headers) => ApplicationAccessResponse::refused($request, 'Too many requests in a short time, so nothing was changed. Wait a minute, then try again.')->withHeaders($headers),
+            ));
+
         // Self-service password reset. The address budgets apply whether or not an account
         // exists, so being throttled reveals nothing about the address.
         $resetBlocked = static fn (Request $request, array $headers) => back()
             ->withErrors(['email' => 'Too many password reset attempts. Please try again later.'])
             ->withHeaders($headers);
-        $resetAddress = static function (Request $request): string {
-            $input = $request->input('email');
-
-            return hash('sha256', mb_strtolower(trim(is_string($input) ? $input : '')));
-        };
         RateLimiter::for('auth-manager.password-reset-request', static fn (Request $request): array => [
             Limit::perMinute(10)->by('password-reset-request-ip:'.$request->ip())->response($resetBlocked),
-            Limit::perMinutes(5, 3)->by('password-reset-request-address:'.$resetAddress($request))->response($resetBlocked),
+            Limit::perMinutes(5, 3)->by('password-reset-request-address:'.$address($request))->response($resetBlocked),
         ]);
         RateLimiter::for('auth-manager.password-reset', static fn (Request $request): array => [
             Limit::perMinute(10)->by('password-reset-ip:'.$request->ip())->response($resetBlocked),
-            Limit::perMinutes(5, 10)->by('password-reset-address:'.$resetAddress($request))->response($resetBlocked),
+            Limit::perMinutes(5, 10)->by('password-reset-address:'.$address($request))->response($resetBlocked),
         ]);
 
         // Brevo's API transport (Symfony bridge), so MAIL_MAILER=brevo or =hybrid works. An unset
@@ -174,6 +212,13 @@ class AppServiceProvider extends ServiceProvider
         // budgets are enforced by AuthenticateReconciliationClient once the client is known.
         RateLimiter::for('auth-manager.reconciliation-ip', static fn (Request $request): Limit => Limit::perMinute((int) config('auth-manager.reconciliation.per_ip_per_minute', 600))
             ->by('reconciliation-ip:'.$request->ip()));
+
+        // Another instance asking to connect (docs/federation.md): each request waits in the cache, so
+        // there is a limit for everyone together as well.
+        RateLimiter::for('auth-manager.federation-connections', static fn (Request $request): array => [
+            Limit::perMinute(10)->by('federation-connections-ip:'.$request->ip()),
+            Limit::perMinute(30)->by('federation-connections-all'),
+        ]);
 
         // Invitation links, per client IP: opening one, accepting one, signing in or out from one.
         RateLimiter::for('auth-manager.invitations', static fn (Request $request): Limit => Limit::perMinute(30)->by('invitations:'.$request->ip()));

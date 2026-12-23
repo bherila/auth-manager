@@ -35,6 +35,14 @@
             @if (config('auth-manager.management_agent') && !$person->isTestLogin())
                 <a class="text-sm underline" href="{{ route('auth-manager.management.settings') }}">Manage an agent connection</a>
             @endif
+            @if ($agents)
+                <p class="flex flex-wrap gap-x-4 gap-y-2 text-sm" data-test="api-access">
+                    <a class="underline" href="{{ route('auth-manager.agents.connections') }}">Connected agents</a>
+                    @if ($personalTokens)
+                        <a class="underline" href="{{ route('auth-manager.api-tokens.index') }}">API tokens</a>
+                    @endif
+                </p>
+            @endif
         </header>
 
         {{-- passkey-management.tsx renders the sign-in-again bar here, for everything on this page that needs it. --}}

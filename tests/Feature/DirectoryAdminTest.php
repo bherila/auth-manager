@@ -365,7 +365,7 @@ class DirectoryAdminTest extends TestCase
         $this->assertNull($target->email_verified_at);
         $this->assertTrue(Hash::check('replacement-password', $target->password));
         $this->assertFalse(Hash::check('old-password-value', $target->password));
-        $this->assertSame(1, $target->credential_version);
+        $this->assertSame(2, $target->credential_version);
         $this->assertDatabaseHas('oauth_access_tokens', ['id' => $accessTokenId, 'revoked' => true]);
         $this->assertDatabaseHas('auth_audit_log', [
             'user_id' => $target->id,
@@ -383,6 +383,64 @@ class DirectoryAdminTest extends TestCase
             ->get('/')
             ->assertRedirect('/login');
         $this->assertGuest();
+    }
+
+    public function test_a_new_address_signs_the_person_out_everywhere_and_nobody_else(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $target = User::factory()->create(['email' => 'person@example.test', 'user_role' => 'user', 'remember_token' => 'former-token']);
+        $bystander = User::factory()->create(['user_role' => 'user']);
+        $clientId = $this->client();
+        $tokens = $refresh = $codes = [];
+        foreach ([$target, $bystander] as $person) {
+            $tokens[$person->id] = $this->accessToken($person, $clientId);
+            $refresh[$person->id] = $this->refreshToken($tokens[$person->id]);
+            $codes[$person->id] = $this->authorizationCode($person, $clientId);
+            DB::table('sessions')->insert(['id' => 'session-'.$person->id, 'user_id' => $person->id, 'payload' => 'unused', 'last_activity' => time()]);
+            DB::table('trusted_devices')->insert(['user_id' => $person->id, 'token_hash' => hash('sha256', 'device-'.$person->id), 'credential_version' => 0, 'expires_at' => now()->addDay()]);
+        }
+
+        $this->actingAs($admin)->patchJson("/api/admin/users/{$target->id}/email", ['email' => 'changed@example.test'])
+            ->assertOk()->assertJsonPath('redirect', null);
+
+        $this->assertSame(1, $target->fresh()->credential_version);
+        $this->assertNull($target->fresh()->remember_token);
+        $this->assertSame(0, $bystander->fresh()->credential_version);
+        foreach ([[$target, true], [$bystander, false]] as [$person, $ended]) {
+            $this->assertDatabaseHas('oauth_access_tokens', ['id' => $tokens[$person->id], 'revoked' => $ended]);
+            $this->assertDatabaseHas('oauth_refresh_tokens', ['id' => $refresh[$person->id], 'revoked' => $ended]);
+            $this->assertDatabaseHas('oauth_auth_codes', ['id' => $codes[$person->id], 'revoked' => $ended]);
+            foreach (['sessions', 'trusted_devices'] as $table) {
+                $this->assertSame($ended ? 0 : 1, DB::table($table)->where('user_id', $person->id)->count(), $table);
+            }
+        }
+    }
+
+    public function test_another_capitalization_of_the_address_signs_nobody_out(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $target = User::factory()->create(['email' => 'person@example.test', 'user_role' => 'user']);
+        $accessTokenId = $this->accessToken($target, $this->client());
+
+        foreach (['Person@Example.test', 'Person@Example.test'] as $email) {
+            $this->actingAs($admin)->patchJson("/api/admin/users/{$target->id}/email", ['email' => $email])->assertOk();
+        }
+
+        $this->assertSame('Person@Example.test', $target->fresh()->email);
+        $this->assertSame(0, $target->fresh()->credential_version);
+        $this->assertDatabaseHas('oauth_access_tokens', ['id' => $accessTokenId, 'revoked' => false]);
+    }
+
+    public function test_an_administrator_who_changes_their_own_address_signs_in_again(): void
+    {
+        $admin = User::factory()->create(['email' => 'admin@example.test', 'user_role' => 'admin']);
+
+        $this->actingAs($admin)->patchJson("/api/admin/users/{$admin->id}/email", ['email' => 'changed@example.test'])
+            ->assertOk()->assertJsonPath('redirect', route('auth-manager.login'));
+
+        $this->assertGuest();
+        $this->assertSame('changed@example.test', $admin->fresh()->email);
+        $this->assertTrue($admin->fresh()->hasRole('admin'));
     }
 
     public function test_grant_management_is_audited_and_revocation_invalidates_tokens(): void
