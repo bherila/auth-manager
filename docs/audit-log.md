@@ -31,6 +31,25 @@ asked by event id (`session_of`), so the session identifier never leaves the ser
 spreadsheet would read as a formula (starting with `=`, `+`, `-`, `@`, a tab or a carriage return)
 is prefixed with `'`.
 
+## Retention
+
+Events are kept forever unless `BHERILA_AUTH_AUDIT_RETENTION_DAYS` is a whole number of days from 1
+through 36500. Then `auth-manager:prune-audit-log`, scheduled daily, deletes older events. A blank
+value, `0` or anything else deletes nothing, and the command says so.
+
+Two things stay whatever their age:
+
+- The newest event, whose id the [recovery high-water guard](recovery.md) compares.
+- With the [off-box audit copy](recovery.md#the-off-box-audit-copy) configured, every event the copy
+  does not hold yet, and the last one it does, which the next export checks. The export resumes
+  after the last id it copied, so an event whose transaction stayed open for more than a minute
+  while later ones were copied is missing from the copy and is not kept.
+
+If the copy cannot be read, or the database was rolled back and the recovery epoch has not been
+raised, the command fails and deletes nothing.
+
+Use this command rather than the package's `bherila-auth:prune-audit-log`, which knows about neither.
+
 ## API
 
 For provider administrators, with the same filters as query parameters (`q`, `category`, `outcome`,
