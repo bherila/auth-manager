@@ -41,6 +41,9 @@ final class ProviderSchedule
             $schedule->command('auth-manager:audit-export')->hourly()->withoutOverlapping();
         }
 
+        // Always registered: it does nothing until a retention period is set (docs/audit-log.md).
+        $schedule->command('auth-manager:prune-audit-log')->daily()->withoutOverlapping();
+
         // Some upstreams' client secrets expire (docs/federation.md): warn while there is time.
         if (config('auth-manager.federation.enabled') === true) {
             $schedule->command('auth-manager:federation-secret-expiry')->dailyAt('09:10')->withoutOverlapping();

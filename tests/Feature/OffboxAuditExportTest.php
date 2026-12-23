@@ -204,7 +204,7 @@ class OffboxAuditExportTest extends TestCase
         $before = $this->snapshot();
 
         // What a purge does to the account's audit rows (IdentityTombstonePurger and the foreign keys).
-        DB::table('auth_audit_log')->where('user_id', $user)->update(['email' => null]);
+        DB::table('auth_audit_log')->where('user_id', $user)->update(['email' => null, 'ip_address' => null, 'user_agent' => null, 'session_id' => null]);
         DB::table('auth_audit_log')->where('user_id', $user)->update(['user_id' => null, 'acting_user_id' => null]);
         DB::table('users')->where('id', $user)->delete();
 
