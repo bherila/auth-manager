@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Services;
 
 use BWH\Auth\OAuth\Session\RememberedProviderLogins;
+use BWH\Auth\Services\AuthAuditErasure;
 use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\IdentityTombstone;
 use BWH\AuthManager\Models\OutboundMailMessage;
@@ -96,9 +97,8 @@ class IdentityTombstonePurger
                     ->orWhere('recipient_hash', OutboundMailMessage::recipientHash((string) $user->email))
                     ->delete();
                 $invitations->delete();
-                DB::table(config('bherila-auth.audit.table', 'auth_audit_log'))
-                    ->where('user_id', $subject)
-                    ->update(['email' => null]);
+                // Finds the rows by account id, so it must run before the account goes.
+                app(AuthAuditErasure::class)->erase((int) $subject, $user->email, $tombstone->providerSubject());
                 $user->forceDelete();
             }
 
