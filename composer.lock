@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "23de932d88cad8b14769c5bc6618f02e",
+    "content-hash": "9c4f4a7fb0422482db18bed9d877c703",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -222,6 +222,55 @@
             },
             "time": "2026-12-23T02:19:48+00:00",
             "published-time": "2026-12-23T04:58:19+00:00"
+        },
+        {
+            "name": "bherila/ui",
+            "version": "v0.1.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/bherila/ui.git",
+                "reference": "82df495c2800583911347228ad1729d69d34e570"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/bherila/ui/zipball/82df495c2800583911347228ad1729d69d34e570",
+                "reference": "82df495c2800583911347228ad1729d69d34e570",
+                "shasum": ""
+            },
+            "require": {
+                "illuminate/support": "^13.0",
+                "illuminate/view": "^13.0",
+                "php": "^8.5"
+            },
+            "require-dev": {
+                "laravel/pint": "^1.33.0",
+                "orchestra/testbench": "^11.0"
+            },
+            "type": "library",
+            "extra": {
+                "laravel": {
+                    "providers": [
+                        "BWH\\Ui\\UiServiceProvider"
+                    ]
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "BWH\\Ui\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "Shared look and Blade components for BWH applications.",
+            "homepage": "https://github.com/bherila/ui",
+            "support": {
+                "issues": "https://github.com/bherila/ui/issues",
+                "source": "https://github.com/bherila/ui"
+            },
+            "time": "2026-12-24T07:22:57+00:00",
+            "published-time": "2026-12-24T07:24:22+00:00"
         },
         {
             "name": "brick/math",

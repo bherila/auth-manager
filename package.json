@@ -32,6 +32,7 @@
     "dependencies": {
         "@base-ui/react": "1.10.0",
         "bwh-auth": "https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.11.1/bwh-auth-0.11.1.tgz",
+        "bwh-ui": "https://github.com/bherila/ui/releases/download/v0.1.0/bwh-ui-0.1.0.tgz",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "lucide-react": "^1.94.0",
