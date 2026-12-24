@@ -342,6 +342,9 @@ the provider's daily per-recipient limit.
 - **Owner.** A code may name an owner: the admission records them as the inviter, and the code
   works only while the owner can sign in and, when [invite rules](#inviting) are in force, may
   invite. A code spends its own uses, never the owner's allowance.
+- **Personal links** are codes a person makes through the application to invite one other. Those do
+  spend their allowance: see [Personal links](application-invitations.md#personal-links). An
+  administrator sees them here after the application's own codes, and can revoke them.
 - **Payload.** Up to 2 KB of JSON the application chooses (a season, a practice), opaque to the
   provider and returned with each admission and redemption the code made, so the application needs
   no side table.
@@ -357,8 +360,8 @@ An application can also create, list and revoke its own codes, and redeem one fo
 signed in to it, through its client: see
 [Codes and allowances](application-invitations.md#codes-and-allowances).
 
-The directory archive (version 5) carries codes, redemptions and each invitation's
-`invite_code_id`.
+The directory archive carries codes, redemptions and each invitation's `invite_code_id` (from
+version 5), and who paid for each invitation and personal link (from version 10).
 
 ## Delegated administration
 

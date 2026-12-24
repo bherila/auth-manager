@@ -22,6 +22,7 @@ use BWH\AuthManager\OAuth\ApplicationInvitationScopeRepository;
 use BWH\AuthManager\OAuth\GrantAwareAccessTokenRepository;
 use BWH\AuthManager\OAuth\GrantAwareAuthCodeRepository;
 use BWH\AuthManager\OAuth\GrantAwareRefreshTokenRepository;
+use BWH\AuthManager\Services\AccessLists\InviteCodes;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\EmailProof;
 use BWH\AuthManager\Services\Federation\FederatedCredentials;
@@ -224,10 +225,23 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('auth-manager.invitations', static fn (Request $request): Limit => Limit::perMinute(30)->by('invitations:'.$request->ip()));
 
         // Entering an invite code, per client IP: a chosen code may be short, so guesses are scarce.
-        RateLimiter::for('auth-manager.invite-codes', static fn (Request $request): array => [
-            Limit::perMinute(5)->by('invite-codes-minute:'.$request->ip()),
-            Limit::perHour((int) config('auth-manager.invite_codes.per_ip_per_hour', 20))->by('invite-codes-hour:'.$request->ip()),
-        ]);
+        // A live personal link cannot be guessed, and a room of guests may share one address, so those
+        // have a wider budget there and one of their own per link, since each try can send an email.
+        RateLimiter::for('auth-manager.invite-codes', static function (Request $request): array {
+            $code = $request->input('code');
+            $link = is_string($code) ? app(InviteCodes::class)->link($code) : null;
+            if ($link !== null && $link->unavailable() === null) {
+                return [
+                    Limit::perHour((int) config('auth-manager.invite_codes.links_per_ip_per_hour', 300))->by('invite-links-hour:'.$request->ip()),
+                    Limit::perDay(20)->by('invite-link-day:'.$link->id),
+                ];
+            }
+
+            return [
+                Limit::perMinute(5)->by('invite-codes-minute:'.$request->ip()),
+                Limit::perHour((int) config('auth-manager.invite_codes.per_ip_per_hour', 20))->by('invite-codes-hour:'.$request->ip()),
+            ];
+        });
 
         // Asking for a sign-up link, per client IP: each one sends an email.
         RateLimiter::for('auth-manager.sign-up', static fn (Request $request): array => [

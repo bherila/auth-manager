@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Models;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -66,6 +67,16 @@ class ApplicationInviteCode extends Model
             'allowance_expires_at' => 'immutable_datetime',
             'allowance_settled_at' => 'immutable_datetime',
         ];
+    }
+
+    /**
+     * The links this person made for this application.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopePersonalTo(Builder $query, User $owner, RegisteredApplication $application): void
+    {
+        $query->where('personal', true)->where('owner', $owner->getKey())->where('registered_application_id', $application->getKey());
     }
 
     public static function normalize(string $code): string

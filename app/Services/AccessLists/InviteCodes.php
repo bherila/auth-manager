@@ -9,6 +9,7 @@ use BWH\AuthManager\Models\ApplicationInviteCode;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
+use BWH\AuthManager\Services\Invitations\ApplicationInvitationRefused;
 use BWH\AuthManager\Services\Invitations\RequestingClient;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Services\ProviderAdministrators;
@@ -25,6 +26,10 @@ use SensitiveParameter;
  * else gives an email address and receives an invitation there, and the code is spent when they
  * accept it, so the address is proven before an account exists. Either way the person gets a
  * person entry with source `code` and an admission that names the code's owner as their inviter.
+ *
+ * A personal link ("Personal links" there) is a code someone makes through the application to
+ * invite one person: it spends their allowance as an email invitation does, and only they and the
+ * administrators can revoke it.
  */
 class InviteCodes
 {
@@ -105,13 +110,122 @@ class InviteCodes
             $this->administrators->actorOrApplicationPerson($users, $actor, $request, $via);
             $locked = ApplicationInviteCode::query()->lockForUpdate()->findOrFail($code->getKey());
             abort_unless($locked->registered_application_id === (int) $application->getKey(), 404);
-            if ($locked->revoked_at === null) {
-                $locked->forceFill(['revoked_at' => now(), 'revoked_by' => $actor->getKey()])->save();
-                $this->record($request, $actor, self::EVENT_REVOKED, $application, $locked, ['uses' => $locked->uses, ...$this->viaMetadata($via)]);
+
+            return $this->end($request, $actor, $application, $locked, $via);
+        }, 3);
+    }
+
+    /**
+     * Make a link that admits one person, whoever opens it, with `$owner` as their inviter. It
+     * needs what an email invitation needs, spends the same allowance and lasts as long.
+     *
+     * @param  array<string, mixed>|null  $payload
+     * @return array{code: ApplicationInviteCode, plaintext: string}
+     *
+     * @throws ApplicationInvitationRefused
+     */
+    public function createLink(Request $request, User $owner, RegisteredApplication $application, ?array $payload, RequestingClient $via): array
+    {
+        if ($payload !== null && strlen((string) json_encode($payload)) > self::MAX_PAYLOAD_BYTES) {
+            throw new ApplicationInvitationRefused('invalid_request', 422, 'The payload is too large.');
+        }
+        $this->invitations->throttleLink($owner, $via);
+        $plaintext = ApplicationInviteCode::generate();
+        $normalized = ApplicationInviteCode::normalize($plaintext);
+
+        $code = DB::transaction(function () use ($request, $owner, $application, $normalized, $payload, $via): ApplicationInviteCode {
+            try {
+                $paid = $this->invites->spend($owner, $application, administrator: false);
+            } catch (InviteRefused $refused) {
+                throw new ApplicationInvitationRefused($refused->error, 403, $refused->getMessage());
+            }
+            $code = new ApplicationInviteCode;
+            $code->forceFill([
+                'registered_application_id' => $application->getKey(),
+                'code_hash' => ApplicationInviteCode::hashCode($normalized),
+                'hint' => substr($normalized, 0, 4),
+                'owner' => $owner->getKey(),
+                'created_by' => $owner->getKey(),
+                'max_uses' => 1,
+                'uses' => 0,
+                'expires_at' => now()->addDays($this->invitations->expiresAfterDays($application)),
+                'payload' => $payload,
+                'personal' => true,
+                ...$paid,
+            ])->save();
+            $this->record($request, $owner, self::EVENT_CREATED, $application, $code, ['personal' => true, ...$this->viaMetadata($via)]);
+
+            return $code;
+        }, 3);
+
+        return ['code' => $code, 'plaintext' => $plaintext];
+    }
+
+    /**
+     * Revoke one of the owner's own links; anyone else's is not found. An unused one gives back
+     * what it spent, and one already used stays used.
+     *
+     * @throws ApplicationInvitationRefused
+     */
+    public function revokeLink(Request $request, User $owner, RegisteredApplication $application, int $id, RequestingClient $via): ApplicationInviteCode
+    {
+        return DB::transaction(function () use ($request, $owner, $application, $id, $via): ApplicationInviteCode {
+            $link = ApplicationInviteCode::query()->lockForUpdate()->whereKey($id)->personalTo($owner, $application)->first();
+            if (! $link instanceof ApplicationInviteCode) {
+                throw new ApplicationInvitationRefused('code_not_found', 404, 'No such link.');
             }
 
-            return $locked;
+            return $link->uses > 0 ? $link : $this->end($request, $owner, $application, $link, $via);
         }, 3);
+    }
+
+    /**
+     * Give back what links that expired unused spent, for applications set to return them.
+     *
+     * @return int how many were given back
+     */
+    public function returnExpiredLinks(): int
+    {
+        $returned = 0;
+        foreach (RegisteredApplication::query()->where('return_expired_invites', true)->get() as $application) {
+            ApplicationInviteCode::query()->where('registered_application_id', $application->getKey())
+                ->where('uses', 0)->whereNull('revoked_at')->where('expires_at', '<', now())
+                ->whereNotNull('allowance_subject')->whereNull('allowance_settled_at')
+                ->select('id')->lazyById(500)
+                ->each(function (ApplicationInviteCode $expired) use ($application, &$returned): void {
+                    $returned += (int) DB::transaction(function () use ($expired, $application): bool {
+                        // It may have been used just before it expired, since it was found.
+                        $locked = ApplicationInviteCode::query()->lockForUpdate()->find($expired->getKey());
+
+                        return $locked instanceof ApplicationInviteCode && $locked->uses === 0 && $this->invites->settle($locked, $application);
+                    });
+                });
+        }
+
+        return $returned;
+    }
+
+    /** Revoke a code locked for update, once, giving back what an unused one spent. */
+    private function end(Request $request, User $actor, RegisteredApplication $application, ApplicationInviteCode $code, ?RequestingClient $via): ApplicationInviteCode
+    {
+        if ($code->revoked_at === null) {
+            $code->forceFill(['revoked_at' => now(), 'revoked_by' => $actor->getKey()])->save();
+            if ($code->uses === 0) {
+                $this->invites->settle($code, $application);
+            }
+            $this->record($request, $actor, self::EVENT_REVOKED, $application, $code, ['uses' => $code->uses, ...$this->viaMetadata($via)]);
+        }
+
+        return $code;
+    }
+
+    /** The personal link with this text, whether or not it can still be used. */
+    public function link(#[SensitiveParameter] string $plaintext): ?ApplicationInviteCode
+    {
+        $normalized = ApplicationInviteCode::normalize($plaintext);
+
+        return preg_match(ApplicationInviteCode::PATTERN, $normalized) !== 1 ? null
+            : ApplicationInviteCode::query()->where('code_hash', ApplicationInviteCode::hashCode($normalized))->where('personal', true)->first();
     }
 
     /**
@@ -138,7 +252,7 @@ class InviteCodes
         if ($redeemer !== null && $code->redeemedBy($redeemer)) {
             return [$code, $application];
         }
-        if ($code->unavailable() !== null || ! $this->ownerMayInvite($code, $application)) {
+        if ($code->unavailable() !== null || ! $this->invites->ownerPermits($code, $application)) {
             return [null, null];
         }
 
@@ -167,7 +281,9 @@ class InviteCodes
                 return null;
             }
             $allowed = $this->lists->allows($person, $application);
-            if ($code->redeemedBy($person) || ($allowed && ! $code->entitles())) {
+            // Opening one's own link, say to check it, does not use it up.
+            $own = $code->personal && $code->owner === (int) $person->getKey();
+            if ($code->redeemedBy($person) || ($allowed && ($own || ! $code->entitles()))) {
                 return ['application' => $application, 'code' => $code, 'admitted' => false, 'redeemed' => false];
             }
             if (! $allowed) {
@@ -210,16 +326,6 @@ class InviteCodes
         return $application;
     }
 
-    private function ownerMayInvite(ApplicationInviteCode $code, RegisteredApplication $application): bool
-    {
-        if ($code->owner === null) {
-            return true;
-        }
-        $owner = User::query()->find($code->owner);
-
-        return $owner instanceof User && $owner->canLogin() && $this->invites->permits($owner, $application);
-    }
-
     /** @return array<string, string> */
     private function viaMetadata(?RequestingClient $via): array
     {
@@ -249,7 +355,7 @@ class InviteCodes
             'user_id' => $person?->getKey(),
             'acting_user_id' => $actor->getKey(),
             'event' => $event,
-            'auth_method' => $person === null ? 'admin' : 'invite_code',
+            'auth_method' => $person === null && ! $code->personal ? 'admin' : 'invite_code',
             'succeeded' => true,
             'ip_address' => ClientIp::resolve($request),
             'user_agent' => $request->userAgent(),

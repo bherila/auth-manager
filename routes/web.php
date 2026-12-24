@@ -281,6 +281,7 @@ Route::middleware([Authenticate::class, RequireActiveUser::class, ApplicationAcc
 // a chosen code can be short.
 Route::middleware([ApplicationAccessResponse::class])->prefix('/codes')->group(function (): void {
     Route::get('/', [InviteCodeController::class, 'show'])->middleware('throttle:auth-manager.invitations')->name('invite-codes.show');
+    Route::get('/sign-in', [InviteCodeController::class, 'signIn'])->middleware('throttle:auth-manager.invitations')->name('invite-codes.sign-in');
     Route::post('/', [InviteCodeController::class, 'redeem'])->middleware('throttle:auth-manager.invite-codes')->name('invite-codes.redeem');
 });
 

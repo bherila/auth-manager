@@ -2,6 +2,7 @@
 
 use BWH\AuthManager\Http\Controllers\ApplicationInvitationController;
 use BWH\AuthManager\Http\Controllers\ApplicationInviteAdministrationController;
+use BWH\AuthManager\Http\Controllers\ApplicationInviteLinkController;
 use BWH\AuthManager\Http\Controllers\InvitationMcpController;
 use BWH\AuthManager\Http\Controllers\ManagementController;
 use BWH\AuthManager\Http\Middleware\AuthenticateApplicationInvitationRequest;
@@ -36,6 +37,17 @@ Route::prefix('/api/application-invite-codes')
         Route::post('/redeem', [ApplicationInviteAdministrationController::class, 'redeem'])->name('application-invite-codes.redeem');
         Route::post('/{code}/revoke', [ApplicationInviteAdministrationController::class, 'revokeCode'])
             ->whereNumber('code')->name('application-invite-codes.revoke');
+    });
+
+// Links someone makes to invite one person themselves; see "Personal links" there. Like an email
+// invitation, making one needs only that the person may invite.
+Route::prefix('/api/application-invite-links')
+    ->middleware([Mount::apiMiddleware(), 'throttle:60,1,auth-manager.application-invite-links', AuthenticateApplicationInvitationRequest::class])
+    ->group(function (): void {
+        Route::post('/', [ApplicationInviteLinkController::class, 'store'])->name('application-invite-links.store');
+        Route::post('/list', [ApplicationInviteLinkController::class, 'index'])->name('application-invite-links.index');
+        Route::post('/{link}/revoke', [ApplicationInviteLinkController::class, 'revoke'])
+            ->whereNumber('link')->name('application-invite-links.revoke');
     });
 
 Route::prefix('/api/application-invite-allowances')

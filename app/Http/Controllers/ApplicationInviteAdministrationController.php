@@ -77,6 +77,7 @@ final class ApplicationInviteAdministrationController extends Controller
         $this->requireAdministration($request);
         $codes = ApplicationInviteCode::query()
             ->where('registered_application_id', $this->application($request)->getKey())
+            ->orderBy('personal') // Personal links after the application's own codes.
             ->orderByDesc('id')
             ->limit(self::MAX_LIST)
             ->get();
