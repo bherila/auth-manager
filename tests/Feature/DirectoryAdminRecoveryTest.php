@@ -12,6 +12,7 @@ use BWH\AuthManager\Services\DirectoryAdminService;
 use BWH\AuthManager\Services\EmailProof;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
@@ -311,6 +312,8 @@ final class DirectoryAdminRecoveryTest extends TestCase
         $this->assertNull($person->refresh()->email_verified_at);
         $this->assertSame(4, (int) $person->credential_version);
         $this->assertSame($admin->id, (int) AuthAuditLog::query()->where('event', DirectoryAdminService::EVENT_EMAIL_CONFIRMATION_REQUIRED)->sole()->acting_user_id);
+        // Kept with the account, not in a cache that can be cleared while the link could still open.
+        Cache::flush();
         $this->post($old)->assertForbidden();
         $this->assertNull($person->refresh()->email_verified_at);
         $this->post(app(EmailProof::class)->link($person))->assertStatus(303);

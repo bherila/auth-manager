@@ -261,6 +261,7 @@ class User extends Authenticatable implements OAuthenticatable
             'email_verified_at' => 'datetime',
             'email_bounced_at' => 'datetime',
             'email_proven_at' => 'datetime',
+            'email_confirmation_required_at' => 'datetime',
             'last_login_date' => 'datetime',
             'disabled_at' => 'datetime',
             'credential_version' => 'integer',

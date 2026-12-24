@@ -4,7 +4,6 @@ namespace BWH\AuthManager\Services;
 
 use BWH\AuthManager\Models\User;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 
@@ -92,13 +91,8 @@ final class EmailProof
      */
     public function requireAgain(User $user): bool
     {
-        if (User::query()->whereKey($user->getKey())->whereNotNull('email_verified_at')->update(['email_verified_at' => null]) !== 1) {
-            return false;
-        }
-        // Links hold no stored state, so the time is kept for as long as one could still open.
-        Cache::put(self::earliestLinkKey((string) $user->getKey()), now()->getTimestamp(), now()->addDays(self::LINK_DAYS));
-
-        return true;
+        return User::query()->whereKey($user->getKey())->whereNotNull('email_verified_at')
+            ->update(['email_verified_at' => null, 'email_confirmation_required_at' => now()]) === 1;
     }
 
     /**
@@ -133,16 +127,11 @@ final class EmailProof
         }
         // Mailed before an administrator asked for a new confirmation. The signature covers `expires`.
         $mailedAt = (int) $request->query('expires') - self::LINK_DAYS * 86400;
-        if ($mailedAt < (int) Cache::get(self::earliestLinkKey((string) $user->getKey()), 0)) {
+        if ($user->email_confirmation_required_at !== null && $mailedAt < $user->email_confirmation_required_at->getTimestamp()) {
             return null;
         }
 
         return $user;
-    }
-
-    private static function earliestLinkKey(string $userId): string
-    {
-        return 'auth-manager:email-proof:earliest:'.$userId;
     }
 
     /** Keyed, so the link and any log that records it never carry a guessable hash of the address. */
