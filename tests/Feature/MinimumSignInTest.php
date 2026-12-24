@@ -221,6 +221,20 @@ final class MinimumSignInTest extends TestCase
         $this->assertDatabaseCount('oauth_refresh_tokens', 0);
     }
 
+    public function test_a_stop_chosen_while_a_connection_refreshes_ends_it(): void
+    {
+        $weak = $this->connect(self::SINGLE);
+        // The refresh token has been checked by the time the new token is saved.
+        Event::listen(TransactionBeginning::class, fn () => DB::table('registered_applications')
+            ->update(['minimum_sign_in' => 'mfa', 'minimum_sign_in_on_refresh' => 'mfa']));
+
+        $this->refresh($weak)->assertStatus(400)->assertJsonPath('error', 'invalid_grant');
+
+        $this->assertDatabaseCount('oauth_access_tokens', 1);
+        $this->assertSame(0, DB::table('oauth_refresh_tokens')->where('revoked', false)->count());
+        $this->assertSame(1, AuthAuditLog::where('event', MinimumSignIn::STOPPED_EVENT)->count());
+    }
+
     public function test_by_default_existing_connections_keep_refreshing_with_the_sign_in_they_came_from(): void
     {
         $weak = $this->connect(self::SINGLE);

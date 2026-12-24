@@ -31,8 +31,9 @@ class OAuthAuthenticationContextCarrier
         return $this->contexts[$subject] ?? ['auth_time' => null, 'amr' => null, 'acr' => null];
     }
 
-    public function starts(string $subject): bool
+    /** Whether this request exchanges a code rather than a refresh token; null when it does neither. */
+    public function starts(string $subject): ?bool
     {
-        return $this->starting[$subject] ?? false;
+        return $this->starting[$subject] ?? null;
     }
 }

@@ -104,7 +104,7 @@ class GrantAwareAccessTokenRepository extends ResourceAccessTokenRepository
             $this->limitToImpersonation($accessTokenEntity, $impersonation);
         }
 
-        DB::transaction(function () use ($accessTokenEntity, $clientId, $expectedVersion, $impersonation, $persist, $subject): void {
+        $stopped = DB::transaction(function () use ($accessTokenEntity, $clientId, $expectedVersion, $impersonation, $persist, $subject): ?array {
             $user = User::query()->whereKey($subject)->lockForUpdate()->first();
 
             if (! $user instanceof User
@@ -119,10 +119,11 @@ class GrantAwareAccessTokenRepository extends ResourceAccessTokenRepository
             }
             $authentication = app(OAuthAuthenticationContextCarrier::class);
             $columns = $authentication->columnsFor((string) $subject);
-            // Raised since the code was checked: a new connection would then go on refreshing below it. Saving a level takes this lock.
-            if ($authentication->starts((string) $subject)
-                && ! MinimumSignIn::reached(app(MinimumSignIn::class)->forClient($clientId)?->minimum_sign_in, $columns['acr'])) {
-                throw OAuthServerException::accessDenied('The application needs a stronger sign-in.');
+            // Raised since the code or refresh token was checked. Saving a level takes this lock.
+            $starts = $authentication->starts((string) $subject);
+            $application = $starts === null ? null : app(MinimumSignIn::class)->forClient($clientId);
+            if (! MinimumSignIn::reached($starts ? $application?->minimum_sign_in : $application?->minimum_sign_in_on_refresh, $columns['acr'])) {
+                return $starts ? throw OAuthServerException::accessDenied('The application needs a stronger sign-in.') : [$user, $application->key];
             }
 
             $persist();
@@ -138,7 +139,15 @@ class GrantAwareAccessTokenRepository extends ResourceAccessTokenRepository
                 ->update(['access_token_id' => $accessTokenEntity->getIdentifier(), 'updated_at' => now()]) !== 1) {
                 throw OAuthServerException::accessDenied('The impersonation already issued its token.');
             }
+
+            return null;
         });
+
+        // The refresh token is spent by now, so the connection has ended. Recorded outside, so that it's kept.
+        if ($stopped !== null) {
+            app(MinimumSignIn::class)->auditStopped(request(), $stopped[0], $clientId, $stopped[1]);
+            throw OAuthServerException::invalidGrant();
+        }
     }
 
     /**
