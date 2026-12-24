@@ -7,8 +7,8 @@ Every signed-in provider page shares one frame:
   application access where delegated access and registry launch are both on. For provider
   administrators only: **People** (People, Groups), **Applications** (Applications, API clients,
   Federation) and **Activity** (Audit log, Identity lifecycle, Mail delivery, with the number of
-  bounced emails to act on). On a narrow screen a bar under the top bar names the page and opens
-  the same links.
+  bounced emails to act on). On a narrow screen a bar under the top bar names the current
+  sidebar entry and opens the same links.
 
 The top bar, sidebar and headings use the site color, which a
 [branded deployment](deployment-branding.md#site-color) chooses. They come from

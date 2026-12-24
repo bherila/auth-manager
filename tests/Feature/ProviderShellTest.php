@@ -8,6 +8,7 @@ use BWH\AuthManager\Services\OAuthClientGrantService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Tests\TestCase;
 
 /** Signed-in pages share one navigation: the application switcher, the account, and a sidebar. */
@@ -62,6 +63,19 @@ class ProviderShellTest extends TestCase
         $this->actingAs($admin)->get('/settings')->assertOk()
             ->assertSee('<span class="ui-count">2<span class="ui-sr-only"> needing attention</span></span>', false);
         $this->actingAs(User::factory()->create(['user_role' => 'user']))->get('/settings')->assertOk()->assertDontSee('needing attention');
+    }
+
+    public function test_pages_still_open_when_bounced_mail_cannot_be_counted(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        DB::beforeExecuting(function (string $query): void {
+            if (str_contains($query, 'outbound_mail_messages')) {
+                throw new RuntimeException('The mail tables are unavailable.');
+            }
+        });
+
+        $this->actingAs($admin)->get('/admin/audit-log')->assertOk()
+            ->assertSee('data-nav="mail-delivery"', false)->assertDontSee('needing attention');
     }
 
     public function test_the_site_color_is_amber_unless_a_branded_deployment_chooses_one(): void

@@ -21,7 +21,7 @@ final class ProviderNavigation
      *
      * @return array{
      *     user: array{name: string, email: string},
-     *     sections: list<array{label: string, items: list<array{id: string, label: string, href: string, icon: string, active: bool, count?: int}>}>,
+     *     sections: list<array{label: string, items: list<array{id: string, label: string, href: string, icon: string, active: bool, count?: int|null}>}>,
      *     back: array{name: string, url: string}|null,
      *     switcher: array{providerUrl: string, applications: list<array{key: string, name: string, url: string}>, launcherPath: string, accountPath: string},
      *     icons: array<string, string>,
@@ -58,7 +58,7 @@ final class ProviderNavigation
             $sections[] = ['label' => 'Activity', 'items' => [
                 $this->item($request, 'audit-log', 'Audit log', 'auth-manager.admin.audit-log', 'scroll-text', ['auth-manager.admin.audit-log']),
                 $this->item($request, 'identity-lifecycle', 'Identity lifecycle', 'auth-manager.admin.identity-lifecycle', 'rotate-ccw-clock', ['auth-manager.admin.identity-lifecycle']),
-                [...$this->item($request, 'mail-delivery', 'Mail delivery', 'auth-manager.admin.mail-delivery', 'mail', ['auth-manager.admin.mail-delivery']), 'count' => $this->mailAttention->count()],
+                [...$this->item($request, 'mail-delivery', 'Mail delivery', 'auth-manager.admin.mail-delivery', 'mail', ['auth-manager.admin.mail-delivery']), 'count' => $this->bouncedMail()],
             ]];
         }
 
@@ -85,6 +85,12 @@ final class ProviderNavigation
                 ->all(),
             'logout' => route('auth-manager.logout'),
         ];
+    }
+
+    /** Null when it cannot be counted, so a fault in the mail tables never takes an unrelated page down. */
+    private function bouncedMail(): ?int
+    {
+        return rescue(fn (): int => $this->mailAttention->count());
     }
 
     /**
