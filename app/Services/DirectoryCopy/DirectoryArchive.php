@@ -30,8 +30,8 @@ final class DirectoryArchive
      * older than 4 had no default groups and no opt-outs; one older than 5 had no access lists;
      * one older than 6 had no sign-up links; one older than 7 had no nested groups.
      * Before version 8, archives carried no federation tables. One older than 9 had no provider
-     * type settings, and its `optional` rules are `preferred`. One older than 10 did not record who
-     * paid for an invitation, so none of its invitations is given back.
+     * type settings, and its `optional` rules are `preferred`. One older than 10 did not record
+     * who paid for an invitation, so its invitations are given back as that release did.
      */
     public const READABLE = [2, 3, 4, 5, 6, 7, 8, 9, 10];
 

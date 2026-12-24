@@ -248,8 +248,8 @@ final class AccessInvitationService
             if ($locked->status() === AccessInvitation::STATUS_EXPIRED && $application->return_expired_invites) {
                 $this->settleInvite($locked);
             }
-            $paid = $locked->allowance_settled_at === null ? []
-                : [...$this->spend($actor, $application, $via), 'allowance_settled_at' => null];
+            $paid = $locked->allowance_subject === null || $locked->allowance_settled_at === null ? []
+                : $this->spend($actor, $application, $via);
             // Whoever resends passed the full write gate just now, so the roles are theirs to give.
             $locked->forceFill([
                 'token_hash' => AccessInvitation::hashToken($token),
@@ -306,7 +306,7 @@ final class AccessInvitationService
      * the same address spends nothing; superseding someone else's gives theirs back.
      *
      * @param  list<AccessInvitation>  $superseded
-     * @return array{allowance_subject: ?int, allowance_expires_at: ?CarbonInterface} what the new invitation records
+     * @return array{allowance_subject: ?int, allowance_expires_at: ?CarbonInterface, allowance_settled_at: ?CarbonInterface} what the new invitation records
      *
      * @throws ApplicationInvitationRefused|ValidationException
      */
@@ -325,14 +325,14 @@ final class AccessInvitationService
             return $paid;
         }
         // The replacement takes over what the replaced one paid, so it is given back once.
-        $paid = ['allowance_subject' => $own->allowance_subject, 'allowance_expires_at' => $own->allowance_expires_at];
-        $own->forceFill(['allowance_subject' => null, 'allowance_expires_at' => null])->save();
+        $paid = $own->only(['allowance_subject', 'allowance_expires_at', 'allowance_settled_at']);
+        $own->forceFill(['allowance_subject' => null, 'allowance_expires_at' => null, 'allowance_settled_at' => now()])->save();
 
         return $paid;
     }
 
     /**
-     * @return array{allowance_subject: ?int, allowance_expires_at: ?CarbonInterface}
+     * @return array{allowance_subject: ?int, allowance_expires_at: ?CarbonInterface, allowance_settled_at: ?CarbonInterface}
      *
      * @throws ApplicationInvitationRefused|ValidationException
      */

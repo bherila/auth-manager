@@ -3,13 +3,17 @@
 namespace Tests\Feature;
 
 use BWH\AuthManager\Models\AccessInvitation;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\ApplicationInviteAllowance;
 use BWH\AuthManager\Models\ApplicationInviteCode;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
+use BWH\AuthManager\Services\AccessLists\InviteAuthority;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryArchive;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Laravel\Passport\ClientRepository;
 use Tests\TestCase;
@@ -32,39 +36,40 @@ class InvitePayerMigrationTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_open_invitations_record_the_inviter_whose_allowance_was_spent(): void
+    public function test_the_migration_reverses_and_runs_again(): void
     {
-        [$application, $client] = $this->application();
-        $limited = User::factory()->create(['user_role' => 'user']);
-        $unlimited = User::factory()->create(['user_role' => 'user']);
-        $administrator = User::factory()->create(['user_role' => 'admin']);
-        $until = now()->addMonth()->startOfSecond();
-        foreach ([$limited, $administrator] as $person) {
-            ApplicationInviteAllowance::query()->create(['registered_application_id' => $application->id, 'subject' => $person->id, 'remaining' => 2, 'expires_at' => $until]);
-        }
-        $open = $this->invitation($limited, $client);
-        $accepted = $this->invitation($limited, $client, ['accepted_at' => now()]);
-        $revoked = $this->invitation($limited, $client, ['revoked_at' => now()]);
-        $free = $this->invitation($unlimited, $client);
-        $fromPages = $this->invitation($administrator, null);
-        $throughApplication = $this->invitation($administrator, $client);
-        $elsewhere = $this->invitation($limited, $client, ['application' => 'other-app']);
         $migration = require database_path(self::MIGRATION);
         $migration->down();
-
+        $this->assertFalse(Schema::hasColumn('access_invitations', 'allowance_subject'));
         $migration->up();
 
-        $this->assertSame($limited->id, $open->fresh()->allowance_subject);
-        $this->assertTrue($until->equalTo($open->fresh()->allowance_expires_at));
-        $this->assertSame($administrator->id, $throughApplication->fresh()->allowance_subject);
-        foreach ([$accepted, $revoked, $free, $fromPages, $elsewhere] as $unpaid) {
-            $this->assertNull($unpaid->fresh()->allowance_subject);
-        }
-        $this->assertFalse($application->fresh()->return_expired_invites);
-        $this->assertNull($application->fresh()->invitation_days);
+        $this->assertTrue(Schema::hasColumns('access_invitations', ['allowance_subject', 'allowance_expires_at', 'allowance_settled_at']));
+        $this->assertTrue(Schema::hasColumns('registered_applications', ['invitation_days', 'return_expired_invites']));
     }
 
-    public function test_a_version_9_archive_reads_with_the_defaults_and_nothing_to_give_back(): void
+    public function test_what_the_previous_release_sent_is_given_back_as_it_would_have_been(): void
+    {
+        [$application, $client] = $this->application();
+        app(ApplicationAccessLists::class)->put($application, ApplicationAccessEntry::PRINCIPAL_ALL_USERS, ApplicationAccessEntry::EFFECT_ALLOW,
+            ApplicationAccessEntry::SOURCE_ADMINISTRATOR, verb: ApplicationAccessEntry::VERB_INVITE);
+        $member = User::factory()->create(['user_role' => 'user']);
+        $administrator = User::factory()->create(['user_role' => 'admin']);
+        foreach ([$member, $administrator] as $person) {
+            ApplicationInviteAllowance::query()->create(['registered_application_id' => $application->id, 'subject' => $person->id, 'remaining' => 2]);
+        }
+        $remaining = static fn (User $person): int => (int) ApplicationInviteAllowance::query()->where('subject', $person->id)->value('remaining');
+        $invites = app(InviteAuthority::class);
+
+        $sent = $this->invitation($member, $client);
+        $this->assertTrue($invites->settle($sent, $application));
+        $this->assertFalse($invites->settle($sent->fresh(), $application), 'Once.');
+        $this->assertFalse($invites->settle($this->invitation($administrator, null), $application), 'Sent from the provider pages, for free.');
+        $this->assertTrue($invites->settle($this->invitation($administrator, $client), $application));
+
+        $this->assertSame([3, 3], [$remaining($member), $remaining($administrator)]);
+    }
+
+    public function test_a_version_9_archive_reads_with_the_defaults_and_no_payers(): void
     {
         [$application, $client] = $this->application();
         $person = User::factory()->create();
