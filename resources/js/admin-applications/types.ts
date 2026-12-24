@@ -1,5 +1,23 @@
 import type { AccessEntry, DirectoryUser } from '@/admin-directory/types';
 
+export type SignInLevel = 'mfa' | 'phishing-resistant';
+
+/** An application's minimum sign-in, and what raising it would affect (docs/minimum-sign-in.md). */
+export interface MinimumSignIn {
+  level: SignInLevel | null;
+  /** Existing connections below this level end at their next refresh. */
+  level_on_refresh: SignInLevel | null;
+  /** By level: existing connections below it that would otherwise keep working. */
+  affected: Record<SignInLevel, number>;
+  /** Existing connections already set to end at their next refresh. */
+  ending: number;
+  personal_tokens: number;
+  without_passkey: number;
+  code_after_password: boolean;
+  /** Some accounts must sign in through an organization, which reaches no level. */
+  organization_sign_in: boolean;
+}
+
 export type IconSource = 'url' | 'upload' | 'site' | 'application';
 
 export interface RegisteredApplication {
@@ -10,6 +28,8 @@ export interface RegisteredApplication {
   icon_url: string | null;
   icon_source: IconSource | null;
   enabled: boolean;
+  /** The weakest sign-in it accepts, or null for any. */
+  minimum_sign_in: SignInLevel | null;
   client_ids: string[];
   sign_up_enabled: boolean;
   /** The application may publish its own icon while no administrator has chosen one. */

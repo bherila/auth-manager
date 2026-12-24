@@ -50,7 +50,15 @@
         <div class="bg-card text-card-foreground border-border rounded-xl border p-6 shadow-sm sm:p-8">
             <h1 class="text-2xl font-semibold tracking-tight">Sign in</h1>
 
-            @if ($reauthenticating ?? false)
+            @if (($minimumSignIn ?? null) !== null)
+                <p class="text-muted-foreground mt-2 text-sm">
+                    <bdi>{{ $minimumSignIn['application'] }}</bdi>
+                    {{ in_array('password', $offeredMethods ?? [], true) ? 'needs a password and an emailed code, or a passkey.' : 'needs a sign-in with a passkey.' }}
+                    @if (auth()->guest() && ($federation['mode'] ?? null) !== 'required')
+                        <a class="underline" href="{{ route('auth-manager.login', ['add_passkey' => 1]) }}">No passkey yet? Sign in another way to add one.</a>
+                    @endif
+                </p>
+            @elseif ($reauthenticating ?? false)
                 <p class="text-muted-foreground mt-2 text-sm">Sign in again to continue.</p>
             @endif
 
@@ -160,7 +168,7 @@
                         Use one of the recovery methods below. An emailed code only permits website sign-in.
                     @endif
                 </p>
-            @else
+            @elseif (($offeredMethods ?? null) === null || in_array('password', $offeredMethods, true))
                 <p class="text-muted-foreground mt-1 text-sm">Use a passkey, or your email and password.</p>
             @endif
 

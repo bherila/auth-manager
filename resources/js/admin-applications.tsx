@@ -3,6 +3,8 @@ import { KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from
 import { createRoot } from 'react-dom/client';
 
 import { AppIcon } from '@/admin-applications/AppIcon';
+import { LEVEL_BADGES } from '@/admin-applications/minimum-sign-in';
+import { MinimumSignInPanel } from '@/admin-applications/MinimumSignInPanel';
 import { NewApplicationForm, RegistrationTab } from '@/admin-applications/RegistrationTab';
 import { SecurityTab } from '@/admin-applications/SecurityTab';
 import type { RegisteredApplication, RegistryResponse } from '@/admin-applications/types';
@@ -181,6 +183,7 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
           </p>
           <div className="mt-2 flex flex-wrap gap-1">
             {application.enabled ? null : <Badge tone="warning">Disabled</Badge>}
+            {application.minimum_sign_in !== null ? <Badge>{LEVEL_BADGES[application.minimum_sign_in]}</Badge> : null}
             {application.sign_up_enabled ? <Badge>Sign-up enabled</Badge> : null}
             <Badge>{application.people} {application.people === 1 ? 'person' : 'people'}</Badge>
           </div>
@@ -195,8 +198,11 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
         ) : list === null ? (
           <p className="text-muted-foreground text-sm">Loading…</p>
         ) : tab === 'security' ? (
-          <SecurityTab key={application.key} application={application} list={list} groups={groups} base={base}
-            onList={setList} onReload={reload} onChanged={onChanged} onError={onError} />
+          <div className="space-y-6">
+            <SecurityTab key={application.key} application={application} list={list} groups={groups} base={base}
+              onList={setList} onReload={reload} onChanged={onChanged} onError={onError} />
+            <MinimumSignInPanel key={`${application.key}-minimum`} application={application} onChanged={onChanged} onError={onError} />
+          </div>
         ) : tab === 'invitations' ? (
           <InviteRules summary={summary} list={list} groups={groups} base={base} busy={busy} run={run} />
         ) : (

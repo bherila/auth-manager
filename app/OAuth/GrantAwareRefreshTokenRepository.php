@@ -3,8 +3,10 @@
 namespace BWH\AuthManager\OAuth;
 
 use BWH\Auth\OAuth\Server\ResourceRefreshTokenRepository;
+use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Impersonation\Impersonations;
 use BWH\AuthManager\Services\Impersonation\ImpersonationTokenContext;
+use BWH\AuthManager\Services\MinimumSignIn;
 use BWH\AuthManager\Services\OAuthAuthenticationContextCarrier;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Services\OAuthCredentialGenerationContext;
@@ -70,6 +72,9 @@ class GrantAwareRefreshTokenRepository extends ResourceRefreshTokenRepository
             || ! $this->grants->allows($subject, (string) $token->client_id)) {
             return true;
         }
+        if ($this->stoppedByMinimumSignIn($tokenId, $token)) {
+            return true;
+        }
 
         $this->credentialGeneration->expect($subject, $currentVersion);
         app(OAuthAuthenticationContextCarrier::class)->carry($subject, [
@@ -79,5 +84,25 @@ class GrantAwareRefreshTokenRepository extends ResourceRefreshTokenRepository
         ]);
 
         return false;
+    }
+
+    /**
+     * Whether the sign-in this token came from is below what the application now accepts for its
+     * existing connections (docs/minimum-sign-in.md). The token is then spent for good.
+     */
+    private function stoppedByMinimumSignIn(string $tokenId, object $token): bool
+    {
+        $application = app(MinimumSignIn::class)->forClient((string) $token->client_id);
+        if (MinimumSignIn::reached($application?->minimum_sign_in_on_refresh, $token->acr)) {
+            return false;
+        }
+        DB::transaction(function () use ($tokenId, $token, $application): void {
+            if (DB::table('oauth_refresh_tokens')->where('id', $tokenId)->where('revoked', false)->update(['revoked' => true]) === 1
+                && ($user = User::query()->find($token->user_id)) instanceof User) {
+                app(MinimumSignIn::class)->auditStopped(request(), $user, (string) $token->client_id, $application->key);
+            }
+        });
+
+        return true;
     }
 }

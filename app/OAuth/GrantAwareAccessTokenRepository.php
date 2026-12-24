@@ -7,6 +7,7 @@ use BWH\AuthManager\Models\ProviderImpersonation;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Impersonation\Impersonations;
 use BWH\AuthManager\Services\Impersonation\ImpersonationTokenContext;
+use BWH\AuthManager\Services\MinimumSignIn;
 use BWH\AuthManager\Services\OAuthAuthenticationContextCarrier;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Services\OAuthCredentialGenerationContext;
@@ -103,7 +104,7 @@ class GrantAwareAccessTokenRepository extends ResourceAccessTokenRepository
             $this->limitToImpersonation($accessTokenEntity, $impersonation);
         }
 
-        DB::transaction(function () use ($accessTokenEntity, $clientId, $expectedVersion, $impersonation, $persist, $subject): void {
+        $stopped = DB::transaction(function () use ($accessTokenEntity, $clientId, $expectedVersion, $impersonation, $persist, $subject): ?array {
             $user = User::query()->whereKey($subject)->lockForUpdate()->first();
 
             if (! $user instanceof User
@@ -116,6 +117,14 @@ class GrantAwareAccessTokenRepository extends ResourceAccessTokenRepository
             if (! $this->grants->allows((string) $subject, $clientId, lockForUpdate: true)) {
                 throw OAuthServerException::accessDenied('Application access has been removed.');
             }
+            $authentication = app(OAuthAuthenticationContextCarrier::class);
+            $columns = $authentication->columnsFor((string) $subject);
+            // Raised since the code or refresh token was checked. Saving a level takes this lock.
+            $starts = $authentication->starts((string) $subject);
+            $application = $starts === null ? null : app(MinimumSignIn::class)->forClient($clientId);
+            if (! MinimumSignIn::reached($starts ? $application?->minimum_sign_in : $application?->minimum_sign_in_on_refresh, $columns['acr'])) {
+                return $starts ? throw OAuthServerException::accessDenied('The application needs a stronger sign-in.') : [$user, $application->key];
+            }
 
             $persist();
             DB::table('oauth_access_tokens')
@@ -123,14 +132,22 @@ class GrantAwareAccessTokenRepository extends ResourceAccessTokenRepository
                 ->update([
                     'credential_version' => $expectedVersion,
                     // Carried unchanged: a refresh doesn't authenticate anyone.
-                    ...app(OAuthAuthenticationContextCarrier::class)->columnsFor((string) $subject),
+                    ...$columns,
                 ]);
             if ($impersonation !== null && ProviderImpersonation::query()->whereKey($impersonation->getKey())
                 ->whereNull('access_token_id')->whereNull('ended_at')
                 ->update(['access_token_id' => $accessTokenEntity->getIdentifier(), 'updated_at' => now()]) !== 1) {
                 throw OAuthServerException::accessDenied('The impersonation already issued its token.');
             }
+
+            return null;
         });
+
+        // The refresh token is spent by now, so the connection has ended. Recorded outside, so that it's kept.
+        if ($stopped !== null) {
+            app(MinimumSignIn::class)->auditStopped(request(), $stopped[0], $clientId, $stopped[1]);
+            throw OAuthServerException::invalidGrant();
+        }
     }
 
     /**
