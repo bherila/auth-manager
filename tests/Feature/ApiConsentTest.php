@@ -223,7 +223,7 @@ final class ApiConsentTest extends TestCase
         $tokens = $this->exchange($this->code(['scope' => 'mcp:use records:read']))->assertOk()->json();
         $second = $this->exchange($this->code(['scope' => 'mcp:use records:read']))->assertOk()->json();
         $this->get('/oauth/agents/connections')->assertOk()->assertSee('My agent')->assertSee('Records')
-            ->assertSee('Read your records')->assertSee('last used');
+            ->assertSee('Read your records')->assertSee('Last used');
         $consent = ApiConsent::sole();
 
         // Another person cannot disconnect it.

@@ -49,7 +49,7 @@ final class ApiClientAdminController extends Controller
             function (User $actor) use ($request, $fingerprint): string {
                 $revoked = $this->clients->revokeFingerprint($request, $actor, $fingerprint);
 
-                return "Registrations deleted: {$revoked['registrations']}. Connections ended: {$revoked['connections']}. People affected: {$revoked['people']}.";
+                return __('Registrations deleted: :registrations. Connections ended: :connections. People affected: :people.', $revoked);
             }, route('auth-manager.admin.api-clients', absolute: false));
     }
 
@@ -66,14 +66,14 @@ final class ApiClientAdminController extends Controller
     {
         return $this->change($request, $this->personPage($user), false,
             fn (User $actor): string => $this->clients->revokeConnection($request, $actor, $user, $id)
-                ? 'The connection was revoked.' : 'That connection had already ended.');
+                ? __('The connection was revoked.') : __('That connection had already ended.'));
     }
 
     public function revokeToken(Request $request, User $user, string $id): RedirectResponse
     {
         return $this->change($request, $this->personPage($user), false,
             fn (User $actor): string => $this->clients->revokeToken($request, $actor, $user, $id)
-                ? 'The token was revoked.' : 'That token had already been revoked or expired.');
+                ? __('The token was revoked.') : __('That token had already been revoked or expired.'));
     }
 
     public function revokePerson(Request $request, User $user): RedirectResponse
@@ -81,7 +81,7 @@ final class ApiClientAdminController extends Controller
         return $this->change($request, $this->personPage($user), true, function (User $actor) use ($request, $user): string {
             $revoked = $this->clients->revokePerson($request, $actor, $user);
 
-            return "Connections ended: {$revoked['connections']}. Personal tokens revoked: {$revoked['personal']}.";
+            return __('Connections ended: :connections. Personal tokens revoked: :personal.', $revoked);
         });
     }
 
@@ -99,7 +99,7 @@ final class ApiClientAdminController extends Controller
             return redirect()->to($this->signInAgain($page), 303);
         }
         if ($confirm && $request->post('confirm') !== '1') {
-            return redirect()->to($page, 303)->withErrors(['confirm' => 'Tick the box to confirm.']);
+            return redirect()->to($page, 303)->withErrors(['confirm' => __('Tick the box to confirm.')]);
         }
 
         return redirect()->to($done ?? $page, 303)->with('status', $change($actor));

@@ -1,6 +1,6 @@
 import { useListSelection } from 'bwh-auth';
 import { ArrowLeft, ArrowUpRight, Plus, Search, Trash2, UsersRound, X } from 'lucide-react';
-import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useConfirm } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
+import { focusAfterRender } from '@/lib/focus';
+import { formatList, t, tn } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-nodes';
 
 import { IdentityPicker } from '@/admin-applications/IdentityPicker';
 import { PrincipalIcon } from '@/admin-applications/PrincipalIcon';
@@ -28,14 +31,14 @@ interface GroupsPanelProps extends Outcome {
 const MEMBERS_PER_PAGE = 100;
 
 function counts(group: AccessGroup): string {
-  const people = `${group.effective_member_count} ${group.effective_member_count === 1 ? 'person' : 'people'}`;
+  const people = tn(group.effective_member_count, ':count person|:count people');
   const inner = group.member_group_ids.length;
 
-  return inner === 0 ? people : `${people} · ${inner} ${inner === 1 ? 'group' : 'groups'} inside`;
+  return inner === 0 ? people : `${people} · ${tn(inner, ':count group inside|:count groups inside')}`;
 }
 
 function DefaultBadge() {
-  return <span className="border-primary/40 text-primary shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium">Default</span>;
+  return <span className="border-primary/40 text-ui-title shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium">{t('Default')}</span>;
 }
 
 function GroupsList({ groups, selectedId, onSelect, onNew }: {
@@ -54,27 +57,27 @@ function GroupsList({ groups, selectedId, onSelect, onNew }: {
     <div className="border-border bg-card space-y-3 rounded-xl border p-3">
       <div className="flex gap-2">
         <div className="relative flex-1">
-          <Search className="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4" aria-hidden="true" />
-          <Input aria-label="Search groups" className="pl-8" placeholder="Search groups" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <Search className="text-muted-foreground pointer-events-none absolute top-2.5 start-2.5 size-4" aria-hidden="true" />
+          <Input aria-label={t('Search groups')} className="ps-8" placeholder={t('Search groups')} value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
-        <Button type="button" size="icon" variant="outline" aria-label="Create a group" title="Create a group" onClick={onNew}><Plus /></Button>
+        <Button type="button" size="icon" variant="outline" aria-label={t('Create a group')} title={t('Create a group')} onClick={onNew}><Plus /></Button>
       </div>
-      <ul role="listbox" aria-label="Groups" hidden={shown.length === 0} className="-mx-1 space-y-0.5">
+      <ul role="list" aria-label={t('Groups')} hidden={shown.length === 0} className="-mx-1 space-y-0.5">
         {shown.map((group) => (
-          <li key={group.id} role="option" aria-selected={group.id === selectedId} tabIndex={0} data-test="admin-group"
-            onClick={() => onSelect(group)}
-            onKeyDown={(event: KeyboardEvent<HTMLLIElement>) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(group); } }}
-            className="hover:bg-accent/60 aria-selected:bg-accent flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 outline-none focus-visible:ring-2">
-            <span className="bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-lg" aria-hidden="true"><UsersRound className="size-4" /></span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium">{group.name}</span>
-              <span className="text-muted-foreground block truncate text-xs">{counts(group)}</span>
-            </span>
-            {group.auto_join ? <DefaultBadge /> : null}
+          <li key={group.id}>
+            <button type="button" id={`group-item-${group.id}`} onClick={() => onSelect(group)} aria-current={group.id === selectedId ? 'true' : undefined} data-test="admin-group"
+              className="hover:bg-accent/60 aria-[current]:bg-accent flex w-full items-center gap-3 rounded-lg px-2 py-2 text-start outline-none focus-visible:ring-2">
+              <span className="bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-lg" aria-hidden="true"><UsersRound className="size-4" /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{group.name}</span>
+                <span className="text-muted-foreground block truncate text-xs">{counts(group)}</span>
+              </span>
+              {group.auto_join ? <DefaultBadge /> : null}
+            </button>
           </li>
         ))}
       </ul>
-      {shown.length === 0 ? <p className="text-muted-foreground px-2 py-6 text-center text-sm">{groups.length === 0 ? 'No groups yet.' : 'Nothing matches.'}</p> : null}
+      {shown.length === 0 ? <p className="text-muted-foreground px-2 py-6 text-center text-sm">{groups.length === 0 ? t('No groups yet.') : t('Nothing matches.')}</p> : null}
     </div>
   );
 }
@@ -100,20 +103,20 @@ function NewGroupForm({ onCreated, onCancel, onError }: { onCreated: (group: Acc
   return (
     <form className="border-border bg-card space-y-4 rounded-xl border p-5" onSubmit={(event) => void create(event)}>
       <div>
-        <h2 className="text-lg font-semibold">New group</h2>
-        <p className="text-muted-foreground text-sm">Add people and other groups once it exists.</p>
+        <h2 className="text-lg font-semibold">{t('New group')}</h2>
+        <p className="text-muted-foreground text-sm">{t('Add people and other groups once it exists.')}</p>
       </div>
       <div className="space-y-1">
-        <Label htmlFor="new-group-name">Group name</Label>
+        <Label htmlFor="new-group-name">{t('Group name')}</Label>
         <Input id="new-group-name" value={name} maxLength={100} onChange={(event) => setName(event.target.value)} required autoFocus />
       </div>
       <div className="space-y-1">
-        <Label htmlFor="new-group-description">Description</Label>
+        <Label htmlFor="new-group-description">{t('Description')}</Label>
         <Input id="new-group-description" value={description} maxLength={500} onChange={(event) => setDescription(event.target.value)} />
       </div>
       <div className="flex gap-2">
-        <Button type="submit" disabled={creating || name.trim() === ''}>{creating ? 'Creating…' : 'Create group'}</Button>
-        <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
+        <Button type="submit" disabled={creating || name.trim() === ''}>{creating ? t('Creating…') : t('Create group')}</Button>
+        <Button type="button" variant="outline" onClick={onCancel}>{t('Cancel')}</Button>
       </div>
     </form>
   );
@@ -122,9 +125,14 @@ function NewGroupForm({ onCreated, onCancel, onError }: { onCreated: (group: Acc
 /** Read only: access is changed on each application's list, never from the group. */
 function Reaches({ group, groups }: { group: AccessGroup; groups: AccessGroup[] }) {
   const names = new Map(groups.map((candidate) => [candidate.id, candidate.name]));
+  const path = (via: number, name: string | null): string => {
+    const chain = containmentPath(groups, group.id, via).map((id) => names.get(id) ?? t('Deleted group'));
+
+    return chain.length > 0 ? chain.join(' › ') : name ?? '';
+  };
 
   if (group.applications.length === 0) {
-    return <p className="text-muted-foreground text-sm">No access list names this group yet. Add it on an application's Security tab.</p>;
+    return <p className="text-muted-foreground text-sm">{t("No access list names this group yet. Add it on an application's Security tab.")}</p>;
   }
 
   return (
@@ -135,17 +143,13 @@ function Reaches({ group, groups }: { group: AccessGroup; groups: AccessGroup[] 
             <span className="font-medium">{application.name}</span>
             {application.via_group_id !== null ? (
               <span className="text-muted-foreground block text-xs" data-test="admin-group-reach-path">
-                Through {(() => {
-                  const chain = containmentPath(groups, group.id, application.via_group_id).map((id) => names.get(id) ?? 'a deleted group');
-
-                  return chain.length > 0 ? chain.join(' → ') : application.via_group_name;
-                })()}
+                {t('Through :groups', { groups: path(application.via_group_id, application.via_group_name) })}
               </span>
             ) : null}
           </span>
           <EffectPill effect={application.effect} />
-          <a href={appPath(`/admin/applications?app=${encodeURIComponent(application.key)}`)} className="text-primary inline-flex items-center gap-1 text-xs hover:underline">
-            Access list <ArrowUpRight className="size-3" aria-hidden="true" />
+          <a href={appPath(`/admin/applications?app=${encodeURIComponent(application.key)}`)} className="text-ui-title inline-flex items-center gap-1 text-xs hover:underline">
+            {t('Access list')} <ArrowUpRight className="size-3" aria-hidden="true" />
           </a>
         </li>
       ))}
@@ -243,12 +247,12 @@ function Members({ group, groups, busy, run, onError }: MembersProps) {
     if (principal.kind === 'group') {
       await run(
         () => fetchWrapper.put(appPath(`/api/admin/groups/${group.id}/groups/${principal.id}`), {}),
-        `${principal.name} is now inside ${group.name}: its members get what ${group.name} gives.`,
+        t(':inner is now inside :outer. Its members get what :outer gives.', { inner: principal.name, outer: group.name }),
       );
     } else if (principal.kind === 'person') {
       await run(
         () => fetchWrapper.put(appPath(`/api/admin/groups/${group.id}/members/${principal.id}`), {}),
-        `${principal.name} joined ${group.name}.`,
+        t(':name joined :group.', { name: principal.name, group: group.name }),
       );
     }
   }
@@ -257,14 +261,16 @@ function Members({ group, groups, busy, run, onError }: MembersProps) {
     if (chosenMembers.length === 0) return;
     const one = chosenMembers.length === 1 ? chosenMembers[0] : null;
     const answer = await confirm({
-      title: one ? `Remove ${memberName(one)} from ${group.name}?` : `Remove ${chosenMembers.length} members from ${group.name}?`,
+      title: one
+        ? t('Remove :name from :group?', { name: memberName(one), group: group.name })
+        : tn(chosenMembers.length, 'Remove :count member from :group?|Remove :count members from :group?', { group: group.name }),
       description: [
-        'They lose the access this group gave them unless something else still gives it, and their tokens for what they lose are revoked.',
-        chosenMembers.some((member) => member.kind === 'group') ? 'A group taken out keeps its own members; they just stop getting this group\'s access through it.' : null,
-        group.auto_join && chosenMembers.some((member) => member.kind === 'person') ? 'This is a default group: people taken out are not added back automatically.' : null,
+        t('They lose the access this group gave them unless something else still gives it, and their tokens for what they lose are revoked.'),
+        chosenMembers.some((member) => member.kind === 'group') ? t("A group taken out keeps its own members; they just stop getting this group's access through it.") : null,
+        group.auto_join && chosenMembers.some((member) => member.kind === 'person') ? t('This is a default group: people taken out are not added back automatically.') : null,
       ].filter(Boolean).join(' '),
-      details: one ? undefined : chosenMembers.map((member) => member.kind === 'group' ? `${member.group.name} (group)` : `${member.person.name} (${member.person.email})`),
-      confirmLabel: one ? 'Remove member' : `Remove ${chosenMembers.length} members`,
+      details: one ? undefined : chosenMembers.map((member) => member.kind === 'group' ? t(':name (group)', { name: member.group.name }) : `${member.person.name} (${member.person.email})`),
+      confirmLabel: one ? t('Remove member') : tn(chosenMembers.length, 'Remove :count member|Remove :count members'),
       destructive: true,
     });
     if (!answer) return;
@@ -279,37 +285,41 @@ function Members({ group, groups, busy, run, onError }: MembersProps) {
           done++;
         }
       } catch (caught) {
-        throw new Error(`${done} of ${chosenMembers.length} were removed before this failed: ${errorText(caught)}`);
+        throw new Error(t(':done of :total were removed before this failed: :error', { done, total: chosenMembers.length, error: errorText(caught) }));
       }
-    }, one ? `${memberName(one)} left ${group.name}.` : `${chosenMembers.length} members left ${group.name}.`);
+    }, one
+      ? t(':name left :group.', { name: memberName(one), group: group.name })
+      : tn(chosenMembers.length, ':count member left :group.|:count members left :group.', { group: group.name }));
   }
 
   return (
     <div className="space-y-3">
       <div className="max-w-md">
-        <IdentityPicker groups={groups} label="Add people or groups" exclude={memberKeys} unavailable={unavailable}
+        <IdentityPicker groups={groups} label={t('Add people or groups')} exclude={memberKeys} unavailable={unavailable}
           onPick={(principal) => void add(principal)} />
       </div>
       {members === null ? (
-        <p className="text-muted-foreground text-sm">Loading members…</p>
+        <p className="text-muted-foreground text-sm">{t('Loading members…')}</p>
       ) : members.length === 0 ? (
-        <p className="text-muted-foreground border-border rounded-md border border-dashed p-4 text-center text-sm">Nobody is in this group yet.</p>
+        <p className="text-muted-foreground border-border rounded-md border border-dashed p-4 text-center text-sm">{t('Nobody is in this group yet.')}</p>
       ) : (
         <div className="space-y-2">
           <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
             <p className="text-muted-foreground text-xs" aria-live="polite">
-              {chosen.length === 0 ? 'Select members to remove them. Shift-click selects a range; Cmd- or Ctrl-click adds one.' : `${chosen.length} selected`}
+              {chosen.length === 0
+                ? t('Select members to remove them. Shift-click selects a range; Cmd- or Ctrl-click adds one.')
+                : tn(chosen.length, ':count selected|:count selected')}
             </p>
             {chosen.length > 0 ? (
               <span className="flex gap-2">
-                <Button type="button" variant="ghost" size="sm" onClick={selection.clearSelection}><X /> Clear</Button>
+                <Button type="button" variant="ghost" size="sm" onClick={selection.clearSelection}><X /> {t('Clear')}</Button>
                 <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void remove(chosen)} data-test="admin-group-remove-members">
-                  <Trash2 /> Remove {chosen.length === 1 ? memberName(chosen[0]) : `${chosen.length} members`}
+                  <Trash2 /> {chosen.length === 1 ? t('Remove :name', { name: memberName(chosen[0]) }) : tn(chosen.length, 'Remove :count member|Remove :count members')}
                 </Button>
               </span>
             ) : null}
           </div>
-          <ul {...selection.getListProps({ 'aria-label': `Members of ${group.name}` })}
+          <ul {...selection.getListProps({ 'aria-label': t('Members of :group', { group: group.name }) })}
             className="border-border divide-border max-h-96 divide-y overflow-y-auto rounded-md border" data-test="admin-group-members">
             {members.map((member) => (
               <li key={memberKey(member)} {...selection.getOptionProps(memberKey(member))}
@@ -321,12 +331,12 @@ function Members({ group, groups, busy, run, onError }: MembersProps) {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{member.group.name}</span>
                     <span className="text-muted-foreground block truncate text-xs">
-                      Group · {member.group.effective_member_count} {member.group.effective_member_count === 1 ? 'person' : 'people'}
+                      {t('Group')} · {tn(member.group.effective_member_count, ':count person|:count people')}
                     </span>
                   </span>
                 ) : (
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{member.person.name}{member.person.status === 'disabled' ? <span className="text-muted-foreground font-normal"> · deactivated</span> : null}</span>
+                    <span className="block truncate font-medium">{member.person.name}{member.person.status === 'disabled' ? <span className="text-muted-foreground font-normal"> · {t('deactivated')}</span> : null}</span>
                     <span className="text-muted-foreground block truncate text-xs">{member.person.email}</span>
                   </span>
                 )}
@@ -337,7 +347,7 @@ function Members({ group, groups, busy, run, onError }: MembersProps) {
       )}
       {people !== null && page < lastPage ? (
         <Button type="button" variant="outline" size="sm" onClick={() => setPage((current) => current + 1)}>
-          Show more people ({people.length} of {total})
+          {t('Show more people (:shown of :total)', { shown: people.length, total })}
         </Button>
       ) : null}
     </div>
@@ -354,7 +364,9 @@ function GroupDetail({ group, groups, onBack, onShowMembers, onChanged, onDelete
   const [busy, setBusy] = useState(false);
   const confirm = useConfirm();
   const key = `group-${group.id}`;
+  const heading = useRef<HTMLHeadingElement>(null);
 
+  useEffect(() => heading.current?.focus(), []);
   useEffect(() => setName(group.name), [group.name]);
   useEffect(() => setDescription(group.description ?? ''), [group.description]);
 
@@ -382,29 +394,31 @@ function GroupDetail({ group, groups, onBack, onShowMembers, onChanged, onDelete
     event.preventDefault();
     await run(
       () => fetchWrapper.patch(appPath(`/api/admin/groups/${group.id}`), { name, description: description.trim() === '' ? null : description }),
-      `Group ${name} was updated.`,
+      t('Group :name was updated.', { name }),
     );
   }
 
   async function setAutoJoin(next: boolean): Promise<void> {
     if (next && !(await confirm({
-      title: `Make ${group.name} a default group?`,
-      description: 'Every account created from now on joins it and can sign in to its applications at once, including accounts people create for themselves.',
-      confirmLabel: 'Make default',
+      title: t('Make :group a default group?', { group: group.name }),
+      description: t('Every account created from now on joins it and can sign in to its applications at once, including accounts people create for themselves.'),
+      confirmLabel: t('Make default'),
     }))) {
       return;
     }
     await run(
       () => fetchWrapper.put(appPath(`/api/admin/groups/${group.id}/auto-join`), { auto_join: next }),
-      next ? `New accounts now join ${group.name} automatically.` : `New accounts no longer join ${group.name}.`,
+      next
+        ? t('New accounts now join :group automatically.', { group: group.name })
+        : t('New accounts no longer join :group.', { group: group.name }),
     );
   }
 
   async function remove(): Promise<void> {
     if (!(await confirm({
-      title: `Delete ${group.name}?`,
-      description: 'Its entries leave every access list. Its members lose each application nothing else still allows them, and their tokens for those applications are revoked. Their accounts and own entries stay.',
-      confirmLabel: 'Delete group',
+      title: t('Delete :name?', { name: group.name }),
+      description: t('Its entries leave every access list. Its members lose each application nothing else still allows them, and their tokens for those applications are revoked. Their accounts and own entries stay.'),
+      confirmLabel: t('Delete group'),
       destructive: true,
     }))) {
       return;
@@ -412,7 +426,7 @@ function GroupDetail({ group, groups, onBack, onShowMembers, onChanged, onDelete
     setBusy(true);
     try {
       await fetchWrapper.delete(appPath(`/api/admin/groups/${group.id}`), {});
-      await onDeleted(`Group ${group.name} was deleted.`);
+      await onDeleted(t('Group :name was deleted.', { name: group.name }));
     } catch (caught) {
       onError(errorText(caught));
       setBusy(false);
@@ -423,65 +437,66 @@ function GroupDetail({ group, groups, onBack, onShowMembers, onChanged, onDelete
 
   return (
     <article className="border-border bg-card space-y-5 rounded-xl border p-5" aria-labelledby={`${key}-heading`}>
-      <Button type="button" variant="ghost" size="sm" className="lg:hidden" onClick={onBack}><ArrowLeft /> Groups</Button>
-      <header className="flex items-start gap-4">
+      <Button type="button" variant="ghost" size="sm" className="lg:hidden" onClick={onBack}><ArrowLeft /> {t('Groups')}</Button>
+      <header className="flex flex-wrap items-start gap-4">
         <span className="bg-muted text-muted-foreground flex size-12 shrink-0 items-center justify-center rounded-xl" aria-hidden="true"><UsersRound className="size-6" /></span>
-        <div className="min-w-0 flex-1">
-          <h2 id={`${key}-heading`} className="flex items-center gap-2 truncate text-xl font-semibold">{group.name}{group.auto_join ? <DefaultBadge /> : null}</h2>
+        <div className="min-w-48 flex-1">
+          <h2 id={`${key}-heading`} ref={heading} tabIndex={-1} className="flex items-center gap-2 truncate text-xl font-semibold outline-none">{group.name}{group.auto_join ? <DefaultBadge /> : null}</h2>
           <p className="text-muted-foreground text-sm">{group.description ?? counts(group)}</p>
           {group.description ? <p className="text-muted-foreground text-xs">{counts(group)}</p> : null}
           {parents.length > 0 ? (
             <p className="text-muted-foreground text-xs" data-test="admin-group-inside">
-              Inside {parents.map((parent) => parent.name).join(', ')}: its members are members of {parents.length === 1 ? 'that group' : 'those groups'} too.
+              {t('Inside :groups. Its members are members there too.', { groups: formatList(parents.map((parent) => parent.name)) })}
             </p>
           ) : null}
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={() => onShowMembers(group)} data-test="admin-group-show-members">Open in People</Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => onShowMembers(group)} data-test="admin-group-show-members">{t('Open in People')}</Button>
       </header>
 
-      <Section id={`${key}-members`} title="Members"
-        description="People and other groups. Everyone in a group inside this one is a member too; change who is in that group on its own page.">
+      <Section id={`${key}-members`} title={t('Members')}
+        description={t('People and other groups. Everyone in a group inside this one is a member too; change who is in that group on its own page.')}>
         <Members group={group} groups={groups} busy={busy} run={run} onError={onError} />
       </Section>
 
-      <Section id={`${key}-applications`} title="Applications"
-        description="The applications whose access lists name this group or a group it is inside. Change them on each application's Security tab.">
+      <Section id={`${key}-applications`} title={t('Applications')}
+        description={t("The applications whose access lists name this group or a group it is inside. Change them on each application's Security tab.")}>
         <Reaches group={group} groups={groups} />
       </Section>
 
-      <Section id={`${key}-default`} title="Default access">
+      <Section id={`${key}-default`} title={t('Default access')}>
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-0.5" checked={group.auto_join} disabled={busy} data-test="admin-group-auto-join"
             onChange={() => void setAutoJoin(!group.auto_join)} />
           <span>
-            New accounts join this group automatically
+            {t('New accounts join this group automatically')}
             <span className="text-muted-foreground block text-xs">
-              Existing people are not added. An operator adds them with <code>php artisan auth-manager:access-group-backfill</code>, which previews first.
-              Only give this group access every new account should have.
+              {tx('Existing people are not added. An operator adds them with :command, which previews first. Only give this group access every new account should have.', {
+                command: <code>php artisan auth-manager:access-group-backfill</code>,
+              })}
             </span>
           </span>
         </label>
       </Section>
 
-      <Section id={`${key}-details`} title="Name and description">
+      <Section id={`${key}-details`} title={t('Name and description')}>
         <form className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]" onSubmit={(event) => void save(event)}>
           <div className="space-y-1">
-            <Label htmlFor={`${key}-name`}>Group name</Label>
+            <Label htmlFor={`${key}-name`}>{t('Group name')}</Label>
             <Input id={`${key}-name`} value={name} maxLength={100} onChange={(event) => setName(event.target.value)} required />
           </div>
           <div className="space-y-1">
-            <Label htmlFor={`${key}-description`}>Description</Label>
+            <Label htmlFor={`${key}-description`}>{t('Description')}</Label>
             <Input id={`${key}-description`} value={description} maxLength={500} onChange={(event) => setDescription(event.target.value)} />
           </div>
           <Button className="self-end" type="submit" variant="outline"
             disabled={busy || name.trim() === '' || (name === group.name && description === (group.description ?? ''))}>
-            Save
+            {t('Save')}
           </Button>
         </form>
       </Section>
 
-      <Section id={`${key}-delete`} title="Delete group" description="Members keep their accounts and own entries; they lose what only this group gave them.">
-        <Button type="button" variant="destructive" size="sm" disabled={busy} onClick={() => void remove()}>Delete group</Button>
+      <Section id={`${key}-delete`} title={t('Delete group')} description={t('Members keep their accounts and own entries; they lose what only this group gave them.')}>
+        <Button type="button" variant="destructive" size="sm" disabled={busy} onClick={() => void remove()}>{t('Delete group')}</Button>
       </Section>
     </article>
   );
@@ -495,7 +510,7 @@ export function GroupsPanel({ groups, onShowMembers, onChanged, onError }: Group
   return (
     <div className="space-y-4">
       <p className="text-muted-foreground max-w-3xl text-sm">
-        A group names a set of people for application access lists: allowing or denying the group there applies to every member. It decides who can sign in, never what they can do inside an application.
+        {t('A group names a set of people for application access lists: allowing or denying the group there applies to every member. It decides who can sign in, never what they can do inside an application.')}
       </p>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <div className={selected !== null || creating ? 'hidden lg:block' : ''}>
@@ -507,17 +522,17 @@ export function GroupsPanel({ groups, onShowMembers, onChanged, onError }: Group
           {creating ? (
             <NewGroupForm onError={onError} onCancel={() => setCreating(false)}
               onCreated={async (group) => {
-                await onChanged(`Group ${group.name} was created. Add its members here.`);
+                await onChanged(t('Group :name was created. Add its members here.', { name: group.name }));
                 setCreating(false);
                 setSelectedId(group.id);
               }} />
           ) : selected !== null ? (
-            <GroupDetail key={selected.id} group={selected} groups={groups} onBack={() => setSelectedId(null)}
+            <GroupDetail key={selected.id} group={selected} groups={groups} onBack={() => { setSelectedId(null); focusAfterRender(`group-item-${selected.id}`); }}
               onShowMembers={onShowMembers} onChanged={onChanged} onError={onError}
               onDeleted={async (message) => { setSelectedId(null); await onChanged(message); }} />
           ) : (
             <p className="text-muted-foreground border-border rounded-md border border-dashed p-8 text-center text-sm">
-              {groups.length === 0 ? 'Create a group to give several people the same access at once.' : 'Choose a group to see and change its members.'}
+              {groups.length === 0 ? t('Create a group to give several people the same access at once.') : t('Choose a group to see and change its members.')}
             </p>
           )}
         </div>

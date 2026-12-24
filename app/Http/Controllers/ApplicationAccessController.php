@@ -27,9 +27,10 @@ use Illuminate\Validation\ValidationException;
 
 class ApplicationAccessController extends Controller
 {
-    /** One reply for every exact-email provisioning outcome, so it reveals nobody. */
+    /** One reply for every exact-email provisioning outcome, so it reveals nobody. @i18n */
     public const EMAIL_PROVISION_NOTICE = 'If that person can sign in to this application and has no account there yet, their account now exists with the access you chose. Find them in the account list to confirm.';
 
+    /** @i18n */
     public const REMOVED_NOTICE = 'The application removed the access you manage for this account. The account and its history remain in the application.';
 
     public function __construct(
@@ -103,7 +104,7 @@ class ApplicationAccessController extends Controller
     {
         return static function (string $attribute, mixed $value, Closure $fail): void {
             if (! DelegatedContract::validQuery($value)) {
-                $fail('Search for 2 to 100 characters.');
+                $fail(__('Search for 2 to 100 characters.'));
             }
         };
     }
@@ -125,7 +126,7 @@ class ApplicationAccessController extends Controller
             'subject' => ['required', 'string', 'max:191'],
             'expected_revision' => ['required', 'string', 'max:128'],
             'confirm_removal' => ['accepted'],
-        ], ['confirm_removal.accepted' => 'Confirm that you understand what removing this account\'s access does.']);
+        ], ['confirm_removal.accepted' => __('Confirm that you understand what removing this account\'s access does.')]);
         $back = route('auth-manager.applications.access', ['application' => $application, 'subject' => $input['subject'], ...self::keptSearches($request)]);
         $operationId = $this->operationId($request, $back);
 
@@ -138,7 +139,7 @@ class ApplicationAccessController extends Controller
         }
         if (! $current['provisioned'] || $current['allowed_edits']['remove'] !== true) {
             return redirect()->to($back)
-                ->with('access_failure', 'The application does not offer to remove this account\'s access now. Review its current access.');
+                ->with('access_failure', __('The application does not offer to remove this account\'s access now. Review its current access.'));
         }
 
         // The transport treats an answer that does not fit these capabilities as an unknown outcome.
@@ -146,7 +147,7 @@ class ApplicationAccessController extends Controller
             'operation' => 'remove', 'subject' => $input['subject'], 'expected_revision' => $input['expected_revision'], ...$operationId,
         ], $capabilities);
 
-        return redirect()->to($back)->with('access_notice', self::REMOVED_NOTICE);
+        return redirect()->to($back)->with('access_notice', __(self::REMOVED_NOTICE));
     }
 
     /**
@@ -182,7 +183,7 @@ class ApplicationAccessController extends Controller
             $workspaces[] = ['id' => $input['new_workspace'], 'role' => (string) $input['new_role']];
         }
         if (count($workspaces) > 100) {
-            throw ValidationException::withMessages(['new_workspace' => 'Remove a workspace membership before adding another.'])
+            throw ValidationException::withMessages(['new_workspace' => __('Remove a workspace membership before adding another.')])
                 ->redirectTo($back);
         }
 
@@ -238,7 +239,7 @@ class ApplicationAccessController extends Controller
         $back = $byEmail
             ? route('auth-manager.applications.access', ['application' => $application, ...self::keptSearches($request)])
             : route('auth-manager.applications.access', ['application' => $application, 'subject' => $input['subject'], ...self::keptSearches($request)]);
-        $quietly = fn (): RedirectResponse => redirect()->to($back)->with('access_notice', self::EMAIL_PROVISION_NOTICE);
+        $quietly = fn (): RedirectResponse => redirect()->to($back)->with('access_notice', __(self::EMAIL_PROVISION_NOTICE));
         // Checked before anybody is looked up: a stale form is refused alike whoever it names.
         $operationId = $this->operationId($request, $back);
 
@@ -258,7 +259,7 @@ class ApplicationAccessController extends Controller
             if ($byEmail) {
                 return $quietly();
             }
-            throw ValidationException::withMessages(['subject' => 'Choose someone who can sign in to this application.'])
+            throw ValidationException::withMessages(['subject' => __('Choose someone who can sign in to this application.')])
                 ->redirectTo($back);
         }
 
@@ -290,18 +291,18 @@ class ApplicationAccessController extends Controller
     {
         if ($contract->accountOnly($capabilities) !== $accountOnly) {
             throw ValidationException::withMessages($accountOnly
-                ? ['new_workspace' => 'Choose a workspace and a role.']
-                : ['application_admin' => 'Choose whether the new account is an application administrator.'])->redirectTo($back);
+                ? ['new_workspace' => __('Choose a workspace and a role.')]
+                : ['application_admin' => __('Choose whether the new account is an application administrator.')])->redirectTo($back);
         }
 
         $access = $accountOnly
             ? ['application_admin' => (bool) $input['application_admin'], 'workspaces' => []]
             : ['application_admin' => false, 'workspaces' => [['id' => $input['new_workspace'], 'role' => $input['new_role']]]];
         if ($access['application_admin'] && ($capabilities['controls']['application_admin'] ?? false) !== true) {
-            throw ValidationException::withMessages(['application_admin' => 'The application does not let you create an application administrator.'])->redirectTo($back);
+            throw ValidationException::withMessages(['application_admin' => __('The application does not let you create an application administrator.')])->redirectTo($back);
         }
         if (! $contract->rolesAreAdvertised($capabilities, $access)) {
-            throw ValidationException::withMessages(['new_role' => 'Choose a role the application offers.'])->redirectTo($back);
+            throw ValidationException::withMessages(['new_role' => __('Choose a role the application offers.')])->redirectTo($back);
         }
 
         return $access;
@@ -323,7 +324,7 @@ class ApplicationAccessController extends Controller
             }
 
             return redirect()->to($back)
-                ->with('access_failure', 'The application does not offer to create this account now. Review its current access.');
+                ->with('access_failure', __('The application does not offer to create this account now. Review its current access.'));
         }
 
         $update = ['operation' => 'update', 'subject' => $subject, 'expected_revision' => null, 'access' => $access, ...$operationId];
@@ -358,7 +359,7 @@ class ApplicationAccessController extends Controller
         }
         // An account-only application has no workspaces, so there is no membership to keep or send.
         if ($contract->accountOnly($capabilities) && $access['workspaces'] !== []) {
-            throw ValidationException::withMessages(['workspaces' => 'This application has no workspaces.'])->redirectTo($back);
+            throw ValidationException::withMessages(['workspaces' => __('This application has no workspaces.')])->redirectTo($back);
         }
 
         $kept = [];
@@ -369,7 +370,7 @@ class ApplicationAccessController extends Controller
             fn (array $membership): bool => ! isset($kept[$membership['id']."\0".$membership['role']])))];
 
         if (! $contract->rolesAreAdvertised($capabilities, $changed)) {
-            throw ValidationException::withMessages(['workspaces' => 'Choose roles the application offers.'])->redirectTo($back);
+            throw ValidationException::withMessages(['workspaces' => __('Choose roles the application offers.')])->redirectTo($back);
         }
 
         return [$capabilities, $current];
@@ -388,7 +389,7 @@ class ApplicationAccessController extends Controller
         $kept = array_column($access['workspaces'], 'id');
         foreach ($current['access']['workspaces'] ?? [] as $membership) {
             if (isset($membership['removal_effects']) && ! in_array($membership['id'], $kept, true) && ! $confirmed) {
-                throw ValidationException::withMessages(['confirm_effects' => 'Confirm that you understand what removing a workspace membership also removes.'])
+                throw ValidationException::withMessages(['confirm_effects' => __('Confirm that you understand what removing a workspace membership also removes.')])
                     ->redirectTo($back);
             }
         }
@@ -408,7 +409,7 @@ class ApplicationAccessController extends Controller
     {
         $operationId = $request->input('operation_id');
         if (! DelegatedContract::validOperationId($operationId)) {
-            throw ValidationException::withMessages(['operation_id' => 'This form is out of date. Review current access and make the change again.'])
+            throw ValidationException::withMessages(['operation_id' => __('This form is out of date. Review current access and make the change again.')])
                 ->redirectTo($back);
         }
 
@@ -504,9 +505,9 @@ class ApplicationAccessController extends Controller
         }
         $canInvite = $this->permissions->canInvite($actor, $application);
         $unavailable = match (true) {
-            ! $provisioning => 'The application does not accept new accounts from this provider, so invitations to it are unavailable.',
-            ! $this->permissions->writesEnabled($application) => 'Access changes are switched off for this application, so invitations to it are unavailable.',
-            ! AccessInvitationService::mailDelivers() => AccessInvitationController::MAIL_UNCONFIGURED,
+            ! $provisioning => __('The application does not accept new accounts from this provider, so invitations to it are unavailable.'),
+            ! $this->permissions->writesEnabled($application) => __('Access changes are switched off for this application, so invitations to it are unavailable.'),
+            ! AccessInvitationService::mailDelivers() => __(AccessInvitationController::MAIL_UNCONFIGURED),
             default => null,
         };
 

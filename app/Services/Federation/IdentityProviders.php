@@ -8,6 +8,7 @@ use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderTypes;
 use BWH\AuthManager\Services\ProviderAdministrators;
+use BWH\AuthManager\Support\Locales;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -50,7 +51,7 @@ final class IdentityProviders
             $attributes = [...$attributes, ...$this->fixedByType($attributes['type'], $settings, $attributes)];
             $this->assertWithinLimits($attributes['issuer'], $attributes['client_secret_reference']);
             if (IdentityProvider::query()->where('key', $attributes['key'])->exists()) {
-                throw ValidationException::withMessages(['key' => 'Another identity provider already uses this key.']);
+                throw ValidationException::withMessages(['key' => __('Another identity provider already uses this key.')]);
             }
             $this->assertIssuerUnclaimed($attributes['issuer'], null);
             $provider = new IdentityProvider;
@@ -76,7 +77,7 @@ final class IdentityProviders
             $locked = IdentityProvider::query()->whereKey($provider->getKey())->lockForUpdate()->firstOrFail();
             // The secret is from the issuer the caller read, which may have been edited since.
             if ($clientSecret !== null && $locked->issuer !== $provider->issuer) {
-                throw ValidationException::withMessages(['issuer' => 'This provider\'s issuer changed while it was reconnecting. Reconnect again.']);
+                throw ValidationException::withMessages(['issuer' => __('This provider\'s issuer changed while it was reconnecting. Reconnect again.')]);
             }
             if (array_key_exists('type_settings', $changes)) {
                 $settings = $this->typeSettings($locked->type, $changes['type_settings']);
@@ -110,7 +111,7 @@ final class IdentityProviders
                 $this->assertIssuerUnclaimed($locked->issuer, (int) $locked->getKey());
                 // Links record the issuer they were made under; changing it would orphan them.
                 if (LinkedIdentity::query()->where('identity_provider_id', $locked->getKey())->exists()) {
-                    throw ValidationException::withMessages(['issuer' => 'This provider has linked identities, so its issuer cannot change. Add a new provider instead.']);
+                    throw ValidationException::withMessages(['issuer' => __('This provider has linked identities, so its issuer cannot change. Add a new provider instead.')]);
                 }
             }
             $locked->revision++;
@@ -121,7 +122,7 @@ final class IdentityProviders
                 } else {
                     $guard = app(EmergencyAccessGuard::class);
                     if ($guard->requiredRuleExists() && $guard->localAdministrators($directory)->isEmpty()) {
-                        throw ValidationException::withMessages(['enabled' => 'Designate a local emergency administrator before disabling this provider.']);
+                        throw ValidationException::withMessages(['enabled' => __('Designate a local emergency administrator before disabling this provider.')]);
                     }
                     $locked->disabled_at = now();
                     $locked->reenabled_at = null;
@@ -130,8 +131,9 @@ final class IdentityProviders
                     DB::afterCommit(static function () use ($locked): void {
                         foreach (config('auth-manager.security_alerts.recipients', []) as $recipient) {
                             try {
-                                Mail::raw('An administrator disabled identity provider '.$locked->key.'. Review the configured fallback methods.',
-                                    static fn ($message) => $message->to($recipient)->subject('Identity provider disabled'));
+                                $locale = Locales::installation();
+                                Mail::raw(__('An administrator disabled identity provider :provider. Review the configured fallback methods.', ['provider' => $locked->key], $locale),
+                                    static fn ($message) => $message->to($recipient)->subject(__('Identity provider disabled', locale: $locale)));
                             } catch (\Throwable) {
                                 Log::warning('Could not deliver the provider outage alert.', ['provider_id' => $locked->id]);
                             }
@@ -156,10 +158,10 @@ final class IdentityProviders
             $this->administrators->actor($this->administrators->lockDirectory(), $actor, $request, recent: true);
             $locked = IdentityProvider::query()->whereKey($provider->getKey())->lockForUpdate()->firstOrFail();
             if (SignInRule::query()->where('identity_provider_id', $locked->getKey())->exists()) {
-                throw ValidationException::withMessages(['provider' => 'Delete or move the sign-in rules that use this provider first.']);
+                throw ValidationException::withMessages(['provider' => __('Delete or move the sign-in rules that use this provider first.')]);
             }
             if (LinkedIdentity::query()->active()->where('identity_provider_id', $locked->getKey())->exists()) {
-                throw ValidationException::withMessages(['provider' => 'Unlink the identities linked through this provider first, or disable it instead.']);
+                throw ValidationException::withMessages(['provider' => __('Unlink the identities linked through this provider first, or disable it instead.')]);
             }
             // Explicit, not left to the foreign key, so every connection behaves alike.
             LinkedIdentity::query()->where('identity_provider_id', $locked->getKey())->update(['identity_provider_id' => null]);
@@ -173,7 +175,7 @@ final class IdentityProviders
     {
         $type = $this->types->find($key);
         if ($type === null) {
-            throw ValidationException::withMessages(['type' => 'This release does not support this provider type.']);
+            throw ValidationException::withMessages(['type' => __('This release does not support this provider type.')]);
         }
 
         return $this->types->settings($type, $input);
@@ -197,11 +199,11 @@ final class IdentityProviders
         foreach (['issuer' => $this->types->issuer($type, $settings), 'callback_issuer_policy' => $type->callbackIssuerPolicy()] as $name => $fixed) {
             $input = $given[$name] ?? null;
             if ($fixed !== null && $input !== null && $input !== $fixed) {
-                throw ValidationException::withMessages([$name => $type->label().' providers always use '.$fixed.'.']);
+                throw ValidationException::withMessages([$name => __(':type providers always use :value.', ['type' => $type->label(), 'value' => $fixed])]);
             }
             $value = $fixed ?? $input ?? $stored?->getAttribute($name);
             if (! is_string($value) || $value === '') {
-                throw ValidationException::withMessages([$name => $name === 'issuer' ? 'Enter the issuer.' : 'Choose how to check the callback issuer.']);
+                throw ValidationException::withMessages([$name => $name === 'issuer' ? __('Enter the issuer.') : __('Choose how to check the callback issuer.')]);
             }
             $values[$name] = $value;
         }
@@ -239,7 +241,7 @@ final class IdentityProviders
         $holder = IdentityProvider::query()->where('issuer', $issuer)->get(['id', 'issuer'])
             ->first(static fn (IdentityProvider $provider): bool => $provider->issuer === $issuer && (int) $provider->getKey() !== $own);
         if ($holder !== null) {
-            throw ValidationException::withMessages(['issuer' => 'Another identity provider already has this issuer.']);
+            throw ValidationException::withMessages(['issuer' => __('Another identity provider already has this issuer.')]);
         }
     }
 
@@ -248,7 +250,7 @@ final class IdentityProviders
         try {
             $provider->save();
         } catch (UniqueConstraintViolationException) {
-            throw ValidationException::withMessages(['key' => 'Another identity provider already uses this key or issuer.']);
+            throw ValidationException::withMessages(['key' => __('Another identity provider already uses this key or issuer.')]);
         }
     }
 }

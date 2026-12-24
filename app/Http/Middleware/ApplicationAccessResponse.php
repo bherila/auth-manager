@@ -38,15 +38,15 @@ class ApplicationAccessResponse
     public static function failure(DelegatedAccessException $exception, Request $request): Response
     {
         $message = match ($exception->outcome) {
-            'unknown_outcome' => 'The application did not confirm the result. The change may have completed. Reload current access before attempting another change.',
+            'unknown_outcome' => __('The application did not confirm the result. The change may have completed. Reload current access before attempting another change.'),
             // The receipt was asked for once and holds no outcome yet. Never retried for you.
-            DelegatedAccessTransport::STILL_UNKNOWN => 'The application did not confirm the result, and its record of this change does not show an outcome yet. The change may still complete. Reload current access before attempting another change.',
-            'revision_conflict' => 'Access changed since you opened this form. Reload current access before editing again.',
-            'recent_confirmation_required' => 'Changing application access needs a recent sign-in. Sign in again to continue.',
-            'not_authenticated' => 'Your authenticated session is no longer current. Sign in again.',
-            'not_authorized' => 'The application has not authorized this account to manage the requested access.',
-            'invalid_request' => 'The application could not accept these access changes. Reload current access and review the supported controls.',
-            default => 'Application access is unavailable. Try again later; saved results are not being shown as current.',
+            DelegatedAccessTransport::STILL_UNKNOWN => __('The application did not confirm the result, and its record of this change does not show an outcome yet. The change may still complete. Reload current access before attempting another change.'),
+            'revision_conflict' => __('Access changed since you opened this form. Reload current access before editing again.'),
+            'recent_confirmation_required' => __('Changing application access needs a recent sign-in. Sign in again to continue.'),
+            'not_authenticated' => __('Your authenticated session is no longer current. Sign in again.'),
+            'not_authorized' => __('The application has not authorized this account to manage the requested access.'),
+            'invalid_request' => __('The application could not accept these access changes. Reload current access and review the supported controls.'),
+            default => __('Application access is unavailable. Try again later; saved results are not being shown as current.'),
         };
 
         // A failed write must land on a GET page. Rendering it at the POST-only update

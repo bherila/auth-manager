@@ -122,7 +122,7 @@ final class ApplicationEligibilityTest extends TestCase
     public function test_a_refusal_shows_the_providers_own_page_and_returns_access_denied(): void
     {
         foreach ([
-            'not_provisioned' => 'You don’t have an account in Records yet.',
+            'not_provisioned' => 'You don\'t have an account in Records yet.',
             'not_permitted' => 'Your account does not have access to Records API in Records.',
             'suspended' => 'Your account in Records is suspended.',
         ] as $reason => $copy) {

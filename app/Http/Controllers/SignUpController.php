@@ -54,14 +54,14 @@ class SignUpController extends Controller
         if ($person !== null) {
             return $this->signUp->join($request, $person, $registration)
                 ? $back
-                : $back->with('sign_up_error', "This account can't sign up for {$registration->name}. Contact the people who manage it.");
+                : $back->with('sign_up_error', __("This account can't sign up for :application. Contact the people who manage it.", ['application' => $registration->name]));
         }
 
         $input = $request->validate(['email' => ['required', 'string', 'email', 'max:255']]);
 
         return $this->signUp->request($request, $registration, (string) $input['email'])
             ? $back->with('sign_up_sent', (string) $input['email'])
-            : $back->withInput()->with('sign_up_error', 'The email could not be sent. Try again later.');
+            : $back->withInput()->with('sign_up_error', __('The email could not be sent. Try again later.'));
     }
 
     /** Come back to the sign-up page after signing in. */

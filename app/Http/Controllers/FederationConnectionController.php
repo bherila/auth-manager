@@ -45,7 +45,7 @@ final class FederationConnectionController extends Controller
     public function collect(Request $request): JsonResponse
     {
         $client = $this->connections->collect($request, $this->deviceCode($request));
-        abort_if($client === null, 409, 'This connection is not approved, or has expired.');
+        abort_if($client === null, 409, __('This connection is not approved, or has expired.'));
 
         return $this->answer($client);
     }

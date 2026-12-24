@@ -196,7 +196,7 @@ final class FederationAdminController extends Controller
     {
         $provider = IdentityProvider::query()->where('key', $key)->first();
         if (! $provider instanceof IdentityProvider || $provider->key !== $key) {
-            throw ValidationException::withMessages(['provider' => 'No identity provider has this key.']);
+            throw ValidationException::withMessages(['provider' => __('No identity provider has this key.')]);
         }
 
         return $provider;

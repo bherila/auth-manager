@@ -85,20 +85,20 @@ class InviteAuthority
         }
         // Someone who cannot sign in to the application cannot invite to it, whatever an application still holding their session asks.
         if (! $this->lists->allows($inviter, $application) || ! $this->lists->allows($inviter, $application, ApplicationAccessEntry::VERB_INVITE)) {
-            throw new InviteRefused(InviteRefused::NOT_PERMITTED, 'You may not invite people to this application.');
+            throw new InviteRefused(InviteRefused::NOT_PERMITTED, __('You may not invite people to this application.'));
         }
         $allowance = $this->allowance($inviter, $application, lock: true, create: true);
         if ($allowance === null) {
             return $nothing;
         }
         if ($allowance->expired()) {
-            throw new InviteRefused(InviteRefused::ALLOWANCE_EXPIRED, 'Your invitations for this application have expired.');
+            throw new InviteRefused(InviteRefused::ALLOWANCE_EXPIRED, __('Your invitations for this application have expired.'));
         }
         if ($replacement) {
             return $nothing;
         }
         if ($allowance->remaining < 1) {
-            throw new InviteRefused(InviteRefused::ALLOWANCE_SPENT, 'You have no invitations left for this application.');
+            throw new InviteRefused(InviteRefused::ALLOWANCE_SPENT, __('You have no invitations left for this application.'));
         }
         $allowance->forceFill(['remaining' => $allowance->remaining - 1])->save();
 

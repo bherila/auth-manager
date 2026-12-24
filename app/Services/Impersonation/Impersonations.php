@@ -65,7 +65,12 @@ final class Impersonations
 
     public const EVENT_REFUSED = 'impersonation_refused';
 
-    /** Every refusal, with the message the administrator or application is shown. */
+    /**
+     * Every refusal, with the message the administrator or application is shown. English here, for
+     * an application; translated where a page shows it.
+     *
+     * @i18n
+     */
     public const REFUSALS = [
         'application_not_enabled' => 'Viewing as someone is not enabled for this application.',
         'not_permitted' => 'You do not have permission to view this application as someone else.',
@@ -452,7 +457,7 @@ final class Impersonations
         }
         try {
             $this->mail->send(OutboundMailMessage::KIND_IMPERSONATION_NOTICE, (string) $target->email,
-                new ImpersonationNoticeMail((string) $registration->name, gmdate('Y-m-d H:i', now()->getTimestamp()).' UTC', $impersonation->reason),
+                new ImpersonationNoticeMail((string) $registration->name, now()->utc()->toImmutable(), $impersonation->reason),
                 user: $target);
             $impersonation->forceFill(['target_notified_at' => now()])->save();
         } catch (Throwable $failure) {

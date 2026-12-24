@@ -6,6 +6,7 @@ import { BUILT_IN_LABELS, entryPrincipal } from '@/admin-applications/types';
 import { administrationSummary } from '@/admin-applications/verbs';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
+import { t } from '@/lib/i18n';
 
 import { EffectPill } from './access-list-parts';
 import type { AccessEntry, DirectoryUser } from './types';
@@ -37,7 +38,7 @@ function accessListHref(key: string): string {
 }
 
 function entryLabel(entry: AccessEntry): string {
-  return entry.principal === 'person' ? 'Their own entry' : entry.label ?? BUILT_IN_LABELS[entry.principal as keyof typeof BUILT_IN_LABELS] ?? entry.principal;
+  return entry.principal === 'person' ? t('Their own entry') : entry.label ?? BUILT_IN_LABELS[entry.principal as keyof typeof BUILT_IN_LABELS] ?? entry.principal;
 }
 
 /**
@@ -57,22 +58,22 @@ export function PersonApplications({ user, revision, onError }: PersonApplicatio
   }, [user.id, revision]);
 
   if (applications === null) {
-    return <p className="text-muted-foreground text-sm">Loading…</p>;
+    return <p className="text-muted-foreground text-sm">{t('Loading…')}</p>;
   }
   if (applications.length === 0) {
-    return <p className="text-muted-foreground text-sm">No applications are registered.</p>;
+    return <p className="text-muted-foreground text-sm">{t('No applications are registered.')}</p>;
   }
 
   return (
     <div className="space-y-2">
       <div className="border-border overflow-x-auto rounded-md border">
-        <table className="w-full text-left text-sm" data-test="admin-person-applications">
+        <table className="w-full text-start text-sm" data-test="admin-person-applications">
           <thead className="bg-muted/50 text-muted-foreground text-xs">
             <tr>
-              <th scope="col" className="px-3 py-2 font-medium">Application</th>
-              <th scope="col" className="px-3 py-2 font-medium">Sign in</th>
-              <th scope="col" className="px-3 py-2 font-medium">Decided by</th>
-              <th scope="col" className="px-3 py-2 font-medium">Own entry</th>
+              <th scope="col" className="px-3 py-2 font-medium">{t('Application')}</th>
+              <th scope="col" className="px-3 py-2 font-medium">{t('Sign in')}</th>
+              <th scope="col" className="px-3 py-2 font-medium">{t('Decided by')}</th>
+              <th scope="col" className="px-3 py-2 font-medium">{t('Own entry')}</th>
             </tr>
           </thead>
           <tbody className="divide-border divide-y">
@@ -84,20 +85,20 @@ export function PersonApplications({ user, revision, onError }: PersonApplicatio
                 <tr key={application.key} className="align-top">
                   <th scope="row" className="px-3 py-2 font-normal">
                     <a href={href} className={`inline-flex items-center gap-1 font-medium hover:underline ${application.enabled ? '' : 'text-muted-foreground'}`}
-                      aria-label={`${application.name} access list`}>
+                      aria-label={t(':application: open its access list', { application: application.name })}>
                       {application.name} <ArrowUpRight className="size-3" aria-hidden="true" />
                     </a>
-                    {!application.enabled ? <span className="text-muted-foreground block text-xs">Disabled</span> : null}
+                    {!application.enabled ? <span className="text-muted-foreground block text-xs">{t('Disabled')}</span> : null}
                     {application.invite?.in_force ? (
-                      <span className="text-muted-foreground block text-xs">{application.invite.allowed ? 'May invite others.' : 'May not invite.'}</span>
+                      <span className="text-muted-foreground block text-xs">{application.invite.allowed ? t('May invite others.') : t('May not invite.')}</span>
                     ) : null}
                     {administers !== null ? (
-                      <span className="text-primary block text-xs" data-test="admin-person-administers">{administers} from its access pages.</span>
+                      <span className="text-ui-title block text-xs" data-test="admin-person-administers">{administers}</span>
                     ) : null}
                   </th>
                   <td className="px-3 py-2">
                     <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${application.allowed ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground'}`}>
-                      {application.allowed ? 'Allowed' : 'No access'}
+                      {application.allowed ? t('Allowed') : t('No access')}
                     </span>
                   </td>
                   <td className="px-3 py-2">
@@ -112,14 +113,14 @@ export function PersonApplications({ user, revision, onError }: PersonApplicatio
                         ))}
                       </span>
                     ) : (
-                      <span className="text-muted-foreground text-xs">No entry matches them.</span>
+                      <span className="text-muted-foreground text-xs">{t('No entry matches them.')}</span>
                     )}
                   </td>
                   <td className="px-3 py-2" data-test="admin-person-own-entry">
                     {application.own !== null ? (
                       <a href={href} className="inline-flex items-center gap-1 text-xs hover:underline"><EffectPill effect={application.own.effect} /></a>
                     ) : (
-                      <span className="text-muted-foreground text-xs">None</span>
+                      <span className="text-muted-foreground text-xs">{t('None')}</span>
                     )}
                   </td>
                 </tr>
@@ -129,7 +130,7 @@ export function PersonApplications({ user, revision, onError }: PersonApplicatio
         </table>
       </div>
       <p className="text-muted-foreground text-xs">
-        Each entry opens that application's access list, where it's edited next to everyone else's, so it's clear when a group fits better than a one-off entry.
+        {t("Each entry opens that application's access list, where it's edited next to everyone else's, so it's clear when a group fits better than a one-off entry.")}
       </p>
     </div>
   );

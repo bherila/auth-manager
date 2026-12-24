@@ -68,9 +68,9 @@ final readonly class EligibilityDecision
     public function explanation(string $application, string $api): string
     {
         return match ($this->reason) {
-            'not_provisioned' => "You don’t have an account in {$application} yet.",
-            'suspended' => "Your account in {$application} is suspended.",
-            default => "Your account does not have access to {$api} in {$application}.",
-        }.' Ask its administrator.';
+            'not_provisioned' => __("You don't have an account in :application yet. Ask its administrator.", ['application' => $application]),
+            'suspended' => __('Your account in :application is suspended. Ask its administrator.', ['application' => $application]),
+            default => __('Your account does not have access to :api in :application. Ask its administrator.', ['api' => $api, 'application' => $application]),
+        };
     }
 }

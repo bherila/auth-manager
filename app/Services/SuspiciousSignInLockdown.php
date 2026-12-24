@@ -12,6 +12,8 @@ use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\TrustedDevice;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Mail\OutboundMail;
+use BWH\AuthManager\Support\Locales;
+use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -38,7 +40,7 @@ final class SuspiciousSignInLockdown
 
     public function lockDown(Request $request, User $user, TwoFactorAttempt $attempt): void
     {
-        $attemptedAt = $attempt->created_at?->toDayDateTimeString().' UTC';
+        $attemptedAt = $attempt->created_at ?? now();
 
         // The attempt is already spent, so the report cannot be repeated: a failure here must
         // not end the request, and the operators must hear that the account is still open.
@@ -95,7 +97,7 @@ final class SuspiciousSignInLockdown
         }, attempts: 3);
     }
 
-    private function notifyOwner(User $user, TwoFactorAttempt $attempt, string $attemptedAt): void
+    private function notifyOwner(User $user, TwoFactorAttempt $attempt, CarbonInterface $attemptedAt): void
     {
         try {
             $this->mail->send(
@@ -109,7 +111,7 @@ final class SuspiciousSignInLockdown
         }
     }
 
-    private function alertOperators(User $user, TwoFactorAttempt $attempt, string $attemptedAt, bool $lockedDown): void
+    private function alertOperators(User $user, TwoFactorAttempt $attempt, CarbonInterface $attemptedAt, bool $lockedDown): void
     {
         if ($lockedDown) {
             Log::warning('A sign-in code was reported as not requested by the account owner; the account was signed out everywhere.', [
@@ -122,7 +124,7 @@ final class SuspiciousSignInLockdown
         $recipients = config('auth-manager.security_alerts.recipients', []);
         foreach ($recipients as $recipient) {
             try {
-                Mail::to($recipient)->send(new SuspiciousSignInAlertMail(
+                Mail::to($recipient)->locale(Locales::installation())->send(new SuspiciousSignInAlertMail(
                     (string) $user->email,
                     $attemptedAt,
                     $attempt->ip_address,

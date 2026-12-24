@@ -1,3 +1,5 @@
+import { t } from '../lib/i18n.ts';
+
 /** A group as nesting sees it: its id and the groups directly inside it. */
 export interface NestedGroup {
   id: number;
@@ -25,8 +27,8 @@ export function groupsInside(groups: NestedGroup[], id: number): Set<number> {
  * refuses both too; this only explains it before anyone tries.
  */
 export function nestingRefusal(groups: NestedGroup[], container: number, candidate: number): string | null {
-  if (candidate === container) return 'this group';
-  if (groupsInside(groups, candidate).has(container)) return 'already contains this group';
+  if (candidate === container) return t('this group');
+  if (groupsInside(groups, candidate).has(container)) return t('already contains this group');
 
   return null;
 }

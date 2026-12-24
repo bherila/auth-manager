@@ -27,7 +27,9 @@ class AccessInvitationMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: $this->registration ? "Finish signing up for {$this->applicationName}" : "You're invited to {$this->applicationName}");
+        return new Envelope(subject: $this->registration
+            ? __('Finish signing up for :application', ['application' => $this->applicationName])
+            : __("You're invited to :application", ['application' => $this->applicationName]));
     }
 
     public function content(): Content

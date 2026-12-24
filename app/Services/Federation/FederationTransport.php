@@ -14,7 +14,7 @@ final class FederationTransport implements OAuthHttpTransport
     {
         return $request->withoutRedirecting()->afterResponse(static function (Response $response): void {
             if ($response->serverError() || $response->status() === 429) {
-                throw new ServiceUnavailableHttpException(60, 'The identity provider is temporarily unavailable.');
+                throw new ServiceUnavailableHttpException(60, __('The identity provider is temporarily unavailable.'));
             }
         });
     }

@@ -3,6 +3,7 @@ import { useId } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { t } from '@/lib/i18n';
 
 import type { DirectoryQuery, DirectoryStatus, Pagination } from './query';
 import { rangeLabel } from './query';
@@ -23,10 +24,10 @@ interface PeopleListProps {
 }
 
 const STATUS_LABELS: Record<DirectoryStatus, string> = {
-  '': 'All people',
-  active: 'Active',
-  disabled: 'Inactive',
-  administrators: 'Provider administrators',
+  '': t('All people'),
+  active: t('Active'),
+  disabled: t('Inactive'),
+  administrators: t('Provider administrators'),
 };
 
 /** The master list: search, filter and one compact row per person, a page at a time. */
@@ -39,13 +40,13 @@ export function PeopleList({
   return (
     <div className="space-y-3">
       <div className="space-y-1">
-        <Label htmlFor={`${id}-search`}>Search people</Label>
-        <Input id={`${id}-search`} type="search" value={searchText} maxLength={255} placeholder="Name, email or subject"
+        <Label htmlFor={`${id}-search`}>{t('Search people')}</Label>
+        <Input id={`${id}-search`} type="search" value={searchText} maxLength={255} placeholder={t('Name, email or subject')}
           autoComplete="off" onChange={(event) => onSearchText(event.target.value)} data-test="admin-directory-search" />
       </div>
       <div className="grid grid-cols-2 gap-2">
         <div className="space-y-1">
-          <Label htmlFor={`${id}-status`}>Status</Label>
+          <Label htmlFor={`${id}-status`}>{t('Status')}</Label>
           <select id={`${id}-status`} className={selectClass} value={query.status}
             onChange={(event) => onQuery({ status: event.target.value as DirectoryStatus, page: 1 })}>
             {(Object.keys(STATUS_LABELS) as DirectoryStatus[]).map((status) => (
@@ -54,21 +55,21 @@ export function PeopleList({
           </select>
         </div>
         <div className="space-y-1">
-          <Label htmlFor={`${id}-group`}>Group</Label>
+          <Label htmlFor={`${id}-group`}>{t('Group')}</Label>
           <select id={`${id}-group`} className={selectClass} value={query.group === null ? '' : String(query.group)}
             onChange={(event) => onQuery({ group: event.target.value === '' ? null : Number(event.target.value), page: 1 })}>
-            <option value="">Any group</option>
+            <option value="">{t('Any group')}</option>
             {groups.map((group) => <option key={group.id} value={String(group.id)}>{group.name}</option>)}
           </select>
         </div>
       </div>
 
       <p className="text-muted-foreground text-xs" role="status" aria-live="polite" data-test="admin-directory-count">
-        {loading ? 'Loading people…' : rangeLabel(pagination, people.length)}
+        {loading ? t('Loading people…') : rangeLabel(pagination, people.length)}
       </p>
 
       <ul className="divide-border border-border max-h-[70vh] divide-y overflow-y-auto rounded-md border" aria-busy={loading}
-        aria-label="People" data-test="admin-directory-people">
+        aria-label={t('People')} data-test="admin-directory-people">
         {loading && people.length === 0
           ? Array.from({ length: 6 }, (_, index) => (
             <li key={index} aria-hidden="true" className="space-y-1 p-3">
@@ -81,12 +82,12 @@ export function PeopleList({
 
             return (
               <li key={person.id}>
-                <button type="button" onClick={() => onSelect(person)} aria-current={selected ? 'true' : undefined}
-                  className={`hover:bg-accent focus-visible:ring-ring/50 flex w-full items-center gap-3 px-3 py-2 text-left outline-none focus-visible:ring-[3px] ${selected ? 'bg-accent' : ''}`}
+                <button type="button" id={`person-${person.id}`} onClick={() => onSelect(person)} aria-current={selected ? 'true' : undefined}
+                  className={`hover:bg-accent focus-visible:ring-ring/50 flex w-full items-center gap-3 px-3 py-2 text-start outline-none focus-visible:ring-[3px] ${selected ? 'bg-accent' : ''}`}
                   data-test="admin-directory-person">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{person.name}</span>
-                    <span className="text-muted-foreground block truncate text-xs">{person.email}{person.email_verified ? '' : ' · not confirmed'}</span>
+                    <span className="text-muted-foreground block truncate text-xs">{person.email}{person.email_verified ? '' : ` · ${t('Not confirmed')}`}</span>
                   </span>
                   <StatusPill user={person} />
                 </button>
@@ -95,15 +96,15 @@ export function PeopleList({
           })}
       </ul>
 
-      <nav aria-label="People pages" className="flex items-center justify-between gap-2">
+      <nav aria-label={t('People pages')} className="flex items-center justify-between gap-2">
         <Button type="button" variant="outline" size="sm" disabled={loading || pagination.page <= 1}
           onClick={() => onQuery({ page: pagination.page - 1 })}>
-          Previous
+          {t('Previous')}
         </Button>
-        <span className="text-muted-foreground text-xs">Page {pagination.page} of {Math.max(pagination.last_page, 1)}</span>
+        <span className="text-muted-foreground text-xs">{t('Page :page of :last', { page: pagination.page, last: Math.max(pagination.last_page, 1) })}</span>
         <Button type="button" variant="outline" size="sm" disabled={loading || pagination.page >= pagination.last_page}
           onClick={() => onQuery({ page: pagination.page + 1 })}>
-          Next
+          {t('Next')}
         </Button>
       </nav>
     </div>

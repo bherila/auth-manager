@@ -83,7 +83,7 @@ final class OAuthAuthorizationController extends AuthorizationController
             $registered = $authRequest->getClient()->getRedirectUri();
             $uri = is_array($registered) ? ($registered[0] ?? null) : $registered;
         }
-        abort_unless(is_string($uri) && $uri !== '', 403, $refused->getMessage());
+        abort_unless(is_string($uri) && $uri !== '', 403, __($refused->getMessage()));
 
         return redirect()->away($uri.(str_contains($uri, '?') ? '&' : '?').http_build_query(array_filter([
             'error' => 'access_denied',

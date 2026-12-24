@@ -68,6 +68,7 @@ final class EmergencyAccessGuard
      * administrator able to sign in locally.
      *
      * @param  Collection<int, User>  $users
+     * @param  'demoted'|'disabled'|'deleted'|'removed'  $action
      */
     public function preserve(Collection $users, User $target, string $action): void
     {
@@ -77,7 +78,12 @@ final class EmergencyAccessGuard
         $local = $this->localAdministrators($users);
         if ($local->contains(static fn (User $user): bool => $user->getKey() === $target->getKey())
             && $local->count() <= 1) {
-            throw ValidationException::withMessages(['user' => "The last designated emergency-access administrator cannot be {$action} while a required sign-in rule exists."]);
+            throw ValidationException::withMessages(['user' => match ($action) {
+                'demoted' => __('The last designated emergency-access administrator cannot be demoted while a required sign-in rule exists.'),
+                'disabled' => __('The last designated emergency-access administrator cannot be disabled while a required sign-in rule exists.'),
+                'deleted' => __('The last designated emergency-access administrator cannot be deleted while a required sign-in rule exists.'),
+                default => __('The last designated emergency-access administrator cannot be removed while a required sign-in rule exists.'),
+            }]);
         }
     }
 }

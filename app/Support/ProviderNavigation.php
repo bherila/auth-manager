@@ -36,29 +36,29 @@ final class ProviderNavigation
         }
 
         $you = [
-            $this->item($request, 'home', 'Your applications', 'auth-manager.applications', 'layout-grid', ['auth-manager.applications', 'auth-manager.home']),
-            $this->item($request, 'account', 'Account and security', 'auth-manager.settings.account', 'circle-user', ['auth-manager.settings.*', 'auth-manager.api-tokens.*', 'auth-manager.agents.connections']),
+            $this->item($request, 'home', __('Your applications'), 'auth-manager.applications', 'layout-grid', ['auth-manager.applications', 'auth-manager.home']),
+            $this->item($request, 'account', __('Account and security'), 'auth-manager.settings.account', 'circle-user', ['auth-manager.settings.*', 'auth-manager.api-tokens.*', 'auth-manager.agents.connections']),
         ];
         if (config('delegated-access.enabled') && config('application-registry.launch_enabled')) {
-            $you[] = $this->item($request, 'application-access', 'Application access', 'auth-manager.applications.manage', 'key-round', ['auth-manager.applications.manage', 'auth-manager.applications.access*']);
+            $you[] = $this->item($request, 'application-access', __('Application access'), 'auth-manager.applications.manage', 'key-round', ['auth-manager.applications.manage', 'auth-manager.applications.access*']);
         }
-        $sections = [['label' => 'You', 'items' => $you]];
+        $sections = [['label' => __('You'), 'items' => $you]];
 
         if ($user->hasRole('admin')) {
             $groups = $request->routeIs('auth-manager.admin.users') && $request->query('tab') === 'groups';
-            $sections[] = ['label' => 'People', 'items' => [
-                [...$this->item($request, 'people', 'People', 'auth-manager.admin.users', 'users', ['auth-manager.admin.users']), 'active' => $request->routeIs('auth-manager.admin.users') && ! $groups],
-                [...$this->item($request, 'groups', 'Groups', 'auth-manager.admin.users', 'users-round', []), 'href' => route('auth-manager.admin.users', ['tab' => 'groups']), 'active' => $groups],
+            $sections[] = ['label' => __('People'), 'items' => [
+                [...$this->item($request, 'people', __('People'), 'auth-manager.admin.users', 'users', ['auth-manager.admin.users']), 'active' => $request->routeIs('auth-manager.admin.users') && ! $groups],
+                [...$this->item($request, 'groups', __('Groups'), 'auth-manager.admin.users', 'users-round', []), 'href' => route('auth-manager.admin.users', ['tab' => 'groups']), 'active' => $groups],
             ]];
-            $sections[] = ['label' => 'Applications', 'items' => [
-                $this->item($request, 'applications', 'Applications', 'auth-manager.admin.applications', 'app-window', ['auth-manager.admin.applications']),
-                $this->item($request, 'api-clients', 'API clients', 'auth-manager.admin.api-clients', 'plug', ['auth-manager.admin.api-clients*', 'auth-manager.admin.users.api-access']),
-                $this->item($request, 'federation', 'Federation', 'auth-manager.admin.federation', 'share-2', ['auth-manager.admin.federation']),
+            $sections[] = ['label' => __('Applications'), 'items' => [
+                $this->item($request, 'applications', __('Applications'), 'auth-manager.admin.applications', 'app-window', ['auth-manager.admin.applications']),
+                $this->item($request, 'api-clients', __('API clients'), 'auth-manager.admin.api-clients', 'plug', ['auth-manager.admin.api-clients*', 'auth-manager.admin.users.api-access']),
+                $this->item($request, 'federation', __('Federation'), 'auth-manager.admin.federation', 'share-2', ['auth-manager.admin.federation']),
             ]];
-            $sections[] = ['label' => 'Activity', 'items' => [
-                $this->item($request, 'audit-log', 'Audit log', 'auth-manager.admin.audit-log', 'scroll-text', ['auth-manager.admin.audit-log']),
-                $this->item($request, 'identity-lifecycle', 'Identity lifecycle', 'auth-manager.admin.identity-lifecycle', 'rotate-ccw-clock', ['auth-manager.admin.identity-lifecycle']),
-                [...$this->item($request, 'mail-delivery', 'Mail delivery', 'auth-manager.admin.mail-delivery', 'mail', ['auth-manager.admin.mail-delivery']), 'count' => $this->bouncedMail()],
+            $sections[] = ['label' => __('Activity'), 'items' => [
+                $this->item($request, 'audit-log', __('Audit log'), 'auth-manager.admin.audit-log', 'scroll-text', ['auth-manager.admin.audit-log']),
+                $this->item($request, 'identity-lifecycle', __('Identity lifecycle'), 'auth-manager.admin.identity-lifecycle', 'rotate-ccw-clock', ['auth-manager.admin.identity-lifecycle']),
+                [...$this->item($request, 'mail-delivery', __('Mail delivery'), 'auth-manager.admin.mail-delivery', 'mail', ['auth-manager.admin.mail-delivery']), 'count' => $this->bouncedMail()],
             ]];
         }
 

@@ -1,3 +1,5 @@
+import { t } from '@/lib/i18n';
+
 import { LOGIN_DOM, loginEl } from './login-dom';
 
 /**
@@ -12,9 +14,9 @@ export function enhancePasswordToggle(): void {
 
   const render = (visible: boolean): void => {
     input.type = visible ? 'text' : 'password';
-    toggle.setAttribute('aria-pressed', visible ? 'true' : 'false');
-    toggle.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
-    toggle.textContent = visible ? 'Hide' : 'Show';
+    // The name says what the button does, so it carries no pressed state that would contradict it.
+    toggle.setAttribute('aria-label', visible ? t('Hide password') : t('Show password'));
+    toggle.textContent = visible ? t('Hide') : t('Show');
   };
 
   toggle.addEventListener('click', () => {

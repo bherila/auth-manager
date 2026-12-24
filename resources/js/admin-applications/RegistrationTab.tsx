@@ -8,24 +8,26 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
+import { t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-nodes';
 import { webUrl } from '@/lib/safe-url';
 
 import { AppIcon } from './AppIcon';
 import type { IconCandidate, IconSource, RegisteredApplication, RegistryResponse } from './types';
 
 const SOURCE_TEXT: Record<IconSource, string> = {
-  upload: 'Uploaded by an administrator',
-  site: 'Imported from the application\'s site',
-  url: 'A custom address',
-  application: 'Published by the application',
+  upload: t('Uploaded by an administrator'),
+  site: t("Imported from the application's site"),
+  url: t('A custom address'),
+  application: t('Published by the application'),
 };
 
 const KIND_TEXT: Record<string, string> = {
-  'apple-touch-icon': 'Apple touch icon',
-  'apple-touch-icon-precomposed': 'Apple touch icon',
-  manifest: 'Web app manifest',
-  icon: 'Page icon',
-  'shortcut icon': 'Page icon',
+  'apple-touch-icon': t('Apple touch icon'),
+  'apple-touch-icon-precomposed': t('Apple touch icon'),
+  manifest: t('Web app manifest'),
+  icon: t('Page icon'),
+  'shortcut icon': t('Page icon'),
   conventional: '/apple-touch-icon.png',
 };
 
@@ -73,13 +75,13 @@ function IconPanel({ application, lookupEnabled, onSaved, onError }: IconPanelPr
     if (chosen === undefined) return;
     const body = new FormData();
     body.append('icon', chosen);
-    void run(() => fetchWrapper.post(`${base}/upload`, body), 'The icon was uploaded.');
+    void run(() => fetchWrapper.post(`${base}/upload`, body), t('The icon was uploaded.'));
     if (file.current !== null) file.current.value = '';
   }
 
   function saveUrl(event: FormEvent): void {
     event.preventDefault();
-    void run(() => fetchWrapper.put(base, { url: custom.trim() }), 'The icon address was saved.');
+    void run(() => fetchWrapper.put(base, { url: custom.trim() }), t('The icon address was saved.'));
   }
 
   const administratorChose = application.icon_source === 'upload' || application.icon_source === 'url' || application.icon_source === 'site';
@@ -89,75 +91,75 @@ function IconPanel({ application, lookupEnabled, onSaved, onError }: IconPanelPr
       <div className="flex items-start gap-4">
         <AppIcon application={application} size="lg" />
         <div className="min-w-0 flex-1">
-          <h3 id="icon-heading" className="font-semibold">Icon</h3>
+          <h3 id="icon-heading" className="font-semibold">{t('Icon')}</h3>
           <p className="text-muted-foreground text-sm">
-            {application.icon_source === null ? 'No icon: launchers show a tinted placeholder.' : SOURCE_TEXT[application.icon_source]}
+            {application.icon_source === null ? t('No icon: launchers show a tinted placeholder.') : SOURCE_TEXT[application.icon_source]}
           </p>
           {application.icon_publisher ? (
             <p className="text-muted-foreground mt-1 text-xs">
               {administratorChose
-                ? `${application.name} may publish its own icon, but yours wins until you remove it.`
-                : `${application.name} publishes its own icon. Choosing one here replaces it and stops further updates from the application.`}
+                ? t(':application may publish its own icon, but yours wins until you remove it.', { application: application.name })
+                : t(':application publishes its own icon. Choosing one here replaces it and stops further updates from the application.', { application: application.name })}
             </p>
           ) : null}
         </div>
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <input ref={file} type="file" accept="image/png,image/jpeg,image/gif,image/webp" className="sr-only" id={`${application.key}-icon-file`}
+        <input ref={file} type="file" accept="image/png,image/jpeg,image/gif,image/webp" className="hidden"
           onChange={(event) => upload(event.target.files)} />
-        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => file.current?.click()}><ImageUp /> Upload…</Button>
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => file.current?.click()}><ImageUp /> {t('Upload…')}</Button>
         {lookupEnabled ? (
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void lookup()}><Search /> Find on {new URL(application.launch_url).host}</Button>
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void lookup()}><Search /> {t('Find on :site', { site: new URL(application.launch_url).host })}</Button>
         ) : null}
         {application.icon_url !== null ? (
           <Button type="button" variant="ghost" size="sm" disabled={busy}
             onClick={() => void (async () => {
-              if (await confirm({ title: `Remove ${application.name}'s icon?`, description: 'Launchers show the colored window glyph instead.', confirmLabel: 'Remove icon', destructive: true })) {
-                await run(() => fetchWrapper.delete(base, {}), 'The icon was removed.');
+              if (await confirm({ title: t('Remove the icon of :application?', { application: application.name }), description: t('Launchers show the colored window glyph instead.'), confirmLabel: t('Remove icon'), destructive: true })) {
+                await run(() => fetchWrapper.delete(base, {}), t('The icon was removed.'));
               }
             })()}>
-            <Trash2 /> Remove
+            <Trash2 /> {t('Remove')}
           </Button>
         ) : null}
       </div>
-      <p className="text-muted-foreground text-xs">PNG, JPEG, GIF or WebP up to 1 MB. Uploads and imports are fitted to a square and served from this provider.</p>
+      <p className="text-muted-foreground text-xs">{t('PNG, JPEG, GIF or WebP up to 1 MB. Uploads and imports are fitted to a square and served from this provider.')}</p>
 
       {candidates !== null ? (
         <div className="space-y-2" data-test="admin-icon-candidates">
-          <p className="text-sm font-medium">Icons the site declares</p>
+          <p className="text-sm font-medium">{t('Icons the site declares')}</p>
           {candidates.length === 0 ? (
-            <p className="text-muted-foreground text-sm">The site declares no icon this provider can use.</p>
+            <p className="text-muted-foreground text-sm">{t('The site declares no icon this provider can use.')}</p>
           ) : (
             <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="list">
               {candidates.map((candidate) => (
                 <li key={candidate.url}>
                   <button type="button" disabled={busy} title={candidate.url}
                     className="border-border hover:bg-accent flex w-full flex-col items-center gap-2 rounded-lg border p-3 text-center text-xs disabled:opacity-50"
-                    onClick={() => void run(() => fetchWrapper.post(`${base}/import`, { url: candidate.url }), 'The icon was imported from the site.')}>
+                    onClick={() => void run(() => fetchWrapper.post(`${base}/import`, { url: candidate.url }), t('The icon was imported from the site.'))}>
                     <span className="bg-muted flex size-14 items-center justify-center overflow-hidden rounded-xl">
                       <img src={webUrl(candidate.url)} alt="" width={56} height={56} referrerPolicy="no-referrer" loading="lazy" className="size-full object-contain"
                         onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }} />
                     </span>
                     <span className="font-medium">{KIND_TEXT[candidate.kind] ?? candidate.kind}</span>
-                    <span className="text-muted-foreground">{candidate.sizes ?? 'size not declared'}</span>
+                    <span className="text-muted-foreground">{candidate.sizes ?? t('Size not declared')}</span>
                   </button>
                 </li>
               ))}
             </ul>
           )}
-          <Button type="button" variant="ghost" size="sm" onClick={() => setCandidates(null)}>Close</Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setCandidates(null)}>{t('Close')}</Button>
         </div>
       ) : null}
 
       <form className="flex flex-wrap items-end gap-2" onSubmit={saveUrl}>
         <div className="min-w-64 flex-1 space-y-1">
-          <Label htmlFor={`${application.key}-icon-url`}><Link2 className="mr-1 inline size-3.5" aria-hidden="true" />Custom address</Label>
+          <Label htmlFor={`${application.key}-icon-url`}><Link2 className="me-1 inline size-3.5" aria-hidden="true" />{t('Custom address')}</Label>
           <Input id={`${application.key}-icon-url`} type="url" inputMode="url" placeholder="https://cdn.example.test/icon.png" maxLength={2048}
             value={custom} onChange={(event) => setCustom(event.target.value)} />
         </div>
-        <Button type="submit" variant="outline" size="sm" disabled={busy || custom.trim() === ''}>Use this address</Button>
-        <p className="text-muted-foreground w-full text-xs">Linked, not copied: browsers load it from that address. HTTPS only, without a query.</p>
+        <Button type="submit" variant="outline" size="sm" disabled={busy || custom.trim() === ''}>{t('Use this address')}</Button>
+        <p className="text-muted-foreground w-full text-xs">{t('Linked, not copied: browsers load it from that address. HTTPS only, without a query.')}</p>
       </form>
     </section>
   );
@@ -186,9 +188,9 @@ export function RegistrationTab({ application, registry, onSaved, onError }: Reg
   async function save(event: FormEvent): Promise<void> {
     event.preventDefault();
     if (application.enabled && !enabled && !(await confirm({
-      title: `Disable ${application.name}?`,
-      description: 'It leaves every launcher, and the provider stops launching it.',
-      confirmLabel: 'Disable application',
+      title: t('Disable :application?', { application: application.name }),
+      description: t('It leaves every launcher, and the provider stops launching it.'),
+      confirmLabel: t('Disable application'),
       destructive: true,
     }))) return;
     setBusy(true);
@@ -196,7 +198,7 @@ export function RegistrationTab({ application, registry, onSaved, onError }: Reg
       const response = await fetchWrapper.put(appPath(`/api/admin/applications/${application.id}`), {
         name, launch_url: launchUrl, enabled, client_ids: clientIds,
       }) as { application: Partial<RegisteredApplication> };
-      await onSaved({ ...application, ...response.application }, 'The registration was saved. Anyone who already held a newly mapped client keeps it through a person entry on the access list.');
+      await onSaved({ ...application, ...response.application }, t('The registration was saved. Anyone who already held a newly mapped client keeps it through a person entry on the access list.'));
     } catch (caught) {
       onError(errorText(caught));
     } finally {
@@ -214,28 +216,28 @@ export function RegistrationTab({ application, registry, onSaved, onError }: Reg
         onSaved={(icon, message) => onSaved({ ...application, icon_url: icon.url, icon_source: icon.source }, message)} />
 
       <form className="border-border space-y-4 rounded-xl border p-5" onSubmit={(event) => void save(event)}>
-        <h3 className="font-semibold">Registration</h3>
+        <h3 className="font-semibold">{t('Registration')}</h3>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1">
-            <Label htmlFor={`${application.key}-key`}>Key</Label>
+            <Label htmlFor={`${application.key}-key`}>{t('Key')}</Label>
             <Input id={`${application.key}-key`} value={application.key} readOnly disabled className="font-mono" />
           </div>
           <div className="space-y-1">
-            <Label htmlFor={`${application.key}-name`}>Name</Label>
+            <Label htmlFor={`${application.key}-name`}>{t('Name')}</Label>
             <Input id={`${application.key}-name`} required maxLength={255} value={name} onChange={(event) => setName(event.target.value)} />
           </div>
           <div className="space-y-1 sm:col-span-2">
-            <Label htmlFor={`${application.key}-launch`}><Globe className="mr-1 inline size-3.5" aria-hidden="true" />Launch URL</Label>
+            <Label htmlFor={`${application.key}-launch`}><Globe className="me-1 inline size-3.5" aria-hidden="true" />{t('Launch URL')}</Label>
             <Input id={`${application.key}-launch`} type="url" required maxLength={2048} value={launchUrl} onChange={(event) => setLaunchUrl(event.target.value)} />
           </div>
         </div>
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /> Enabled: shown in launchers and launched by the provider
+          <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /> {t('Enabled: shown in launchers and launched by the provider')}
         </label>
         <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">OAuth clients</legend>
+          <legend className="text-sm font-medium">{t('OAuth clients')}</legend>
           {registry.clients.length === 0 ? (
-            <p className="text-muted-foreground text-sm">No eligible clients.</p>
+            <p className="text-muted-foreground text-sm">{t('No eligible clients.')}</p>
           ) : (
             <ul className="border-border divide-border max-h-56 divide-y overflow-y-auto rounded-md border text-sm">
               {registry.clients.map((client) => (
@@ -250,11 +252,11 @@ export function RegistrationTab({ application, registry, onSaved, onError }: Reg
             </ul>
           )}
           {unavailable.map((id) => (
-            <p key={id} className="text-destructive text-sm">Client <span className="font-mono">{id.slice(0, 8)}</span> is no longer eligible. Saving removes this mapping.</p>
+            <p key={id} className="text-destructive text-sm">{tx('Client :client is no longer eligible. Saving removes this mapping.', { client: <span className="font-mono">{id.slice(0, 8)}</span> })}</p>
           ))}
-          <p className="text-muted-foreground text-xs">Registration never creates a client. The access list decides who may sign in to every mapped client; people already holding a newly mapped client get a person entry, so nobody loses access.</p>
+          <p className="text-muted-foreground text-xs">{t('Registration never creates a client. The access list decides who may sign in to every mapped client; people already holding a newly mapped client get a person entry, so nobody loses access.')}</p>
         </fieldset>
-        <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save registration'}</Button>
+        <Button type="submit" disabled={busy}>{busy ? t('Saving…') : t('Save registration')}</Button>
       </form>
     </div>
   );
@@ -294,26 +296,26 @@ export function NewApplicationForm({ registry, onCreated, onCancel, onError }: N
   return (
     <form className="border-border space-y-4 rounded-xl border p-5" onSubmit={(event) => void create(event)}>
       <div>
-        <h2 className="text-lg font-semibold">Register an application</h2>
-        <p className="text-muted-foreground text-sm">Registration does not create OAuth clients or change application permissions. Its access list starts with everyone who already holds one of its clients; add Everyone, Authenticated Users or groups on the Security tab.</p>
+        <h2 className="text-lg font-semibold">{t('Register an application')}</h2>
+        <p className="text-muted-foreground text-sm">{t('Registration does not create OAuth clients or change application permissions. Its access list starts with everyone who already holds one of its clients; add Everyone, Authenticated Users or groups on the Security tab.')}</p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1">
-          <Label htmlFor="new-application-key">Key</Label>
+          <Label htmlFor="new-application-key">{t('Key')}</Label>
           <Input id="new-application-key" required className="font-mono" placeholder="example-app" value={key} onChange={(event) => setKey(event.target.value)} />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="new-application-name">Name</Label>
+          <Label htmlFor="new-application-name">{t('Name')}</Label>
           <Input id="new-application-name" required maxLength={255} value={name} onChange={(event) => setName(event.target.value)} />
         </div>
         <div className="space-y-1 sm:col-span-2">
-          <Label htmlFor="new-application-launch">Launch URL</Label>
+          <Label htmlFor="new-application-launch">{t('Launch URL')}</Label>
           <Input id="new-application-launch" type="url" required placeholder="https://app.example.test/" value={launchUrl} onChange={(event) => setLaunchUrl(event.target.value)} />
         </div>
       </div>
       {registry.clients.length > 0 ? (
         <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">OAuth clients</legend>
+          <legend className="text-sm font-medium">{t('OAuth clients')}</legend>
           <ul className="border-border divide-border max-h-48 divide-y overflow-y-auto rounded-md border text-sm">
             {registry.clients.map((client) => (
               <li key={client.id}>
@@ -328,8 +330,8 @@ export function NewApplicationForm({ registry, onCreated, onCancel, onError }: N
         </fieldset>
       ) : null}
       <div className="flex gap-2">
-        <Button type="submit" disabled={busy}>{busy ? 'Registering…' : 'Register'}</Button>
-        <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
+        <Button type="submit" disabled={busy}>{busy ? t('Registering…') : t('Register')}</Button>
+        <Button type="button" variant="outline" onClick={onCancel}>{t('Cancel')}</Button>
       </div>
     </form>
   );

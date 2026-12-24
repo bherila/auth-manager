@@ -109,10 +109,10 @@ final class AuditLogController extends Controller
         $to = isset($input['to']) ? CarbonImmutable::parse($input['to']) : CarbonImmutable::today();
         $from = isset($input['from']) ? CarbonImmutable::parse($input['from']) : $to->subDays(6);
         if ($from->greaterThan($to)) {
-            throw ValidationException::withMessages(['from' => 'The start date must be on or before the end date.']);
+            throw ValidationException::withMessages(['from' => __('The start date must be on or before the end date.')]);
         }
         if ($from->diffInDays($to) >= self::MAX_DAYS) {
-            throw ValidationException::withMessages(['from' => 'Search at most '.self::MAX_DAYS.' days at a time.']);
+            throw ValidationException::withMessages(['from' => __('Search at most :count days at a time.', ['count' => self::MAX_DAYS])]);
         }
 
         return [

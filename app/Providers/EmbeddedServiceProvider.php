@@ -20,17 +20,21 @@ use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Http\Middleware\EnterEmbeddedContext;
 use BWH\AuthManager\Http\Middleware\IdentityResponseIssuer;
 use BWH\AuthManager\Http\Middleware\PreventEmbeddedRequestForgery;
+use BWH\AuthManager\Http\Middleware\SetLocale;
 use BWH\AuthManager\Routing\ProviderRoutes;
 use BWH\AuthManager\Services\ApiAuthorization\AgentAccess;
+use BWH\AuthManager\Support\Locales;
 use BWH\AuthManager\Support\Mount;
 use BWH\Ui\UiServiceProvider;
 use Illuminate\Console\Events\CommandFinished;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Foundation\CachesConfiguration;
 use Illuminate\Contracts\Foundation\CachesRoutes;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
+use Illuminate\Contracts\Translation\Loader;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Exceptions\Handler;
@@ -44,6 +48,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
+use Illuminate\Translation\FileLoader;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 use Laravel\Passport\PassportServiceProvider;
 use Throwable;
@@ -76,6 +81,33 @@ final class EmbeddedServiceProvider extends ServiceProvider
         $this->app->register(PassportServiceProvider::class);
         $this->app->register(UiServiceProvider::class);
         $this->app->register(AppServiceProvider::class);
+        $this->registerTranslations();
+        EncryptCookies::except(Locales::COOKIE);
+    }
+
+    /**
+     * The package's language files (docs/localization.md), read before the host's, so a host's own
+     * translation of a sentence wins. Laravel's own messages come with the same files: a host
+     * without them would answer a form in the person's language but refuse it in English.
+     */
+    private function registerTranslations(): void
+    {
+        $this->app->extend('translation.loader', static function (Loader $loader, Application $app): Loader {
+            if ($loader::class !== FileLoader::class) {
+                $loader->addJsonPath(Mount::packagePath('resources/lang'));
+
+                return $loader;
+            }
+            $extended = new FileLoader($app->make('files'), [Mount::packagePath('resources/lang'), ...$loader->paths()]);
+            foreach ($loader->jsonPaths() as $path) {
+                $extended->addJsonPath($path);
+            }
+            foreach ($loader->namespaces() as $namespace => $path) {
+                $extended->addNamespace($namespace, $path);
+            }
+
+            return $extended;
+        });
     }
 
     public function boot(): void
@@ -114,6 +146,7 @@ final class EmbeddedServiceProvider extends ServiceProvider
             StartSession::class,
             AuthenticateBrowserSession::class,
             ShareErrorsFromSession::class,
+            SetLocale::class,
             PreventEmbeddedRequestForgery::class,
             SubstituteBindings::class,
             EnsureCredentialVersion::class,
@@ -124,6 +157,9 @@ final class EmbeddedServiceProvider extends ServiceProvider
         $kernel = $this->app->make(HttpKernel::class);
         if (method_exists($kernel, 'prependToMiddlewarePriority')) {
             $kernel->prependToMiddlewarePriority(EnterEmbeddedContext::class);
+        }
+        if (method_exists($kernel, 'addToMiddlewarePriorityAfter')) {
+            $kernel->addToMiddlewarePriorityAfter(ShareErrorsFromSession::class, SetLocale::class);
         }
     }
 

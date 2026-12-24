@@ -664,7 +664,7 @@ class AccessInvitationTest extends TestCase
         $link = $this->inviteAndGetLink('disabled@example.test');
         $this->signOutLocally();
 
-        $this->get($link)->assertOk()->assertSee('can\'t sign in, so it can\'t accept', false);
+        $this->get($link)->assertOk()->assertSee('can\'t sign in, so it can\'t accept');
         $this->post($link.'/accept', ['name' => 'Someone', 'password' => 'a-new-password-example', 'password_confirmation' => 'a-new-password-example'])->assertRedirect($link);
 
         $this->assertTrue(AccessInvitation::query()->firstOrFail()->isPending());
@@ -692,7 +692,7 @@ class AccessInvitationTest extends TestCase
         $this->signIn($this->inviter);
         $this->get('/applications/example-app/access')->assertOk()
             ->assertSee('Accepted; roles not applied')
-            ->assertSee('the inviter can no longer give this access');
+            ->assertSee('The inviter can no longer give this access');
     }
 
     public function test_roles_are_not_applied_when_the_inviter_is_disabled_or_writes_are_off(): void
@@ -912,7 +912,7 @@ class AccessInvitationTest extends TestCase
         $mail(OutboundMailMessage::STATE_BOUNCED, OutboundMailMessage::BOUNCE_HARD, '<i>550 no such user</i>');
 
         $this->get('/applications/example-app/access')->assertOk()
-            ->assertSee('Bounced')->assertSee('hard bounce: the address does not accept mail')
+            ->assertSee('Bounced')->assertSee('The invitation email did not arrive: the address does not accept mail.')
             ->assertSee('&lt;i&gt;550 no such user&lt;/i&gt;', false)->assertDontSee('<i>550 no such user</i>', false);
 
         // A newer message replaces it: nothing is known about that one yet.
@@ -946,7 +946,7 @@ class AccessInvitationTest extends TestCase
         }
 
         $page = $this->get('/applications/example-app/access')->assertOk()->assertSee('still-pending@example.test');
-        $this->assertSame(51, substr_count($page->getContent(), '@example.test</span>,'));
+        $this->assertSame(51, substr_count($page->getContent(), '@example.test</strong>, invited by'));
         $page->assertSee('old-54@example.test')->assertDontSee('old-4@example.test');
     }
 

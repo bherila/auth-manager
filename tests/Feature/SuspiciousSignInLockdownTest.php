@@ -15,6 +15,7 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\OAuthTokenRevocationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use RuntimeException;
@@ -127,7 +128,7 @@ final class SuspiciousSignInLockdownTest extends TestCase
         Mail::assertNotSent(SuspiciousSignInNoticeMail::class);
         Mail::assertSent(SuspiciousSignInAlertMail::class, fn (SuspiciousSignInAlertMail $mail): bool => ! $mail->lockedDown);
         Mail::assertSent(SuspiciousSignInAlertMail::class, 2);
-        (new SuspiciousSignInAlertMail('owner@example.test', 'now', null, null, false))->assertSeeInText('it is still open');
+        (new SuspiciousSignInAlertMail('owner@example.test', now(), null, null, false))->assertSeeInText('it is still open');
     }
 
     public function test_an_event_without_an_account_and_attempt_is_ignored(): void
@@ -148,12 +149,12 @@ final class SuspiciousSignInLockdownTest extends TestCase
 
     public function test_both_mails_render_without_the_reset_link_when_reset_is_off(): void
     {
-        $notice = new SuspiciousSignInNoticeMail('Thu, Dec 10, 2026 3:00 PM UTC', null, null);
+        $notice = new SuspiciousSignInNoticeMail(Carbon::parse('2026-12-10 15:00'), null, null);
         $notice->assertSeeInHtml('signed you out everywhere');
         $notice->assertDontSeeInHtml('href=');
         $notice->assertSeeInText('please change it now.');
 
-        $alert = new SuspiciousSignInAlertMail('owner@example.test', 'Thu, Dec 10, 2026 3:00 PM UTC', '203.0.113.7', null);
+        $alert = new SuspiciousSignInAlertMail('owner@example.test', Carbon::parse('2026-12-10 15:00'), '203.0.113.7', null);
         $alert->assertSeeInHtml('owner@example.test');
         $alert->assertSeeInText('Browser: unknown');
     }

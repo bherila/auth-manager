@@ -25,6 +25,7 @@ use BWH\AuthManager\Http\Controllers\InvitationAgentController;
 use BWH\AuthManager\Http\Controllers\InviteCodeController;
 use BWH\AuthManager\Http\Controllers\LinkedIdentityAdminController;
 use BWH\AuthManager\Http\Controllers\LinkedIdentityController;
+use BWH\AuthManager\Http\Controllers\LocaleController;
 use BWH\AuthManager\Http\Controllers\LoginController;
 use BWH\AuthManager\Http\Controllers\MailDeliveryController;
 use BWH\AuthManager\Http\Controllers\ManagementController;
@@ -44,6 +45,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', HomeController::class)->name('home');
+Route::post('/language', LocaleController::class)->middleware('throttle:30,1,auth-manager.locale')->name('locale');
 
 Route::get('/login', [LoginController::class, 'show'])->name('login');
 Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:auth-manager.password-login');

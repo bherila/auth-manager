@@ -6,7 +6,7 @@ use BWH\AuthManager\Services\Federation\DomainRouting;
 use BWH\AuthManager\Services\Federation\EmailDomains;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
+use Tests\TestCase;
 
 /**
  * Domain matching for sign-in rules (docs/federation.md, "Domain matching"): issue #228, A15 and

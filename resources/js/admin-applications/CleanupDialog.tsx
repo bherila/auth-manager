@@ -8,6 +8,8 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t, tn } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-nodes';
 
 interface Props {
   name: string;
@@ -28,7 +30,6 @@ export function CleanupDialog({ name, base, disabled, onApplied, onError }: Prop
   const [preview, setPreview] = useState<Preview | null>(null);
   const [saving, setSaving] = useState(false);
   const count = preview?.people.length ?? 0;
-  const label = count === 1 ? '1 entry' : count + ' entries';
   const url = base + '/cleanup';
 
   useEffect(() => {
@@ -66,30 +67,32 @@ export function CleanupDialog({ name, base, disabled, onApplied, onError }: Prop
       setOpen(next);
     }}>
       <AlertDialogTrigger render={<Button type="button" variant="outline" size="sm" />} disabled={disabled}>
-        Clean up ACL
+        {t('Clean up ACL')}
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Clean up sign-in rules for {name}?</AlertDialogTitle>
+          <AlertDialogTitle>{t('Clean up sign-in rules for :application?', { application: name })}</AlertDialogTitle>
           <AlertDialogDescription>
-            {!preview ? 'Checking individual permissions…' : count === 0
-              ? 'No individual sign-in rules are redundant.'
-              : <><strong>{preview.coverage === 'everyone' ? 'Everyone' : 'Authenticated Users'}</strong> already covers these accounts. Removing individual sign-in rules preserves current access. If you remove the broader rule later, these people may lose access.</>}
+            {!preview ? t('Checking individual permissions…') : count === 0
+              ? t('No individual sign-in rules are redundant.')
+              : tx(':principal already covers these accounts. Removing individual sign-in rules preserves current access. If you remove the broader rule later, these people may lose access.', {
+                principal: <strong>{preview.coverage === 'everyone' ? t('Everyone') : t('Authenticated Users')}</strong>,
+              })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {preview && count > 0 && (
           <div className="space-y-2">
-            <p className="text-sm font-medium">{label} to remove</p>
+            <p className="text-sm font-medium">{tn(count, ':count entry to remove|:count entries to remove')}</p>
             <ul className="max-h-56 divide-y overflow-y-auto rounded-md border text-sm">
               {preview.people.map((email, i) => <li className="break-all px-3 py-2" key={i}>{email}</li>)}
             </ul>
-            <p className="text-muted-foreground text-xs">Denies, test logins, group rules, invitation permissions and administrator permissions stay in place.</p>
+            <p className="text-muted-foreground text-xs">{t('Denies, test logins, group rules, invitation permissions and administrator permissions stay in place.')}</p>
           </div>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={saving}>{preview && !count ? 'Close' : 'Cancel'}</AlertDialogCancel>
+          <AlertDialogCancel disabled={saving}>{preview && !count ? t('Close') : t('Cancel')}</AlertDialogCancel>
           {count > 0 && <AlertDialogAction variant="destructive" disabled={disabled || saving} onClick={() => void remove()}>
-            {saving ? 'Removing…' : 'Remove ' + label}
+            {saving ? t('Removing…') : tn(count, 'Remove :count entry|Remove :count entries')}
           </AlertDialogAction>}
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -26,7 +26,7 @@ final class InvitationAgentController
         } catch (\Throwable) {
             $ready = false;
         }
-        abort_unless($ready, 503, 'Invitation runtime unavailable. Check the build, Node and PHP process permissions.');
+        abort_unless($ready, 503, __('Invitation runtime unavailable. Check the build, Node and PHP process permissions.'));
 
         $token = $grant->issue($current, $application);
         $this->audit->record($request, $current, $current, 'invitation_agent_connected', ['application' => $application->key]);

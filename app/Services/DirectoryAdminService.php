@@ -147,10 +147,10 @@ class DirectoryAdminService
             $locked = $this->administrators->target($users, $target);
             $this->administrators->expectRevision($locked, $expectedRevision);
             if ($administrator && $locked->isTestLogin()) {
-                throw ValidationException::withMessages(['user' => 'Test logins cannot hold provider-administrator authority.']);
+                throw ValidationException::withMessages(['user' => __('Test logins cannot hold provider-administrator authority.')]);
             }
             if ($administrator && ! $locked->canLogin()) {
-                throw ValidationException::withMessages(['user' => 'Enable this account before granting provider-administrator authority.']);
+                throw ValidationException::withMessages(['user' => __('Enable this account before granting provider-administrator authority.')]);
             }
             if ($locked->hasRole('admin') === $administrator) {
                 return $locked;
@@ -222,7 +222,7 @@ class DirectoryAdminService
         return DB::transaction(function () use ($request, $actor, $target, $password): User {
             $locked = $this->lock($request, $actor, $target);
             if (app(FederationPolicy::class)->required($locked)) {
-                throw ValidationException::withMessages(['password' => 'This account requires upstream sign-in.']);
+                throw ValidationException::withMessages(['password' => __('This account requires upstream sign-in.')]);
             }
             $locked->password = $password;
             $this->administrators->invalidateAuthority($locked);
@@ -247,7 +247,7 @@ class DirectoryAdminService
             $locked = $this->administrators->target($users, $target);
             $this->administrators->expectRevision($locked, $expectedRevision);
             if ($locked->getKey() === $actor->getKey()) {
-                throw ValidationException::withMessages(['user' => 'Manage your own passkeys from your account settings.']);
+                throw ValidationException::withMessages(['user' => __('Manage your own passkeys from your account settings.')]);
             }
 
             $removed = PasskeyCredential::query()->where('user_id', $locked->getKey())->delete();
@@ -273,13 +273,13 @@ class DirectoryAdminService
         $locked = DB::transaction(fn (): User => $this->lock($request, $actor, $target), 3);
 
         if (! config('auth-manager.sign_in.password_reset')) {
-            throw ValidationException::withMessages(['user' => 'Self-service password reset is off on this instance. Set a temporary password instead.']);
+            throw ValidationException::withMessages(['user' => __('Self-service password reset is off on this instance. Set a temporary password instead.')]);
         }
         if (! $locked->canLogin()) {
-            throw ValidationException::withMessages(['user' => 'Re-enable this person before sending a recovery link.']);
+            throw ValidationException::withMessages(['user' => __('Re-enable this person before sending a recovery link.')]);
         }
         if (! app(LocalCredentialPolicy::class)->mayUseLocalCredentials($locked, $request)) {
-            throw ValidationException::withMessages(['user' => 'This account cannot hold a password, so there is nothing to recover by email.']);
+            throw ValidationException::withMessages(['user' => __('This account cannot hold a password, so there is nothing to recover by email.')]);
         }
 
         $failed = false;
@@ -299,10 +299,10 @@ class DirectoryAdminService
             });
 
         if ($status === Password::RESET_THROTTLED) {
-            throw ValidationException::withMessages(['user' => 'A recovery link was sent to this person moments ago. Wait a minute before sending another.']);
+            throw ValidationException::withMessages(['user' => __('A recovery link was sent to this person moments ago. Wait a minute before sending another.')]);
         }
         if ($status !== Password::RESET_LINK_SENT || $failed) {
-            throw ValidationException::withMessages(['user' => 'The recovery email could not be sent. Try again, or set a temporary password.']);
+            throw ValidationException::withMessages(['user' => __('The recovery email could not be sent. Try again, or set a temporary password.')]);
         }
 
         $this->audit->record($request, $actor, $locked, self::EVENT_RECOVERY_SENT);
@@ -322,13 +322,13 @@ class DirectoryAdminService
         $locked = DB::transaction(fn (): User => $this->lock($request, $actor, $target), 3);
 
         if (! $locked->canLogin()) {
-            throw ValidationException::withMessages(['user' => 'Re-enable this person before sending a confirmation link.']);
+            throw ValidationException::withMessages(['user' => __('Re-enable this person before sending a confirmation link.')]);
         }
         if ($locked->email_verified_at !== null) {
-            throw ValidationException::withMessages(['user' => 'This email address is already confirmed.']);
+            throw ValidationException::withMessages(['user' => __('This email address is already confirmed.')]);
         }
         if (! RateLimiter::attempt('directory-email-proof:'.$locked->getKey(), 1, static fn (): bool => true, 60)) {
-            throw ValidationException::withMessages(['user' => 'A confirmation link was sent to this person moments ago. Wait a minute before sending another.']);
+            throw ValidationException::withMessages(['user' => __('A confirmation link was sent to this person moments ago. Wait a minute before sending another.')]);
         }
 
         try {
@@ -338,7 +338,7 @@ class DirectoryAdminService
             report($exception);
             RateLimiter::clear('directory-email-proof:'.$locked->getKey());
 
-            throw ValidationException::withMessages(['user' => 'The confirmation email could not be sent. Try again later.']);
+            throw ValidationException::withMessages(['user' => __('The confirmation email could not be sent. Try again later.')]);
         }
 
         $this->audit->record($request, $actor, $locked, self::EVENT_EMAIL_PROOF_SENT);
@@ -428,7 +428,7 @@ class DirectoryAdminService
 
         if (count($found) !== count($requested)) {
             throw ValidationException::withMessages([
-                'client_ids' => 'Every selected application must be an active OAuth client.',
+                'client_ids' => __('Every selected application must be an active OAuth client.'),
             ]);
         }
 
@@ -439,7 +439,7 @@ class DirectoryAdminService
     {
         if ($client->revoked) {
             throw ValidationException::withMessages([
-                'client' => 'The selected application is not active.',
+                'client' => __('The selected application is not active.'),
             ]);
         }
     }

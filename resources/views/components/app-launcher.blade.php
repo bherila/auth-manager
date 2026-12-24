@@ -12,10 +12,10 @@
     ];
 @endphp
 <section aria-labelledby="app-launcher-heading" class="mt-8">
-    <h2 id="app-launcher-heading" class="text-muted-foreground text-xs font-medium tracking-wide uppercase">Your applications</h2>
+    <h2 id="app-launcher-heading" class="text-muted-foreground text-xs font-medium tracking-wide uppercase">{{ __('Your applications') }}</h2>
     @if ($applications === [])
         <p class="border-border text-muted-foreground mt-3 rounded-xl border border-dashed px-4 py-6 text-center text-sm">
-            No applications have been shared with you yet. When someone gives you access, it appears here.
+            {{ __('No applications have been shared with you yet. When someone gives you access, it appears here.') }}
         </p>
     @else
         <ul class="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4" role="list">

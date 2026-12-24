@@ -41,22 +41,22 @@ final class EntraType implements ProviderType
         return [
             new ProviderField(
                 self::TENANT_ID,
-                'Directory (tenant) ID',
-                help: 'From the app registration\'s overview, in lower case. Shared tenants such as common are not supported.',
+                __('Directory (tenant) ID'),
+                help: __('From the app registration\'s overview, in lower case. Shared tenants such as common are not supported.'),
                 maxLength: 36,
                 placeholder: '00000000-0000-0000-0000-000000000000',
                 rules: [static function (string $attribute, mixed $value, Closure $fail): void {
                     if (! is_string($value) || preg_match('/\A'.self::GUID.'\z/', $value) !== 1) {
-                        $fail('Enter the directory (tenant) ID in lower case, such as 00000000-0000-0000-0000-000000000000.');
+                        $fail(__('Enter the directory (tenant) ID in lower case, such as 00000000-0000-0000-0000-000000000000.'));
                     } elseif ($value === self::CONSUMER_TENANT) {
-                        $fail('This is the tenant of personal Microsoft accounts. Enter your organization\'s directory (tenant) ID.');
+                        $fail(__('This is the tenant of personal Microsoft accounts. Enter your organization\'s directory (tenant) ID.'));
                     }
                 }],
             ),
             new ProviderField(
                 ProviderTypes::SECRET_EXPIRES_ON,
-                'Client secret expires on',
-                help: 'Shown next to the secret in Entra. Security contacts are emailed from 30 days before.',
+                __('Client secret expires on'),
+                help: __('Shown next to the secret in Entra. Security contacts are emailed from 30 days before.'),
                 required: false,
                 maxLength: 10,
                 rules: ['date_format:Y-m-d'],
@@ -132,7 +132,7 @@ final class EntraType implements ProviderType
 
         return $guest ? new ProviderRefusal(
             'Federated sign-in used an Entra guest account',
-            "Guest accounts can't sign in through {$provider->display_name}. Use an account that belongs to the organization.",
+            __("Guest accounts can't sign in through :provider. Use an account that belongs to the organization.", ['provider' => $provider->display_name]),
         ) : null;
     }
 }

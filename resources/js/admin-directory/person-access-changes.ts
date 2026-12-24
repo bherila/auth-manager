@@ -1,3 +1,5 @@
+import { t } from '../lib/i18n.ts';
+
 /** What the person page has staged: group id → member, client id → granted. Own entries are changed on access lists. */
 export interface StagedAccess {
   groups: Record<number, boolean>;
@@ -41,7 +43,11 @@ export function planAccessChanges(staged: StagedAccess, { userId, groups, client
     const group = groups.find((candidate) => candidate.id === Number(id));
     if (group === undefined) continue;
     ops.push({
-      summary: member ? `Join ${group.name}` : `Leave ${group.name}${group.auto_join ? ' (a default group: they are not added back automatically)' : ''}`,
+      summary: member
+        ? t('Join :group', { group: group.name })
+        : group.auto_join
+          ? t('Leave :group (a default group: they are not added back automatically)', { group: group.name })
+          : t('Leave :group', { group: group.name }),
       removes: !member,
       method: member ? 'put' : 'delete',
       path: `/api/admin/groups/${group.id}/members/${userId}`,
@@ -53,7 +59,7 @@ export function planAccessChanges(staged: StagedAccess, { userId, groups, client
     const client = clients.find((candidate) => candidate.id === id);
     if (client === undefined) continue;
     ops.push({
-      summary: `${client.name}: ${granted ? 'grant' : 'take away'}`,
+      summary: granted ? t(':client: grant', { client: client.name }) : t(':client: take away', { client: client.name }),
       removes: !granted,
       method: granted ? 'put' : 'delete',
       path: `/api/admin/users/${userId}/clients/${encodeURIComponent(client.id)}`,

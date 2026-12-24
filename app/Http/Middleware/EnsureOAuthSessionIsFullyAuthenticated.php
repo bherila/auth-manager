@@ -16,7 +16,7 @@ class EnsureOAuthSessionIsFullyAuthenticated
             ->map(static fn (string $prompt): string => trim($prompt))
             ->filter();
 
-        abort_if($prompts->contains('none'), 400, 'Silent authorization is not supported.');
+        abort_if($prompts->contains('none'), 400, __('Silent authorization is not supported.'));
 
         $pendingUserKey = (string) config(
             'bherila-auth.two_factor.session_user_key',

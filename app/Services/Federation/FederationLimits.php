@@ -55,17 +55,17 @@ final class FederationLimits
         try {
             AuthManagerProfile::validatedAbsoluteUrl($issuer, 'The issuer');
         } catch (InvalidArgumentException) {
-            return 'The issuer must be an absolute HTTPS URL without credentials, query or fragment.';
+            return __('The issuer must be an absolute HTTPS URL without credentials, query or fragment.');
         }
         if (str_ends_with($issuer, '/') || strlen($issuer) > 255) {
-            return 'The issuer must be given exactly, without a trailing slash, in at most 255 characters.';
+            return __('The issuer must be given exactly, without a trailing slash, in at most 255 characters.');
         }
         if ($this->isLocal($issuer)) {
-            return 'The issuer is this provider\'s own: an upstream cannot be this instance.';
+            return __('The issuer is this provider\'s own: an upstream cannot be this instance.');
         }
         $allowed = $this->allowedIssuers();
         if (($allowed !== [] || $this->allowlistRequired()) && ! in_array($issuer, $allowed, true)) {
-            return 'The issuer is not in this deployment\'s permitted issuers (AUTH_MANAGER_FEDERATION_ISSUERS).';
+            return __('The issuer is not in this deployment\'s permitted issuers (AUTH_MANAGER_FEDERATION_ISSUERS).');
         }
 
         return null;
@@ -86,7 +86,7 @@ final class FederationLimits
             return null;
         }
         if (preg_match(self::SECRET_REFERENCE_PATTERN, $reference) !== 1 || ! in_array($reference, $this->secretReferences(), true)) {
-            return 'The client secret must be a reference declared in deployment configuration (AUTH_MANAGER_FEDERATION_SECRET_REFERENCES).';
+            return __('The client secret must be a reference declared in deployment configuration (AUTH_MANAGER_FEDERATION_SECRET_REFERENCES).');
         }
 
         return null;

@@ -40,7 +40,7 @@ class ApplicationIconLookup
     {
         abort_unless((bool) config('application-registry.icon_lookup', true), 404);
         $origin = $this->origin((string) $application->launch_url);
-        abort_if($origin === null, 422, 'The application\'s sign-in URL is not an HTTPS address this provider can look up.');
+        abort_if($origin === null, 422, __('The application\'s sign-in URL is not an HTTPS address this provider can look up.'));
 
         $found = [];
         $page = $this->fetch($origin.'/', self::PAGE_BYTES, false);
@@ -79,9 +79,9 @@ class ApplicationIconLookup
     public function image(RegisteredApplication $application, string $url): string
     {
         $offered = array_column($this->candidates($application), 'url');
-        abort_unless(in_array($url, $offered, true), 422, 'That icon is not one the application\'s site offers.');
+        abort_unless(in_array($url, $offered, true), 422, __('That icon is not one the application\'s site offers.'));
         $image = $this->fetch($url, self::IMAGE_BYTES, true);
-        abort_if($image === null, 422, 'The icon could not be downloaded from the application\'s site.');
+        abort_if($image === null, 422, __('The icon could not be downloaded from the application\'s site.'));
 
         return $image['body'];
     }
@@ -199,7 +199,7 @@ class ApplicationIconLookup
         }
         $addresses = $this->addresses->resolve($host);
         if ($addresses === []) {
-            throw new HttpException(422, 'The application\'s site does not resolve to a public address.');
+            throw new HttpException(422, __('The application\'s site does not resolve to a public address.'));
         }
         $address = str_contains($addresses[0], ':') ? '['.$addresses[0].']' : $addresses[0];
 

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { Button } from '@/components/ui/button';
+import { t } from '@/lib/i18n';
 import { webUrl } from '@/lib/safe-url';
 import { tint } from '@/lib/tint';
 
@@ -47,7 +48,7 @@ const mount = document.getElementById('provider-app-switcher');
 const data = readData();
 if (mount !== null && data !== null) {
   createRoot(mount).render(
-    <AppSwitcher config={data.switcher} components={{ Button }} copy={{ title: 'Your applications' }}
+    <AppSwitcher config={data.switcher} components={{ Button }} copy={{ trigger: t('Switch apps'), title: t('Your applications'), all: t('All applications'), account: t('Account and security') }}
       renderIcon={(application) => <TileIcon application={application} icon={data.icons[application.key]} />} />,
   );
 }

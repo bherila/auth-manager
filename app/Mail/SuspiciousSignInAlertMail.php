@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Mail;
 
+use Carbon\CarbonInterface;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -18,7 +19,7 @@ class SuspiciousSignInAlertMail extends Mailable
 
     public function __construct(
         public readonly string $accountEmail,
-        public readonly string $attemptedAt,
+        public readonly CarbonInterface $attemptedAt,
         public readonly ?string $ipAddress,
         public readonly ?string $userAgent,
         public readonly bool $lockedDown = true,
@@ -27,8 +28,8 @@ class SuspiciousSignInAlertMail extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(subject: $this->lockedDown
-            ? 'Security alert: a sign-in code was reported on '.config('app.name')
-            : 'Action needed: a reported account on '.config('app.name').' could not be signed out');
+            ? __('Security alert: a sign-in code was reported on :service', ['service' => (string) config('app.name')])
+            : __('Action needed: a reported account on :service could not be signed out', ['service' => (string) config('app.name')]));
     }
 
     public function content(): Content

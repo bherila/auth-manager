@@ -27,13 +27,13 @@ final class AccountSettingsService
             abort_unless($user->canLogin(), 403);
             $method = $currentPassword === null ? app(PasswordChangeProof::class)->method($request, $user) : 'password';
             if (! $method) {
-                throw ValidationException::withMessages(['current_password' => 'Verify again or enter your current password.']);
+                throw ValidationException::withMessages(['current_password' => __('Verify again or enter your current password.')]);
             }
             if (app(FederationPolicy::class)->required($user) || ($currentPassword !== null && ($user->password_removed_at !== null || ! Hash::check($currentPassword, $user->password)))) {
-                throw ValidationException::withMessages(['current_password' => 'The current password is incorrect.']);
+                throw ValidationException::withMessages(['current_password' => __('The current password is incorrect.')]);
             }
             if (Hash::check($password, $user->password)) {
-                throw ValidationException::withMessages(['password' => 'Choose a different password.']);
+                throw ValidationException::withMessages(['password' => __('Choose a different password.')]);
             }
             $this->rotate($request, $user, $password, $method, 'self_password_changed');
         });
@@ -54,7 +54,7 @@ final class AccountSettingsService
             $user = User::query()->lockForUpdate()->findOrFail($request->user()->getAuthIdentifier());
             $id = app(PasswordChangeProof::class)->verifiedPasskeyId($request, $user);
             if (! $this->mayRemovePassword($user) || ! $id || ! PasskeyCredential::query()->whereKey($id)->where('user_id', $user->getKey())->lockForUpdate()->first()) {
-                throw ValidationException::withMessages(['confirm_removal' => 'Verify your email and sign in again with an enrolled passkey before removing your password.']);
+                throw ValidationException::withMessages(['confirm_removal' => __('Verify your email and sign in again with an enrolled passkey before removing your password.')]);
             }
             $user->password_removed_at = now();
             // Retain a per-account session hash for the non-null Laravel password column.

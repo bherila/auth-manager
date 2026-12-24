@@ -37,20 +37,24 @@ use BWH\AuthManager\Support\ApplicationInvitationKeys;
 use BWH\AuthManager\Support\ApplicationInvitations;
 use BWH\AuthManager\Support\DelegatedAccessApplications;
 use BWH\AuthManager\Support\DelegatedAccessKeys;
+use BWH\AuthManager\Support\Locales;
 use BWH\AuthManager\Support\Mount;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\StatefulGuard;
+use Illuminate\Contracts\View\View as ViewContract;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Passport\Bridge\AccessTokenRepository;
 use Laravel\Passport\Bridge\AuthCodeRepository;
 use Laravel\Passport\Bridge\RefreshTokenRepository;
 use Laravel\Passport\Bridge\ScopeRepository;
 use Laravel\Passport\Passport;
+use Laravel\Passport\Scope;
 use RuntimeException;
 use Symfony\Component\Mailer\Bridge\Brevo\Transport\BrevoTransportFactory;
 use Symfony\Component\Mailer\Transport\Dsn;
@@ -99,6 +103,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('auth-manager.email-code', static function (Request $request): array {
             $blocked = static fn (Request $request, array $headers) => response()->json([
                 'success' => false,
+                // English: login-errors.ts reads these answers and shows its own translated sentence.
                 'message' => 'Too many sign-in code requests. Please try again later.',
             ], 429, $headers);
             $input = $request->input('email');
@@ -118,7 +123,7 @@ class AppServiceProvider extends ServiceProvider
         // IP, the same answer whether or not an account exists.
         RateLimiter::for('auth-manager.login-route', static function (Request $request): array {
             $blocked = static fn (Request $request, array $headers) => redirect()->route('auth-manager.login')
-                ->withErrors(['email' => 'Too many sign-in attempts. Please try again in a minute.'])
+                ->withErrors(['email' => __('Too many sign-in attempts. Please try again in a minute.')])
                 ->withHeaders($headers);
             $input = $request->input('email');
             $email = hash('sha256', mb_strtolower(trim(is_string($input) ? $input : '')));
@@ -155,7 +160,7 @@ class AppServiceProvider extends ServiceProvider
         // never affected.
         RateLimiter::for('auth-manager.password-login', static function (Request $request) use ($address): array {
             $blocked = static fn (Request $request, array $headers) => back(fallback: route('auth-manager.login'))
-                ->withErrors(['email' => "Too many sign-in attempts. Please try again in {$headers['Retry-After']} seconds."])
+                ->withErrors(['email' => trans_choice('Too many sign-in attempts. Please try again in :count second.|Too many sign-in attempts. Please try again in :count seconds.', (int) $headers['Retry-After'])])
                 ->withInput($request->only('email', 'remember'))
                 ->withHeaders($headers);
 
@@ -178,13 +183,13 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('auth-manager.access-writes', static fn (Request $request): Limit => $request->isMethodSafe()
             ? Limit::none()
             : Limit::perMinute(120)->by('access-writes:'.$person($request))->response(
-                static fn (Request $request, array $headers) => ApplicationAccessResponse::refused($request, 'Too many requests in a short time, so nothing was changed. Wait a minute, then try again.')->withHeaders($headers),
+                static fn (Request $request, array $headers) => ApplicationAccessResponse::refused($request, __('Too many requests in a short time, so nothing was changed. Wait a minute, then try again.'))->withHeaders($headers),
             ));
 
         // Self-service password reset. The address budgets apply whether or not an account
         // exists, so being throttled reveals nothing about the address.
         $resetBlocked = static fn (Request $request, array $headers) => back()
-            ->withErrors(['email' => 'Too many password reset attempts. Please try again later.'])
+            ->withErrors(['email' => __('Too many password reset attempts. Please try again later.')])
             ->withHeaders($headers);
         RateLimiter::for('auth-manager.password-reset-request', static fn (Request $request): array => [
             Limit::perMinute(10)->by('password-reset-request-ip:'.$request->ip())->response($resetBlocked),
@@ -256,7 +261,18 @@ class AppServiceProvider extends ServiceProvider
                     EnsureCredentialVersion::SESSION_KEY,
                     (int) $event->user->credential_version,
                 );
-
+                // This browser's choice stays, on a shared computer too, and the account's fills in where
+                // there is none. The account takes a browser's only while it has none of its own, or
+                // from a host this is mounted in, which is where the choice is made.
+                $chosen = Locales::match(request()->cookie(Locales::COOKIE));
+                $preferred = $event->user->preferredLocale();
+                if ($chosen === null) {
+                    if ($preferred !== null && ! Mount::embedded()) {
+                        Locales::remember($preferred);
+                    }
+                } elseif ($preferred === null || Mount::embedded()) {
+                    $event->user->rememberLocale($chosen);
+                }
             }
         });
 
@@ -333,12 +349,19 @@ class AppServiceProvider extends ServiceProvider
         Passport::authorizationView(config('auth-manager.oauth_server')
             ? 'bherila-auth::oauth.authorize'
             : 'oauth.authorize');
+        // The consent page shows each scope's description in the reader's language.
+        View::composer(['bherila-auth::oauth.authorize', 'oauth.authorize'], static function (ViewContract $view): void {
+            $view->with('scopes', array_map(
+                static fn (Scope $scope): Scope => new Scope($scope->id, __($scope->description)),
+                [...$view->getData()['scopes'] ?? []],
+            ));
+        });
         // The admission invitation scope is Passport's only: it is not in the profile's catalog, so
         // it is never advertised, offered to a person or registered by a dynamic client, and
         // ApplicationInvitationScopeRepository keeps it to client credentials tokens.
         Passport::tokensCan([
             ...(array) config('auth-manager.scopes', []),
-            ApplicationInvitations::SCOPE => 'Request admission invitations to this application',
+            /* @i18n */ ApplicationInvitations::SCOPE => 'Request admission invitations to this application',
         ]);
         Passport::tokensExpireIn(now()->addMinutes(5));
         Passport::refreshTokensExpireIn(now()->addDay());

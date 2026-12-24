@@ -1,5 +1,7 @@
 import type { AdministrationVerb, Verb } from '@/admin-applications/verbs';
 
+import { t } from '@/lib/i18n';
+
 import type { Pagination } from './query';
 
 export interface OAuthClient {
@@ -210,7 +212,7 @@ export interface ImpersonationsResponse {
 }
 
 export function errorText(error: unknown): string {
-  return typeof error === 'string' ? error : error instanceof Error ? error.message : 'The request failed.';
+  return typeof error === 'string' ? error : error instanceof Error ? error.message : t('The request failed.');
 }
 
 export const passwordMinLength = Number(document.getElementById('directory-admin-mount')?.dataset.passwordMinLength);

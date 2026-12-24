@@ -9,6 +9,7 @@ use BWH\AuthManager\Services\Impersonation\Impersonations;
 use BWH\AuthManager\Support\FreshSignIn;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 /**
  * "View as…" on a person's directory page (docs/impersonation.md).
@@ -52,8 +53,7 @@ final class ImpersonationAdminController extends Controller
         ]);
         $reason = trim($input['reason']);
         if (mb_strlen($reason) < Impersonations::REASON_MIN) {
-            return response()->json(['message' => 'Give a reason of at least '.Impersonations::REASON_MIN.' characters.',
-                'errors' => ['reason' => ['Give a reason of at least '.Impersonations::REASON_MIN.' characters.']]], 422);
+            throw ValidationException::withMessages(['reason' => __('Give a reason of at least :count characters.', ['count' => Impersonations::REASON_MIN])]);
         }
 
         /** @var User $actor */
@@ -63,12 +63,12 @@ final class ImpersonationAdminController extends Controller
         } catch (ImpersonationRefused $refused) {
             // A missing passkey sign-in is the shared "sign in again" refusal, so the page offers it.
             if ($refused->refusal === 'recent_authentication_required') {
-                return response()->json(['message' => $refused->getMessage(), 'error' => FreshSignIn::REQUIRED,
+                return response()->json(['message' => __($refused->getMessage()), 'error' => FreshSignIn::REQUIRED,
                     'purpose' => FreshSignIn::VIEW_AS, 'refusal' => $refused->refusal], 403)
                     ->header('Cache-Control', 'private, no-store');
             }
 
-            return response()->json(['message' => $refused->getMessage(), 'error' => $refused->refusal], 403)
+            return response()->json(['message' => __($refused->getMessage()), 'error' => $refused->refusal], 403)
                 ->header('Cache-Control', 'private, no-store');
         }
 
@@ -81,7 +81,7 @@ final class ImpersonationAdminController extends Controller
         abort_unless($running instanceof ProviderImpersonation && hash_equals($running->public_id, $impersonation), 404);
         /** @var User $administrator */
         $administrator = $request->user();
-        abort_unless($this->impersonations->revoke($request, $administrator, $running), 409, 'This view-as session has already ended.');
+        abort_unless($this->impersonations->revoke($request, $administrator, $running), 409, __('This view-as session has already ended.'));
 
         return response()->json(['revoked' => true]);
     }

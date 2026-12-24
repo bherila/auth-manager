@@ -51,7 +51,7 @@ final class ApiTokensController
             'lifetime' => ['required', 'string', 'max:16'],
         ]);
         if ($validator->fails() || app(FederationPolicy::class)->websiteOnly($request)) {
-            return $this->page($request, $tokens, error: 'Enter a name and choose an API, at least one scope and a lifetime.', status: 422);
+            return $this->page($request, $tokens, error: __('Enter a name and choose an API, at least one scope and a lifetime.'), status: 422);
         }
         $input = $validator->validated();
         try {

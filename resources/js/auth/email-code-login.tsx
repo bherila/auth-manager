@@ -8,9 +8,11 @@ import { fetchWrapper } from '@/fetchWrapper';
 
 import { emailCodeOffered, subscribeEmailCodeOffer } from './email-code-offer';
 import { LOGIN_DOM, loginEl } from './login-dom';
-import { CODE_LOCKED_MESSAGE, mapCodeError } from './login-errors';
+import { isCodeLocked, mapCodeError } from './login-errors';
 import { abortPasskeyAutofill, restartPasskeyAutofill } from './passkey-autofill';
 import { appPath } from '@/lib/app-path';
+import { t, tn } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-nodes';
 
 interface EmailCodeResponse {
   success?: boolean;
@@ -86,7 +88,7 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
     const field = loginEl<HTMLInputElement>(LOGIN_DOM.emailInput);
     const address = field?.value.trim() ?? '';
     if (!field || address === '' || !field.checkValidity()) {
-      setError(address === '' ? 'Enter your email address above first.' : 'Enter a valid email address above first.');
+      setError(address === '' ? t('Enter your email address above first.') : t('Enter a valid email address above first.'));
       if (field) {
         field.setAttribute('aria-invalid', 'true');
         const described = (field.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
@@ -110,7 +112,7 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
       setCode('');
       setLocked(false);
       setCooldown(RESEND_COOLDOWN_SECONDS);
-      setStatus('Code sent.');
+      setStatus(t('Code sent.'));
       setPasswordSectionHidden(true);
       setStep('code');
     } catch (caught) {
@@ -143,7 +145,7 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
   async function verify(event: React.FormEvent): Promise<void> {
     event.preventDefault();
     if (!/^\d{6}$/.test(code)) {
-      setError('Enter the 6-digit code from your email.');
+      setError(t('Enter the 6-digit code from your email.'));
       codeInputRef.current?.focus();
       return;
     }
@@ -161,9 +163,8 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
       window.location.assign(result.redirect || appPath('/'));
     } catch (caught) {
       if (session !== codeSessionRef.current) return;
-      const message = mapCodeError(caught);
-      setError(message);
-      if (message === CODE_LOCKED_MESSAGE) setLocked(true);
+      setError(mapCodeError(caught));
+      if (isCodeLocked(caught)) setLocked(true);
       setCode('');
       setVerifying(false);
       codeInputRef.current?.focus();
@@ -188,7 +189,7 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
       setCode('');
       setLocked(false);
       setCooldown(RESEND_COOLDOWN_SECONDS);
-      setStatus('We sent a new code.');
+      setStatus(t('We sent a new code.'));
       codeInputRef.current?.focus();
     } catch (caught) {
       if (session !== codeSessionRef.current) return;
@@ -239,7 +240,7 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
           aria-describedby={error ? ERROR_ID : undefined}
         >
           <Mail aria-hidden="true" />
-          {requesting ? 'Sending your code…' : 'Email me a sign-in code instead'}
+          {requesting ? t('Sending your code…') : t('Email me a sign-in code instead')}
         </Button>
         {error ? (
           <p id={ERROR_ID} role="alert" className="text-destructive mt-2 text-sm">
@@ -253,25 +254,20 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
   return (
     <div className="space-y-4">
       <div>
-        <h2 className="text-lg font-semibold">Check your email</h2>
+        <h2 className="text-lg font-semibold">{t('Check your email')}</h2>
         <p id={HINT_ID} className="text-muted-foreground mt-1 text-sm">
-          {passwordChallenge ? (
-            <>
-              We sent <strong className="text-foreground font-medium">{email}</strong> a 6-digit code.
-            </>
-          ) : (
-            <>
-              If <strong className="text-foreground font-medium">{email}</strong> belongs to an account, we sent it a
-              6-digit code.
-            </>
-          )}{' '}
-          It expires in 15 minutes.
+          {tx(passwordChallenge
+            ? 'We sent :email a 6-digit code. It expires in :duration.'
+            : 'If :email belongs to an account, we sent it a 6-digit code. It expires in :duration.', {
+            email: <strong className="text-foreground font-medium">{email}</strong>,
+            duration: tn(15, ':count minute|:count minutes'),
+          })}
         </p>
       </div>
 
       <form onSubmit={(event) => void verify(event)} noValidate className="space-y-4">
         <div className="space-y-2">
-          <Label htmlFor={CODE_INPUT_ID}>Verification code</Label>
+          <Label htmlFor={CODE_INPUT_ID}>{t('Verification code')}</Label>
           <Input
             ref={codeInputRef}
             id={CODE_INPUT_ID}
@@ -299,11 +295,11 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
               onChange={(event) => setTrustDevice(event.target.checked)}
               className="border-input accent-primary size-4 rounded"
             />
-            Don&apos;t ask for a code on this browser for {passwordChallenge.trustDays} days
+            {t("Don't ask for a code on this browser for :duration", { duration: tn(passwordChallenge.trustDays, ':count day|:count days') })}
           </label>
         ) : null}
         <Button type="submit" size="lg" className="w-full" disabled={verifying || locked} aria-busy={verifying}>
-          {verifying ? 'Verifying…' : 'Verify and sign in'}
+          {verifying ? t('Verifying…') : t('Verify and sign in')}
         </Button>
       </form>
 
@@ -323,7 +319,7 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
           disabled={cooldown > 0 || resending || verifying}
           aria-busy={resending}
         >
-          {resending ? 'Sending…' : cooldown > 0 ? `Send a new code (${cooldown}s)` : 'Send a new code'}
+          {resending ? t('Sending…') : cooldown > 0 ? t('Send a new code (:seconds s)', { seconds: cooldown }) : t('Send a new code')}
         </Button>
         <Button
           type="button"
@@ -331,7 +327,7 @@ export function EmailCodeLogin({ passwordChallenge }: { passwordChallenge?: Pass
           onClick={passwordChallenge ? () => void startOver() : back}
           disabled={verifying || resending}
         >
-          {passwordChallenge ? 'Start over' : 'Use a different email'}
+          {passwordChallenge ? t('Start over') : t('Use a different email')}
         </Button>
       </div>
     </div>

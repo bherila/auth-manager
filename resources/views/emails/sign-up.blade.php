@@ -1,13 +1,13 @@
 <x-mail::message>
-# Finish signing up for {{ $applicationName }}
+# {{ __('Finish signing up for :application', ['application' => $applicationName]) }}
 
-Someone asked to sign up for {{ $applicationName }} with this email address.@if($showsServiceName) {{ $applicationName }} uses {{ $serviceName }} for sign-in.@endif
+{{ __('Someone asked to sign up for :application with this email address.', ['application' => $applicationName]) }}@if($showsServiceName) {{ __(':application uses :service for sign-in.', ['application' => $applicationName, 'service' => $serviceName]) }}@endif
 
-Open the link to continue. If you already have an account with this address, sign in to it; otherwise you can create one.
+{{ __('Open the link to continue. If you already have an account with this address, sign in to it; otherwise you can create one.') }}
 
 <x-mail::button :url="$link">
-Continue signing up
+{{ __('Continue signing up') }}
 </x-mail::button>
 
-The link works once and expires in {{ $expiresInDays }} days. If you didn't ask for this, you can ignore this email.
+{{ __("The link works once and expires in :duration. If you didn't ask for this, you can ignore this email.", ['duration' => \BWH\AuthManager\Support\Duration::days($expiresInDays)]) }}
 </x-mail::message>

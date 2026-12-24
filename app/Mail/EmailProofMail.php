@@ -23,7 +23,7 @@ class EmailProofMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Confirm your email address for '.config('app.name'));
+        return new Envelope(subject: __('Confirm your email address for :service', ['service' => (string) config('app.name')]));
     }
 
     public function content(): Content

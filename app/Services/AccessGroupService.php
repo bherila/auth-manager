@@ -135,7 +135,7 @@ class AccessGroupService
             $this->administrators->actor($users, $actor, $request);
             $person = $this->administrators->target($users, $target);
             if ($person->isTestLogin()) {
-                throw ValidationException::withMessages(['user' => 'Test logins are granted applications individually and cannot join a group.']);
+                throw ValidationException::withMessages(['user' => __('Test logins are granted applications individually and cannot join a group.')]);
             }
             $locked = $this->lockGroup($group);
             $added = DB::table('access_group_members')->insertOrIgnore([
@@ -269,7 +269,7 @@ class AccessGroupService
             $users = $this->administrators->lockDirectory();
             $locked = $this->lockGroup($group);
             if (! $locked->auto_join) {
-                throw ValidationException::withMessages(['group' => 'Only a group that new accounts join automatically can be backfilled.']);
+                throw ValidationException::withMessages(['group' => __('Only a group that new accounts join automatically can be backfilled.')]);
             }
             $excluded = DB::table('access_group_members')->where('access_group_id', $locked->getKey())->pluck('subject')
                 ->merge(DB::table('access_group_opt_outs')->where('access_group_id', $locked->getKey())->pluck('subject'))
@@ -522,7 +522,7 @@ class AccessGroupService
             ->when($except !== null, static fn ($query) => $query->whereKeyNot($except->getKey()))
             ->exists();
         if ($taken) {
-            throw ValidationException::withMessages(['name' => 'Another group already has this name.']);
+            throw ValidationException::withMessages(['name' => __('Another group already has this name.')]);
         }
     }
 

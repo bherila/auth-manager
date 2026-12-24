@@ -1,5 +1,5 @@
 import { ArrowLeft, ExternalLink, Plus, Search } from 'lucide-react';
-import { KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { AppIcon } from '@/admin-applications/AppIcon';
@@ -16,21 +16,23 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
+import { focusAfterRender } from '@/lib/focus';
+import { t, tn } from '@/lib/i18n';
 import { webUrl } from '@/lib/safe-url';
 
 type Filter = 'all' | 'disabled';
 type Tab = 'security' | 'registration' | 'invitations' | 'codes';
 
 const FILTERS: { id: Filter; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'disabled', label: 'Disabled' },
+  { id: 'all', label: t('All') },
+  { id: 'disabled', label: t('Disabled') },
 ];
 
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'security', label: 'Security' },
-  { id: 'registration', label: 'Registration' },
-  { id: 'invitations', label: 'Invitations' },
-  { id: 'codes', label: 'Invite codes' },
+  { id: 'security', label: t('Security') },
+  { id: 'registration', label: t('Registration') },
+  { id: 'invitations', label: t('Invitations') },
+  { id: 'codes', label: t('Invite codes') },
 ];
 
 function readInitial(): RegistryResponse {
@@ -51,7 +53,7 @@ function readSelection(): { key: string | null; tab: Tab } {
 function Badge({ children, tone = 'muted' }: { children: React.ReactNode; tone?: 'muted' | 'primary' | 'warning' }) {
   const tones = {
     muted: 'border-border text-muted-foreground',
-    primary: 'border-primary/40 text-primary',
+    primary: 'border-primary/40 text-ui-title',
     warning: 'border-amber-300 text-amber-800 dark:border-amber-800 dark:text-amber-300',
   };
 
@@ -77,39 +79,39 @@ function ApplicationsList({ applications, selectedKey, onSelect, onNew }: {
     <div className="border-border bg-card space-y-3 rounded-xl border p-3">
       <div className="flex gap-2">
         <div className="relative flex-1">
-          <Search className="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4" aria-hidden="true" />
-          <Input aria-label="Search applications" className="pl-8" placeholder="Search applications" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <Search className="text-muted-foreground pointer-events-none absolute top-2.5 start-2.5 size-4" aria-hidden="true" />
+          <Input aria-label={t('Search applications')} className="ps-8" placeholder={t('Search applications')} value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
-        <Button type="button" size="icon" variant="outline" aria-label="Register an application" title="Register an application" onClick={onNew}><Plus /></Button>
+        <Button type="button" size="icon" variant="outline" aria-label={t('Register an application')} title={t('Register an application')} onClick={onNew}><Plus /></Button>
       </div>
-      <div role="radiogroup" aria-label="Show" className="flex flex-wrap gap-1">
+      <div role="group" aria-label={t('Show')} className="flex flex-wrap gap-1">
         {FILTERS.map((item) => (
-          <button key={item.id} type="button" role="radio" aria-checked={filter === item.id} onClick={() => setFilter(item.id)}
+          <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}
             className={`rounded-full px-2.5 py-1 text-xs font-medium ${filter === item.id ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground'}`}>
             {item.label}
           </button>
         ))}
       </div>
-      <ul role="listbox" aria-label="Applications" hidden={shown.length === 0} className="-mx-1 space-y-0.5">
+      <ul role="list" aria-label={t('Applications')} hidden={shown.length === 0} className="-mx-1 space-y-0.5">
         {shown.map((application) => (
-          <li key={application.key} role="option" aria-selected={application.key === selectedKey} tabIndex={0}
-            onClick={() => onSelect(application)}
-            onKeyDown={(event: KeyboardEvent<HTMLLIElement>) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(application); } }}
-            className="hover:bg-accent/60 aria-selected:bg-accent flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 outline-none focus-visible:ring-2">
-            <AppIcon application={application} />
-            <span className="min-w-0 flex-1">
-              <span className={`block truncate text-sm font-medium ${application.enabled ? '' : 'text-muted-foreground'}`}>{application.name}</span>
-              <span className="text-muted-foreground block truncate text-xs">
-                {application.people} {application.people === 1 ? 'person' : 'people'} · {application.key}
+          <li key={application.key}>
+            <button type="button" id={`application-${application.key}`} onClick={() => onSelect(application)} aria-current={application.key === selectedKey ? 'true' : undefined}
+              className="hover:bg-accent/60 aria-[current]:bg-accent flex w-full items-center gap-3 rounded-lg px-2 py-2 text-start outline-none focus-visible:ring-2">
+              <AppIcon application={application} />
+              <span className="min-w-0 flex-1">
+                <span className={`block truncate text-sm font-medium ${application.enabled ? '' : 'text-muted-foreground'}`}>{application.name}</span>
+                <span className="text-muted-foreground block truncate text-xs">
+                  {tn(application.people, ':count person|:count people')} · {application.key}
+                </span>
               </span>
-            </span>
-            <span className="flex flex-col items-end gap-1">
-              {!application.enabled ? <Badge tone="warning">Disabled</Badge> : null}
-            </span>
+              <span className="flex flex-col items-end gap-1">
+                {!application.enabled ? <Badge tone="warning">{t('Disabled')}</Badge> : null}
+              </span>
+            </button>
           </li>
         ))}
       </ul>
-      {shown.length === 0 ? <p className="text-muted-foreground px-2 py-6 text-center text-sm">{applications.length === 0 ? 'No applications are registered.' : 'Nothing matches.'}</p> : null}
+      {shown.length === 0 ? <p className="text-muted-foreground px-2 py-6 text-center text-sm">{applications.length === 0 ? t('No applications are registered.') : t('Nothing matches.')}</p> : null}
     </div>
   );
 }
@@ -132,6 +134,8 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
   const [busy, setBusy] = useState(false);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
 
   const load = useCallback(async (): Promise<void> => {
     setList(await fetchWrapper.get(base) as AccessListResponse);
@@ -154,7 +158,7 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
       else await load();
       const granted = response?.changed?.granted.length ?? 0;
       const revoked = response?.changed?.revoked.length ?? 0;
-      await onChanged(granted + revoked > 0 ? `${message} ${granted} grants added, ${revoked} removed.` : message);
+      await onChanged(granted + revoked > 0 ? `${message} ${t(':granted grants added, :revoked removed.', { granted, revoked })}` : message);
     } catch (caught) {
       onError(errorText(caught));
     } finally {
@@ -167,12 +171,12 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
   return (
     <div className="space-y-5">
       <button type="button" className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-sm lg:hidden" onClick={onBack}>
-        <ArrowLeft className="size-4" aria-hidden="true" /> All applications
+        <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden="true" /> {t('All applications')}
       </button>
       <header className="flex items-start gap-4">
         <AppIcon application={application} size="lg" />
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-xl font-semibold">{application.name}</h2>
+          <h2 ref={heading} tabIndex={-1} className="truncate text-xl font-semibold outline-none">{application.name}</h2>
           <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-sm">
             <span className="font-mono">{application.key}</span>
             <a href={webUrl(application.launch_url)} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 truncate hover:underline">
@@ -180,9 +184,9 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
             </a>
           </p>
           <div className="mt-2 flex flex-wrap gap-1">
-            {application.enabled ? null : <Badge tone="warning">Disabled</Badge>}
-            {application.sign_up_enabled ? <Badge>Sign-up enabled</Badge> : null}
-            <Badge>{application.people} {application.people === 1 ? 'person' : 'people'}</Badge>
+            {application.enabled ? null : <Badge tone="warning">{t('Disabled')}</Badge>}
+            {application.sign_up_enabled ? <Badge>{t('Sign-up enabled')}</Badge> : null}
+            <Badge>{tn(application.people, ':count person|:count people')}</Badge>
           </div>
         </div>
       </header>
@@ -193,7 +197,7 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
         {tab === 'registration' ? (
           <RegistrationTab key={application.key} application={application} registry={registry} onSaved={onApplication} onError={onError} />
         ) : list === null ? (
-          <p className="text-muted-foreground text-sm">Loading…</p>
+          <p className="text-muted-foreground text-sm">{t('Loading…')}</p>
         ) : tab === 'security' ? (
           <SecurityTab key={application.key} application={application} list={list} groups={groups} base={base}
             onList={setList} onReload={reload} onChanged={onChanged} onError={onError} />
@@ -264,9 +268,9 @@ function ApplicationsPage() {
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8">
       <header>
-        <h1 className="ui-page-title">Applications</h1>
+        <h1 className="ui-page-title">{t('Applications')}</h1>
         <p className="text-muted-foreground mt-1 max-w-3xl text-sm">
-          Who may sign in to each application, and how it appears in launchers. What people can do inside an application stays with the application.
+          {t('Who may sign in to each application, and how it appears in launchers. What people can do inside an application stays with the application.')}
         </p>
       </header>
 
@@ -284,14 +288,14 @@ function ApplicationsPage() {
           {creating ? (
             <NewApplicationForm registry={registry} onError={reportError} onCancel={() => setCreating(false)}
               onCreated={async (application) => {
-                await changed(`${application.name} is registered. Nobody can sign in to it until its access list allows them.`);
+                await changed(t(':application is registered. Nobody can sign in to it until its access list allows them.', { application: application.name }));
                 setCreating(false);
                 setSelection({ key: application.key, tab: 'registration' });
               }} />
           ) : selected !== null ? (
             <ApplicationDetail key={selected.key} application={selected} registry={registry} groups={groups} tab={selection.tab}
               onTab={(tab) => (tab === selection.tab ? undefined : leaving(() => setSelection((current) => ({ ...current, tab }))))}
-              onBack={() => leaving(() => select(null))}
+              onBack={() => leaving(() => { select(null); focusAfterRender(`application-${selected.key}`); })}
               onApplication={async (application, next) => {
                 setRegistry((current) => ({ ...current, applications: current.applications.map((item) => item.key === application.key ? application : item) }));
                 await changed(next);
@@ -299,7 +303,7 @@ function ApplicationsPage() {
               onChanged={changed} onError={reportError} />
           ) : (
             <p className="text-muted-foreground border-border rounded-md border border-dashed p-8 text-center text-sm">
-              Choose an application to see who may sign in, its registration and its invitations.
+              {t('Choose an application to see who may sign in, its registration and its invitations.')}
             </p>
           )}
         </div>

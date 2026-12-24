@@ -85,10 +85,10 @@ class TrustedDevice extends Model
         };
 
         return match (true) {
-            $browser !== null && $system !== null => "{$browser} on {$system}",
+            $browser !== null && $system !== null => __(':browser on :system', ['browser' => $browser, 'system' => $system]),
             $browser !== null => $browser,
-            $system !== null => "A browser on {$system}",
-            default => 'Unknown browser',
+            $system !== null => __('A browser on :system', ['system' => $system]),
+            default => __('Unknown browser'),
         };
     }
 

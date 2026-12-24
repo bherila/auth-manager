@@ -1,3 +1,5 @@
+import { t } from '../lib/i18n.ts';
+
 /**
  * What an access-list entry may let someone do with an application, and how the Security tab and
  * the person page name it. Sign in and Invite others are about using the application; the rest
@@ -19,12 +21,12 @@ export interface VerbInfo {
 }
 
 export const VERBS: readonly VerbInfo[] = [
-  { verb: 'access', label: 'Sign in', hint: 'Use the application through this provider.', advanced: false },
-  { verb: 'invite', label: 'Invite others', hint: 'Send invitations to the application.', advanced: false },
-  { verb: 'manage', label: 'Administer', hint: 'Manage people\'s accounts and roles from its Application access pages. The application still decides each change.', advanced: false },
-  { verb: 'view', label: 'View access', hint: 'Read its Application access pages without changing anything. Administer includes this.', advanced: true },
-  { verb: 'directory', label: 'Browse people', hint: 'List everyone who can sign in, across every workspace, when giving access. Needs Administer.', advanced: true },
-  { verb: 'invite_roles', label: 'Invite with roles', hint: 'Invite people by email from its Application access pages, with roles applied when they accept. Needs Administer.', advanced: true },
+  { verb: 'access', label: t('Sign in'), hint: t('Use the application through this provider.'), advanced: false },
+  { verb: 'invite', label: t('Invite others'), hint: t('Send invitations to the application.'), advanced: false },
+  { verb: 'manage', label: t('Administer'), hint: t("Manage people's accounts and roles from its Application access pages. The application still decides each change."), advanced: false },
+  { verb: 'view', label: t('View access'), hint: t('Read its Application access pages without changing anything. Administer includes this.'), advanced: true },
+  { verb: 'directory', label: t('Browse people'), hint: t('List everyone who can sign in, across every workspace, when giving access. Needs Administer.'), advanced: true },
+  { verb: 'invite_roles', label: t('Invite with roles'), hint: t('Invite people by email from its Application access pages, with roles applied when they accept. Needs Administer.'), advanced: true },
 ];
 
 export const ADMINISTRATION_VERBS: readonly AdministrationVerb[] = ['view', 'manage', 'directory', 'invite_roles'];
@@ -49,29 +51,21 @@ export function mayHold(principal: PrincipalKind, verb: Verb, effect: 'allow' | 
   return !(effect === 'deny' && broad);
 }
 
-/** The phrase for what a verb permits, after "allow" or "deny". */
-export function verbPhrase(verb: Verb, application: string): string {
-  switch (verb) {
-    case 'access': return `sign-in to ${application}`;
-    case 'invite': return `inviting to ${application}`;
-    case 'manage': return `administering ${application} from its access pages`;
-    case 'view': return `viewing ${application}'s access pages`;
-    case 'directory': return `browsing everyone who can sign in to ${application}`;
-    case 'invite_roles': return `inviting to ${application} with roles`;
-  }
-}
-
 /**
  * What a person may do on an application's access pages, from the administration verbs the list
  * allows them, or null for nothing. Browsing and inviting with roles count only with Administer.
  */
 export function administrationSummary(allowed: readonly string[]): string | null {
   if (allowed.includes('manage')) {
-    const extras = [allowed.includes('directory') ? 'browses people' : null, allowed.includes('invite_roles') ? 'invites with roles' : null]
-      .filter((extra): extra is string => extra !== null);
+    const browses = allowed.includes('directory');
+    if (allowed.includes('invite_roles')) {
+      return browses
+        ? t('Administers it, browses people and invites with roles from its access pages.')
+        : t('Administers it and invites with roles from its access pages.');
+    }
 
-    return extras.length === 0 ? 'Administers it' : `Administers it and ${extras.join(' and ')}`;
+    return browses ? t('Administers it and browses people from its access pages.') : t('Administers it from its access pages.');
   }
 
-  return allowed.includes('view') ? 'Views its access pages' : null;
+  return allowed.includes('view') ? t('Views its access pages.') : null;
 }

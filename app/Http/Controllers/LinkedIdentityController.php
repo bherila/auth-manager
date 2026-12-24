@@ -59,11 +59,11 @@ class LinkedIdentityController extends Controller
             $this->signIn->forgetPendingLink($request);
 
             return redirect()->route('auth-manager.settings.account')
-                ->withErrors(['link' => 'That sign-in expired. Sign in with the other provider again to link it.']);
+                ->withErrors(['link' => __('That sign-in expired. Sign in with the other provider again to link it.')]);
         }
         if (! RequireRecentPasskeyAuthentication::hasRecentLocalAuthentication($request)) {
             return redirect()->route('auth-manager.settings.linked-identities.confirm')
-                ->withErrors(['link' => 'Linking needs a sign-in here with a passkey or an emailed code.']);
+                ->withErrors(['link' => __('Linking needs a sign-in here with a passkey or an emailed code.')]);
         }
 
         $user = $request->user();
@@ -88,6 +88,6 @@ class LinkedIdentityController extends Controller
         $intended = $pending['intended'];
 
         return ($intended !== null ? redirect()->to($intended) : redirect()->route('auth-manager.settings.account'))
-            ->with('status', "Your {$provider->display_name} account is linked. You can sign in with it next time.");
+            ->with('status', __('Your :provider account is linked. You can sign in with it next time.', ['provider' => $provider->display_name]));
     }
 }

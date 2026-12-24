@@ -50,7 +50,7 @@ final class ApplicationIcons
             $current = PassportClient::query()->lockForUpdate()->findOrFail($client->getKey());
             $record = RegisteredApplication::query()->lockForUpdate()->findOrFail($app->getKey());
             abort_unless($record->enabled && $this->registration($current)->is($record), 403);
-            abort_if(in_array($this->source($record), self::ADMINISTRATOR_SOURCES, true), 409, 'An administrator chose this application\'s icon.');
+            abort_if(in_array($this->source($record), self::ADMINISTRATOR_SOURCES, true), 409, __('An administrator chose this application\'s icon.'));
 
             return $this->store($record, $png, self::SOURCE_APPLICATION, [
                 'event' => 'application_icon_published', 'auth_method' => 'client', 'succeeded' => true,
@@ -180,13 +180,13 @@ final class ApplicationIcons
      */
     public function squarePng(string $bytes): string
     {
-        abort_if(strlen($bytes) > ApplicationIconLookup::IMAGE_BYTES, 413, 'The image is larger than 1 MB.');
+        abort_if(strlen($bytes) > ApplicationIconLookup::IMAGE_BYTES, 413, __('The image is larger than 1 MB.'));
         $info = @getimagesizefromstring($bytes);
         abort_unless($info && in_array($info[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_GIF, IMAGETYPE_WEBP], true)
-            && $info[0] >= 16 && $info[1] >= 16 && $info[0] <= 4096 && $info[1] <= 4096, 422, 'Use a PNG, JPEG, GIF or WebP image between 16 and 4096 pixels a side.');
+            && $info[0] >= 16 && $info[1] >= 16 && $info[0] <= 4096 && $info[1] <= 4096, 422, __('Use a PNG, JPEG, GIF or WebP image between 16 and 4096 pixels a side.'));
         abort_unless(function_exists('imagecreatefromstring') && function_exists('imagepng'), 503);
         $source = @imagecreatefromstring($bytes);
-        abort_unless($source, 422, 'The image could not be read.');
+        abort_unless($source, 422, __('The image could not be read.'));
         [$width, $height] = [imagesx($source), imagesy($source)];
         $side = min(512, max($width, $height));
         $scale = $side / max($width, $height);
@@ -204,7 +204,7 @@ final class ApplicationIcons
         } finally {
             ob_end_clean();
         }
-        abort_unless(is_string($png) && $png !== '' && strlen($png) <= 262144, 422, 'The image is too detailed to store as an icon.');
+        abort_unless(is_string($png) && $png !== '' && strlen($png) <= 262144, 422, __('The image is too detailed to store as an icon.'));
 
         return $png;
     }

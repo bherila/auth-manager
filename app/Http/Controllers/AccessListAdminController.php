@@ -335,9 +335,9 @@ class AccessListAdminController extends Controller
     private function entry(ApplicationAccessEntry $entry): array
     {
         $label = match ($entry->principal) {
-            ApplicationAccessEntry::PRINCIPAL_EVERYONE => 'Everyone',
-            ApplicationAccessEntry::PRINCIPAL_ALL_USERS => 'Authenticated Users',
-            ApplicationAccessEntry::PRINCIPAL_ADMINISTRATORS => 'Administrators',
+            ApplicationAccessEntry::PRINCIPAL_EVERYONE => __('Everyone'),
+            ApplicationAccessEntry::PRINCIPAL_ALL_USERS => __('Authenticated Users'),
+            ApplicationAccessEntry::PRINCIPAL_ADMINISTRATORS => __('Administrators'),
             ApplicationAccessEntry::PRINCIPAL_GROUP => AccessGroup::query()->whereKey($entry->access_group_id)->value('name'),
             default => User::withTrashed()->whereKey($entry->subject)->value('name'),
         };

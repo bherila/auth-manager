@@ -126,7 +126,7 @@ final class AccessInvitationService
         $normalized = AccessInvitation::normalizeEmail($email);
         $recipientKey = 'access-invite-recipient:'.hash('sha256', $normalized);
         if (RateLimiter::tooManyAttempts($recipientKey, max(1, (int) config('delegated-access.invitations.per_recipient_per_day', 5)))) {
-            throw ValidationException::withMessages(['email' => 'Too many invitations went to this address today. Try again tomorrow.']);
+            throw ValidationException::withMessages(['email' => __('Too many invitations went to this address today. Try again tomorrow.')]);
         }
         RateLimiter::hit($recipientKey, 86400);
         $token = $this->newToken();
@@ -179,7 +179,7 @@ final class AccessInvitationService
         $normalized = AccessInvitation::normalizeEmail($email);
         $recipientKey = 'access-invite-recipient:'.hash('sha256', $normalized);
         if (RateLimiter::tooManyAttempts($recipientKey, max(1, (int) config('delegated-access.invitations.per_recipient_per_day', 5)))) {
-            throw ValidationException::withMessages(['email' => 'Too many emails went to this address today. Try again tomorrow.']);
+            throw ValidationException::withMessages(['email' => __('Too many emails went to this address today. Try again tomorrow.')]);
         }
         RateLimiter::hit($recipientKey, 86400);
         $token = $this->newToken();
@@ -236,12 +236,12 @@ final class AccessInvitationService
             $this->checkReview($request, $actor, $locked);
             if (! in_array($locked->status(), [AccessInvitation::STATUS_PENDING, AccessInvitation::STATUS_EXPIRED], true)) {
                 throw $via === null
-                    ? ValidationException::withMessages(['invitation' => 'Only a pending or expired invitation can be sent again.'])
+                    ? ValidationException::withMessages(['invitation' => __('Only a pending or expired invitation can be sent again.')])
                     : new ApplicationInvitationRefused('invitation_not_pending', 409, 'Only a pending or expired invitation can be sent again.');
             }
             $code = $locked->invite_code_id === null ? null : ApplicationInviteCode::query()->find($locked->invite_code_id);
             if ($code?->personal && $code->unavailable() !== null) {
-                throw ValidationException::withMessages(['invitation' => 'The link this invitation came from is over. Send a new invitation.']);
+                throw ValidationException::withMessages(['invitation' => __('The link this invitation came from is over. Send a new invitation.')]);
             }
             $previousInviter = $locked->inviter_id;
             $superseded = $this->supersede($actor, $locked->application, $locked->email_normalized, $locked->getKey(), $via);
@@ -290,7 +290,7 @@ final class AccessInvitationService
             $this->checkReview($request, $actor, $locked);
             if ($locked->accepted_at !== null) {
                 throw $via === null
-                    ? ValidationException::withMessages(['invitation' => 'This invitation was already accepted. Change the person\'s access instead.'])
+                    ? ValidationException::withMessages(['invitation' => __('This invitation was already accepted. Change the person\'s access instead.')])
                     : new ApplicationInvitationRefused('invitation_accepted', 409, 'This invitation was already accepted.');
             }
             if ($locked->revoked_at !== null) {
@@ -480,7 +480,7 @@ final class AccessInvitationService
                 return $work();
             } catch (UniqueConstraintViolationException) {
                 throw $via === null
-                    ? ValidationException::withMessages(['email' => 'Another invitation to this address was being sent at the same moment. Try again.'])
+                    ? ValidationException::withMessages(['email' => __('Another invitation to this address was being sent at the same moment. Try again.')])
                     : new ApplicationInvitationRefused('concurrent_invitation', 409, 'Another invitation to this address was being sent at the same moment. Try again.');
             }
         }
@@ -786,10 +786,10 @@ final class AccessInvitationService
         $inviterKey = 'access-invite-inviter:'.$actor->getKey();
         $perInviter = max(1, (int) config('delegated-access.invitations.per_inviter_per_hour', 20));
         if (RateLimiter::tooManyAttempts($inviterKey, $perInviter)) {
-            throw ValidationException::withMessages(['email' => 'You have sent too many invitations. Try again later.']);
+            throw ValidationException::withMessages(['email' => __('You have sent too many invitations. Try again later.')]);
         }
         if (RateLimiter::tooManyAttempts($recipientKey, $perRecipient)) {
-            throw ValidationException::withMessages(['email' => 'Too many invitations went to this address today. Try again tomorrow.']);
+            throw ValidationException::withMessages(['email' => __('Too many invitations went to this address today. Try again tomorrow.')]);
         }
         RateLimiter::hit($inviterKey, 3600);
         RateLimiter::hit($recipientKey, 86400);

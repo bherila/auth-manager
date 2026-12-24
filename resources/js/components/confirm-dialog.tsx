@@ -10,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { t } from '@/lib/i18n';
 
 export interface ConfirmOptions {
   /** A short question, for example "Delete Family?". */
@@ -75,14 +76,14 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }): Re
               {options.description ? <AlertDialogDescription>{options.description}</AlertDialogDescription> : null}
             </AlertDialogHeader>
             {options.details && options.details.length > 0 ? (
-              <ul className="max-h-64 list-disc space-y-1 overflow-y-auto rounded-md border bg-muted/40 py-2 pr-3 pl-7 text-sm">
+              <ul className="max-h-64 list-disc space-y-1 overflow-y-auto rounded-md border bg-muted/40 py-2 pe-3 ps-7 text-sm">
                 {options.details.map((line, index) => <li key={index}>{line}</li>)}
               </ul>
             ) : null}
             <AlertDialogFooter>
-              <AlertDialogCancel>{options.cancelLabel ?? 'Cancel'}</AlertDialogCancel>
+              <AlertDialogCancel>{options.cancelLabel ?? t('Cancel')}</AlertDialogCancel>
               <AlertDialogAction variant={options.destructive ? 'destructive' : 'default'} onClick={() => settle(true)}>
-                {options.confirmLabel ?? 'Continue'}
+                {options.confirmLabel ?? t('Continue')}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

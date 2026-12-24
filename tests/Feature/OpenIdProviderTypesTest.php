@@ -326,7 +326,7 @@ class OpenIdProviderTypesTest extends TestCase
             $this->assertSame($expected, $sent(), $date);
         }
         $body = (string) Mail::mailer('array')->getSymfonyTransport()->messages()->first()?->getOriginalMessage()->getTextBody();
-        $this->assertStringContainsString('in 30 days (2030-01-31)', $body);
+        $this->assertStringContainsString('in 30 days (Jan 31, 2030)', $body);
         $this->assertStringNotContainsString('synthetic-secret-value', $body);
 
         $provider->forceFill(['enabled' => false, 'type_settings' => ['tenant_id' => self::TENANT, 'client_secret_expires_on' => '2030-01-31']])->save();

@@ -35,13 +35,13 @@ final class GoogleType implements ProviderType
     {
         return [new ProviderField(
             self::HOSTED_DOMAIN,
-            'Workspace primary domain',
-            help: 'The primary domain in the Google Admin console, in lower case. Only accounts of this Workspace can sign in.',
+            __('Workspace primary domain'),
+            help: __('The primary domain in the Google Admin console, in lower case. Only accounts of this Workspace can sign in.'),
             maxLength: EmailDomains::MAX_DOMAIN_LENGTH,
             placeholder: 'example.com',
             rules: [static function (string $attribute, mixed $value, Closure $fail): void {
                 if (! is_string($value) || EmailDomains::normalizeDomain($value) !== $value) {
-                    $fail('Enter one domain in lower case, such as example.com.');
+                    $fail(__('Enter one domain in lower case, such as example.com.'));
                 }
             }],
         )];
@@ -108,13 +108,13 @@ final class GoogleType implements ProviderType
         if (! is_string($workspace) || ! is_string($hosted) || strtolower($hosted) !== $workspace) {
             return new ProviderRefusal(
                 'Federated sign-in used an account outside the Google Workspace',
-                "That isn't a {$workspace} Google account. Start again and choose your work or school account.",
+                __("That isn't a :workspace Google account. Start again and choose your work or school account.", ['workspace' => $workspace]),
             );
         }
         if (! in_array(EmailDomains::domainOf($identity->email), $domains, true)) {
             return new ProviderRefusal(
                 'Federated sign-in returned an address outside the rule\'s domains',
-                "That Google account's email address isn't in a domain that signs in here. Ask an administrator.",
+                __("That Google account's email address isn't in a domain that signs in here. Ask an administrator."),
             );
         }
 

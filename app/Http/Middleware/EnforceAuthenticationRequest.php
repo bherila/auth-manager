@@ -192,7 +192,7 @@ final class EnforceAuthenticationRequest
 
         if ($user instanceof User && ($rule = app(FederationPolicy::class)->required($user))) {
             $signIn = app(FederatedSignIn::class);
-            abort_unless($signIn->usable($rule->provider), 503, 'The required identity provider is unavailable.', ['Retry-After' => '60']);
+            abort_unless($signIn->usable($rule->provider), 503, __('The required identity provider is unavailable.'), ['Retry-After' => '60']);
 
             return $signIn->start($request, $rule);
         }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { FRESH_SIGN_IN_REQUIRED, fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 import { type FreshSignInPurpose, type FreshSignInStatus, freshUntil, signInAgainHref } from '@/lib/fresh-sign-in';
+import { t } from '@/lib/i18n';
 
 export interface FreshSignIn {
   /** null until the first answer arrives: treat it as fresh so nothing flickers disabled. */
@@ -85,8 +86,10 @@ export function useFreshSignIn(purpose: FreshSignInPurpose): FreshSignIn {
 
 interface SignInAgainBarProps {
   state: FreshSignIn;
-  /** What a fresh sign-in unlocks, e.g. "make changes to people". */
-  action: string;
+  /** What a fresh sign-in unlocks, as a whole sentence: "Sign in again to make changes to people". */
+  title: string;
+  /** The same where signing in again can't unlock it: "You can't make changes to people here". */
+  unavailableTitle: string;
   /** Shown before the button: changes kept in this tab, for example. */
   detail?: string;
   /** Show it only once a write here was refused: for pages where few changes need it. */
@@ -101,7 +104,7 @@ interface SignInAgainBarProps {
  * The one bar a page shows when its changes need a recent sign-in: sticky under the page
  * header, never a password box. The person signs in again and comes straight back here.
  */
-export function SignInAgainBar({ state, action, detail, afterRefusal = false, inline = false, onNavigate }: SignInAgainBarProps) {
+export function SignInAgainBar({ state, title, unavailableTitle, detail, afterRefusal = false, inline = false, onNavigate }: SignInAgainBarProps) {
   const titleId = useId();
   if (state.fresh !== false || (afterRefusal && !state.refused)) return null;
   const upstream = state.upstream;
@@ -115,10 +118,11 @@ export function SignInAgainBar({ state, action, detail, afterRefusal = false, in
       <section aria-live="polite" aria-labelledby={titleId} data-test="sign-in-again-unavailable" className={box}>
         {icon}
         <div className="min-w-0 flex-1 basis-80 space-y-0.5">
-          <h2 id={titleId} className="text-sm font-bold">You can&apos;t {action} here</h2>
+          <h2 id={titleId} className="text-sm font-bold">{unavailableTitle}</h2>
           <p className="text-sm opacity-80">
-            {state.restrictedBy ? `Your account signs in only through ${state.restrictedBy}. ` : 'Your account signs in only through your organization. '}
-            This needs a recent sign-in on this site, which your organization&apos;s sign-in rule doesn&apos;t allow. A provider administrator can help.
+            {state.restrictedBy
+              ? t("Your account signs in only through :provider. This needs a recent sign-in on this site, which your organization's sign-in rule doesn't allow. A provider administrator can help.", { provider: state.restrictedBy })
+              : t("Your account signs in only through your organization. This needs a recent sign-in on this site, which your organization's sign-in rule doesn't allow. A provider administrator can help.")}
           </p>
         </div>
       </section>
@@ -129,10 +133,8 @@ export function SignInAgainBar({ state, action, detail, afterRefusal = false, in
     <section aria-live="polite" aria-labelledby={titleId} data-test="sign-in-again-bar" className={box}>
       {icon}
       <div className="min-w-0 flex-1 basis-80 space-y-0.5">
-        <h2 id={titleId} className="text-sm font-bold">
-          {upstream ? `Sign in again with ${upstream} to ${action}` : `Sign in again to ${action}`}
-        </h2>
-        <p className="text-sm opacity-80">{detail ?? 'It needs a recent sign-in. You will come straight back here.'}</p>
+        <h2 id={titleId} className="text-sm font-bold">{title}</h2>
+        <p className="text-sm opacity-80">{detail ?? t('It needs a recent sign-in. You will come straight back here.')}</p>
       </div>
       <a href={state.href} className="bg-primary text-primary-foreground inline-flex h-10 items-center gap-1.5 rounded-md px-4 text-sm font-semibold no-underline"
         onClick={(event) => {
@@ -140,7 +142,7 @@ export function SignInAgainBar({ state, action, detail, afterRefusal = false, in
           event.currentTarget.href = state.currentHref();
           onNavigate?.();
         }}>
-        {upstream ? `Continue with ${upstream}` : 'Sign in again'}
+        {upstream ? t('Continue with :provider', { provider: upstream }) : t('Sign in again')}
         <ChevronRight aria-hidden="true" className="size-4" />
       </a>
     </section>

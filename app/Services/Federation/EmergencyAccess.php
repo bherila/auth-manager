@@ -33,10 +33,10 @@ final class EmergencyAccess
                 return $locked;
             }
             if (! EmergencyAccessGuard::eligible($locked)) {
-                throw ValidationException::withMessages(['user' => 'Only an active provider administrator who is not a test login can be designated for emergency access.']);
+                throw ValidationException::withMessages(['user' => __('Only an active provider administrator who is not a test login can be designated for emergency access.')]);
             }
             if (LinkedIdentity::query()->active()->where('user_id', $locked->getKey())->exists()) {
-                throw ValidationException::withMessages(['user' => 'An emergency-access administrator stays local-only. Unlink this account\'s upstream identities first.']);
+                throw ValidationException::withMessages(['user' => __('An emergency-access administrator stays local-only. Unlink this account\'s upstream identities first.')]);
             }
             EmergencyAccessDesignation::query()->create([
                 'user_id' => $locked->getKey(),

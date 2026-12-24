@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Mail;
 
+use Carbon\CarbonInterface;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -19,13 +20,13 @@ class ImpersonationNoticeMail extends Mailable
 
     public function __construct(
         public readonly string $applicationName,
-        public readonly string $startedAt,
+        public readonly CarbonInterface $startedAt,
         public readonly string $reason,
     ) {}
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'An administrator viewed '.$this->applicationName.' as you');
+        return new Envelope(subject: __('An administrator viewed :application as you', ['application' => $this->applicationName]));
     }
 
     public function content(): Content

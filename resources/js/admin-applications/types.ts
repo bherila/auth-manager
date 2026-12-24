@@ -1,4 +1,5 @@
 import type { AccessEntry, DirectoryUser } from '@/admin-directory/types';
+import { t } from '@/lib/i18n';
 
 export type IconSource = 'url' | 'upload' | 'site' | 'application';
 
@@ -64,18 +65,18 @@ export function principalKey(principal: Principal): string {
 export function entryPrincipal(entry: AccessEntry): Principal {
   switch (entry.principal) {
     case 'group':
-      return { kind: 'group', id: entry.access_group_id ?? 0, name: entry.label ?? 'Deleted group' };
+      return { kind: 'group', id: entry.access_group_id ?? 0, name: entry.label ?? t('Deleted group') };
     case 'person':
-      return { kind: 'person', id: Number(entry.subject), name: entry.label ?? 'Deleted account', email: '' };
+      return { kind: 'person', id: Number(entry.subject), name: entry.label ?? t('Deleted account'), email: '' };
     default:
       return { kind: entry.principal };
   }
 }
 
 export const BUILT_IN_LABELS: Record<'everyone' | 'all_users' | 'administrators', string> = {
-  everyone: 'Everyone',
-  all_users: 'Authenticated Users',
-  administrators: 'Administrators',
+  everyone: t('Everyone'),
+  all_users: t('Authenticated Users'),
+  administrators: t('Administrators'),
 };
 
 export function principalName(principal: Principal): string {

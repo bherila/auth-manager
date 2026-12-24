@@ -14,6 +14,7 @@ import {
 } from './passkey-autofill';
 import { getCsrfToken } from './shared-components';
 import { appPath, authEndpoints } from '@/lib/app-path';
+import { t } from '@/lib/i18n';
 
 const ERROR_ID = 'passkey-error';
 
@@ -67,7 +68,7 @@ export function PasskeyLogin({ relatedRps = [] }: { relatedRps?: string[] }): Re
   if (!supported) {
     return (
       <p className="text-muted-foreground text-sm">
-        Passkeys aren&rsquo;t available in this browser. Sign in with your email below.
+        {t("Passkeys aren't available in this browser. Sign in with your email below.")}
       </p>
     );
   }
@@ -85,20 +86,18 @@ export function PasskeyLogin({ relatedRps = [] }: { relatedRps?: string[] }): Re
         aria-describedby={error ? ERROR_ID : undefined}
       >
         <KeyRound aria-hidden="true" />
-        {verifying ? 'Waiting for your passkey…' : 'Sign in with a passkey'}
+        {verifying ? t('Waiting for your passkey…') : t('Sign in with a passkey')}
       </Button>
       {relatedRps.map((rp) => (
         <p key={rp} className="text-muted-foreground mt-3 text-center text-sm">
-          Made your passkey on {rp}?{' '}
           <button
             type="button"
             className="text-foreground underline underline-offset-4 hover:no-underline disabled:opacity-50"
             onClick={() => void signIn(rp)}
             disabled={verifying}
-            aria-label={`Use a passkey from ${rp}`}
             aria-describedby={error ? ERROR_ID : undefined}
           >
-            Use that one
+            {t('Use a passkey from :domain', { domain: rp })}
           </button>
         </p>
       ))}

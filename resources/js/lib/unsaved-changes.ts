@@ -1,3 +1,5 @@
+import { t, tn } from './i18n.ts';
+
 /**
  * Staged changes still waiting for Apply, counted across the page. Each component that stages
  * changes reports its count under its own key; navigation inside the page asks before dropping
@@ -22,10 +24,10 @@ export function discardQuestion(count: number): { title: string; description: st
   if (count <= 0) return null;
 
   return {
-    title: `Discard ${count} unsaved change${count === 1 ? '' : 's'}?`,
-    description: 'They have not been applied. Keep editing to apply them, or discard them and continue.',
-    confirmLabel: 'Discard changes',
-    cancelLabel: 'Keep editing',
+    title: tn(count, 'Discard :count unsaved change?|Discard :count unsaved changes?'),
+    description: t('They have not been applied. Keep editing to apply them, or discard them and continue.'),
+    confirmLabel: t('Discard changes'),
+    cancelLabel: t('Keep editing'),
     destructive: true,
   };
 }

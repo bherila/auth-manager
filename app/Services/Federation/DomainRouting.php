@@ -38,16 +38,16 @@ final class DomainRouting
     {
         $own = EmailDomains::normalizeDomain($domain);
         if ($own === null) {
-            throw new InvalidArgumentException('The domain must be a valid domain name.');
+            throw new InvalidArgumentException(__('The domain must be a valid domain name.'));
         }
         $claims = [$own => false];
         foreach ($aliases as $alias) {
             $normalized = EmailDomains::normalizeDomain($alias);
             if ($normalized === null) {
-                throw new InvalidArgumentException('Every alias must be a valid domain name.');
+                throw new InvalidArgumentException(__('Every alias must be a valid domain name.'));
             }
             if (array_key_exists($normalized, $claims)) {
-                throw new InvalidArgumentException("The rule lists {$normalized} more than once.");
+                throw new InvalidArgumentException(__('The rule lists :domain more than once.', ['domain' => $normalized]));
             }
             $claims[$normalized] = true;
         }

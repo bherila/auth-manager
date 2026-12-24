@@ -166,7 +166,7 @@
   --secondary-foreground: 0 0% 91%;
 
   --muted: 0 0% 12%;
-  --muted-foreground: 0 0% 53%;  /* #888888 */
+  --muted-foreground: 0 0% 60%;  /* #999999: 4.5:1 on a selected row too */
 
   --accent: 39 45% 15%;          /* Faint gold background for active states */
   --accent-foreground: 39 45% 61%;
@@ -207,7 +207,11 @@
   --ui-shell-top: 3.5rem;
 }
 
-/* A shared deployment masthead occupies six rem on full-height auth pages. */
-.provider-branded main.min-h-screen {
-  min-height: calc(100svh - 6rem);
+/* A field is never wider than its page, whatever its longest option says. */
+@layer base {
+  input,
+  select,
+  textarea {
+    max-width: 100%;
+  }
 }

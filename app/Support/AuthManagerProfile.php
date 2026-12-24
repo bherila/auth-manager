@@ -37,7 +37,13 @@ enum AuthManagerProfile: string
         return $resolved;
     }
 
-    /** @return array<string, string> */
+    /**
+     * English here, translated where the consent page shows them.
+     *
+     * @i18n
+     *
+     * @return array<string, string>
+     */
     public function scopes(): array
     {
         return match ($this) {
@@ -136,13 +142,13 @@ enum AuthManagerProfile: string
         return rtrim($issuer, '/');
     }
 
-    public static function validatedThemeCookieDomain(mixed $value): ?string
+    public static function validatedThemeCookieDomain(mixed $value, string $name = 'AUTH_MANAGER_THEME_COOKIE_DOMAIN'): ?string
     {
         if ($value === null || $value === '') {
             return null;
         }
         if (! is_string($value) || ! self::isValidHostname(ltrim($value, '.'))) {
-            throw new InvalidArgumentException('AUTH_MANAGER_THEME_COOKIE_DOMAIN must be a DNS domain.');
+            throw new InvalidArgumentException($name.' must be a DNS domain.');
         }
 
         return '.'.ltrim(strtolower($value), '.');

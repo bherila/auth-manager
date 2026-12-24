@@ -79,7 +79,7 @@ final class SignInAgainController extends Controller
         $return = self::returnPath($input['return'] ?? null) ?? route('auth-manager.home', absolute: false);
         $rule = app(FederationPolicy::class)->required($user);
         if (! self::allows($rule !== null, $purpose)) {
-            return redirect()->to($return)->withErrors(['sign_in_again' => 'This needs a sign-in on this site, and your account signs in only through your organization.']);
+            return redirect()->to($return)->withErrors(['sign_in_again' => __('This needs a sign-in on this site, and your account signs in only through your organization.')]);
         }
 
         $now = now()->getTimestamp();
@@ -103,7 +103,7 @@ final class SignInAgainController extends Controller
 
         if ($rule) {
             $signIn = app(FederatedSignIn::class);
-            abort_unless($signIn->usable($rule->provider), 503, 'The required identity provider is unavailable.', ['Retry-After' => '60']);
+            abort_unless($signIn->usable($rule->provider), 503, __('The required identity provider is unavailable.'), ['Retry-After' => '60']);
 
             return $signIn->start($request, $rule);
         }
@@ -129,14 +129,14 @@ final class SignInAgainController extends Controller
             $request->session()->regenerateToken();
 
             return redirect()->route('auth-manager.login')
-                ->withErrors(['email' => 'A different account signed in. Sign in again to continue.']);
+                ->withErrors(['email' => __('A different account signed in. Sign in again to continue.')]);
         }
 
         $context = AuthenticationContext::for($request, $user);
         $presented = $context !== null && $context['presentation'] !== ($pending['presentation'] ?? null);
         $return = is_string($pending['return'] ?? null) ? $pending['return'] : route('auth-manager.home', absolute: false);
         if (! $presented) {
-            return redirect()->to($return)->withErrors(['sign_in_again' => 'You didn’t sign in again. Try again to continue.']);
+            return redirect()->to($return)->withErrors(['sign_in_again' => __('You didn’t sign in again. Try again to continue.')]);
         }
 
         // An upstream sign-in proves the upstream account, so it never counts for passkeys or view
