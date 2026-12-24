@@ -2,10 +2,13 @@
 
 namespace BWH\AuthManager\Services\AccessLists;
 
+use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\ApplicationInviteAllowance;
+use BWH\AuthManager\Models\ApplicationInviteCode;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
@@ -64,12 +67,17 @@ class InviteAuthority
      * new invitation that supersedes the inviter's own pending one to the same address) is
      * checked but spends nothing.
      *
+     * Record the answer on what it paid for, so {@see settle()} gives it back to the right person.
+     *
+     * @return array{allowance_subject: ?int, allowance_expires_at: ?CarbonImmutable} who paid, null when nothing was spent
+     *
      * @throws InviteRefused
      */
-    public function spend(User $inviter, RegisteredApplication $application, bool $administrator, bool $replacement = false): void
+    public function spend(User $inviter, RegisteredApplication $application, bool $administrator, bool $replacement = false): array
     {
+        $nothing = ['allowance_subject' => null, 'allowance_expires_at' => null];
         if ($administrator || ! $this->inForce($application)) {
-            return;
+            return $nothing;
         }
         // Someone who cannot sign in to the application cannot invite to it, whatever an application still holding their session asks.
         if (! $this->lists->allows($inviter, $application) || ! $this->lists->allows($inviter, $application, ApplicationAccessEntry::VERB_INVITE)) {
@@ -77,18 +85,20 @@ class InviteAuthority
         }
         $allowance = $this->allowance($inviter, $application, lock: true, create: true);
         if ($allowance === null) {
-            return;
+            return $nothing;
         }
         if ($allowance->expired()) {
             throw new InviteRefused(InviteRefused::ALLOWANCE_EXPIRED, 'Your invitations for this application have expired.');
         }
         if ($replacement) {
-            return;
+            return $nothing;
         }
         if ($allowance->remaining < 1) {
             throw new InviteRefused(InviteRefused::ALLOWANCE_SPENT, 'You have no invitations left for this application.');
         }
         $allowance->forceFill(['remaining' => $allowance->remaining - 1])->save();
+
+        return ['allowance_subject' => (int) $inviter->getKey(), 'allowance_expires_at' => $allowance->expires_at];
     }
 
     /**
@@ -101,18 +111,30 @@ class InviteAuthority
             || ($this->lists->allows($inviter, $application) && $this->lists->allows($inviter, $application, ApplicationAccessEntry::VERB_INVITE));
     }
 
-    /** Give back the invitation a revoked, never-accepted invitation spent, if its inviter has an allowance. */
-    public function refund(int $inviterId, RegisteredApplication $application): void
+    /**
+     * An invitation or code that will admit nobody gives back the invitation it spent, once, to
+     * whoever paid: not when nothing was spent, nor when what they spent would have expired by now.
+     * Call it with the row locked, in the transaction that ends it.
+     *
+     * @return bool whether an invitation was given back
+     */
+    public function settle(AccessInvitation|ApplicationInviteCode $spentOn, RegisteredApplication $application): bool
     {
-        if (! $this->inForce($application)) {
-            return;
+        if ($spentOn->allowance_subject === null || $spentOn->allowance_settled_at !== null) {
+            return false;
         }
-        ApplicationInviteAllowance::query()
+        $spentOn->forceFill(['allowance_settled_at' => now()])->save();
+        if ($spentOn->allowance_expires_at?->isPast() === true) {
+            return false;
+        }
+        $allowance = ApplicationInviteAllowance::query()
             ->where('registered_application_id', $application->getKey())
-            ->where('subject', $inviterId)
+            ->where('subject', $spentOn->allowance_subject)
             ->lockForUpdate()
-            ->first()
-            ?->increment('remaining');
+            ->first();
+        $allowance?->increment('remaining');
+
+        return $allowance !== null;
     }
 
     private function allowance(User $inviter, RegisteredApplication $application, bool $lock, bool $create = false): ?ApplicationInviteAllowance

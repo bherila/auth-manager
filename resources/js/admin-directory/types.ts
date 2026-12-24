@@ -118,6 +118,11 @@ export interface AccessListResponse {
   invite: {
     in_force: boolean;
     default_allowance: number | null;
+    /** How many days invitations last; null for the operator's default. */
+    invitation_days: number | null;
+    default_invitation_days: number;
+    /** Whether an invitation that expires unaccepted is given back. */
+    return_expired: boolean;
     entries: AccessEntry[];
     allowances: InviteAllowance[];
   };

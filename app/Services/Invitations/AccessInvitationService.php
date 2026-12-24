@@ -19,6 +19,7 @@ use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Support\ApplicationInvitations;
 use BWH\AuthManager\Support\ApplicationRegistration;
 use BWH\AuthManager\Support\StaticApplicationClients;
+use Carbon\CarbonInterface;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -84,7 +85,7 @@ final class AccessInvitationService
             $superseded = $this->supersede($inviter, $application->key, $normalized, null, $via);
             // A reviewed send never authorizes replacing a pending invitation.
             abort_if($request->attributes->has('reviewed_invitation') && $superseded !== [], 409);
-            $this->spendInvite($inviter, $application, $superseded, $via);
+            $paid = $this->spendInvite($inviter, $application, $superseded, $via);
             $invitation = AccessInvitation::query()->create([
                 'application' => $application->key,
                 'requesting_client_id' => $via?->clientId,
@@ -96,7 +97,8 @@ final class AccessInvitationService
                 'inviter_id' => $inviter->getKey(),
                 'inviter_credential_version' => (int) $inviter->credential_version,
                 'access' => $access,
-                'expires_at' => now()->addDays($this->expiresAfterDays()),
+                'expires_at' => now()->addDays($this->expiresAfterDays($application)),
+                ...$paid,
             ]);
             // Only the shape: workspace ids and role names are the application's, and the invitation
             // row that holds them goes when it is purged; the audit row stays.
@@ -147,7 +149,7 @@ final class AccessInvitationService
                 'inviter_id' => $owner?->getKey(),
                 'inviter_credential_version' => (int) ($owner?->credential_version ?? 0),
                 'access' => ['application_admin' => false, 'workspaces' => []],
-                'expires_at' => now()->addDays($this->expiresAfterDays()),
+                'expires_at' => now()->addDays($this->expiresAfterDays($application)),
             ]);
             $this->audit->record(InvitationAudit::CREATED, $invitation, $request, null, metadata: [
                 'via' => 'code', 'invite_code_id' => $code->getKey(), 'replaced' => $previous->count(),
@@ -228,7 +230,7 @@ final class AccessInvitationService
         $this->throttle($actor, $invitation->email, $via);
         $token = $this->newToken();
 
-        $invitation = $this->serialized(fn (): AccessInvitation => DB::transaction(function () use ($request, $actor, $invitation, $token, $via): AccessInvitation {
+        $invitation = $this->serialized(fn (): AccessInvitation => DB::transaction(function () use ($request, $actor, $invitation, $application, $token, $via): AccessInvitation {
             $locked = AccessInvitation::query()->lockForUpdate()->findOrFail($invitation->getKey());
             $this->assertSamePath($locked, $via);
             $this->checkReview($request, $actor, $locked);
@@ -239,10 +241,20 @@ final class AccessInvitationService
             }
             $previousInviter = $locked->inviter_id;
             $superseded = $this->supersede($actor, $locked->application, $locked->email_normalized, $locked->getKey(), $via);
+            foreach ($superseded as $previous) {
+                $this->settleInvite($previous);
+            }
+            // One given back when it expired, or due to be, is spent again to send it again.
+            if ($locked->status() === AccessInvitation::STATUS_EXPIRED && $application->return_expired_invites) {
+                $this->settleInvite($locked);
+            }
+            $paid = $locked->allowance_settled_at === null ? []
+                : [...$this->spend($actor, $application, $via), 'allowance_settled_at' => null];
             // Whoever resends passed the full write gate just now, so the roles are theirs to give.
             $locked->forceFill([
                 'token_hash' => AccessInvitation::hashToken($token),
-                'expires_at' => now()->addDays($this->expiresAfterDays()),
+                'expires_at' => now()->addDays($this->expiresAfterDays($application)),
+                ...$paid,
                 'inviter_id' => $actor->getKey(),
                 'inviter_credential_version' => (int) $actor->credential_version,
                 'pending_key' => AccessInvitation::pendingKey($locked->application, $locked->email_normalized, $locked->requesting_client_id),
@@ -281,7 +293,7 @@ final class AccessInvitationService
                 return $locked;
             }
             $locked->forceFill(['revoked_at' => now(), 'revoked_by' => $actor->getKey(), 'pending_key' => null])->save();
-            $this->refundInvite($locked);
+            $this->settleInvite($locked);
             $this->audit->record(InvitationAudit::REVOKED, $locked, $request, $actor, metadata: $this->viaMetadata($via, $actor));
 
             return $locked;
@@ -294,21 +306,40 @@ final class AccessInvitationService
      * the same address spends nothing; superseding someone else's gives theirs back.
      *
      * @param  list<AccessInvitation>  $superseded
+     * @return array{allowance_subject: ?int, allowance_expires_at: ?CarbonInterface} what the new invitation records
      *
      * @throws ApplicationInvitationRefused|ValidationException
      */
-    private function spendInvite(User $inviter, RegisteredApplication $application, array $superseded, ?RequestingClient $via): void
+    private function spendInvite(User $inviter, RegisteredApplication $application, array $superseded, ?RequestingClient $via): array
     {
-        $own = false;
+        $own = null;
         foreach ($superseded as $previous) {
             if ((int) $previous->inviter_id === (int) $inviter->getKey()) {
-                $own = true;
+                $own = $previous;
             } else {
-                $this->refundInvite($previous);
+                $this->settleInvite($previous);
             }
         }
+        $paid = $this->spend($inviter, $application, $via, replacement: $own !== null);
+        if ($own === null) {
+            return $paid;
+        }
+        // The replacement takes over what the replaced one paid, so it is given back once.
+        $paid = ['allowance_subject' => $own->allowance_subject, 'allowance_expires_at' => $own->allowance_expires_at];
+        $own->forceFill(['allowance_subject' => null, 'allowance_expires_at' => null])->save();
+
+        return $paid;
+    }
+
+    /**
+     * @return array{allowance_subject: ?int, allowance_expires_at: ?CarbonInterface}
+     *
+     * @throws ApplicationInvitationRefused|ValidationException
+     */
+    private function spend(User $inviter, RegisteredApplication $application, ?RequestingClient $via, bool $replacement = false): array
+    {
         try {
-            $this->invites()->spend($inviter, $application, administrator: $via === null && $inviter->hasRole('admin'), replacement: $own);
+            return $this->invites()->spend($inviter, $application, administrator: $via === null && $inviter->hasRole('admin'), replacement: $replacement);
         } catch (InviteRefused $refused) {
             throw $via === null
                 ? ValidationException::withMessages(['email' => $refused->getMessage()])
@@ -316,17 +347,38 @@ final class AccessInvitationService
         }
     }
 
-    /** A pending invitation that goes unaccepted gives its inviter's invitation back. */
-    private function refundInvite(AccessInvitation $invitation): void
+    /** An invitation that goes unaccepted gives back what it spent, to whoever paid. */
+    private function settleInvite(AccessInvitation $invitation): bool
     {
         $application = RegisteredApplication::query()->where('key', $invitation->application)->first();
-        $inviter = User::withTrashed()->find($invitation->inviter_id);
-        // A code's invitation spends the code at acceptance, never the owner's allowance.
-        if ($invitation->fromCode() || ! $application instanceof RegisteredApplication || ! $inviter instanceof User
-            || ($invitation->requesting_client_id === null && $inviter->hasRole('admin'))) {
-            return;
+
+        return $application instanceof RegisteredApplication && $this->invites()->settle($invitation, $application);
+    }
+
+    /**
+     * Give back the invitations that expired unaccepted, for applications set to return them.
+     *
+     * @return int how many were given back
+     */
+    public function returnExpired(): int
+    {
+        $returned = 0;
+        foreach (RegisteredApplication::query()->where('return_expired_invites', true)->pluck('key') as $key) {
+            AccessInvitation::query()->where('application', $key)
+                ->whereNull('accepted_at')->whereNull('revoked_at')->where('expires_at', '<', now())
+                ->whereNotNull('allowance_subject')->whereNull('allowance_settled_at')
+                ->select('id')->lazyById(500)
+                ->each(function (AccessInvitation $expired) use (&$returned): void {
+                    $returned += (int) DB::transaction(function () use ($expired): bool {
+                        // It may have been sent again since it was found.
+                        $locked = AccessInvitation::query()->lockForUpdate()->find($expired->getKey());
+
+                        return $locked?->status() === AccessInvitation::STATUS_EXPIRED && $this->settleInvite($locked);
+                    });
+                });
         }
-        $this->invites()->refund((int) $inviter->getKey(), $application);
+
+        return $returned;
     }
 
     /**
@@ -640,9 +692,10 @@ final class AccessInvitationService
         return route('auth-manager.invitations.show', ['token' => $token]);
     }
 
-    public function expiresAfterDays(): int
+    /** How long an invitation lasts: the application's own setting, or the operator's for every other one. */
+    public function expiresAfterDays(?RegisteredApplication $application = null): int
     {
-        return max(1, (int) config('delegated-access.invitations.expires_after_days', 7));
+        return max(1, $application->invitation_days ?? (int) config('delegated-access.invitations.expires_after_days', 7));
     }
 
     /** Whether the application still takes sign-ups ({@see ApplicationRegistration::takesSignUps()}). */
@@ -673,7 +726,7 @@ final class AccessInvitationService
     {
         try {
             $this->mail->send(OutboundMailMessage::KIND_ACCESS_INVITATION, $invitation->email,
-                new AccessInvitationMail($application->name, $this->link($token), $this->expiresAfterDays(), $invitation->forRegistration()), $invitation);
+                new AccessInvitationMail($application->name, $this->link($token), $this->expiresAfterDays($invitation->forRegistration() ? null : $application), $invitation->forRegistration()), $invitation);
             $sent = true;
         } catch (Throwable $failure) {
             // Never the message or the transport's text: either could carry the link or a credential.

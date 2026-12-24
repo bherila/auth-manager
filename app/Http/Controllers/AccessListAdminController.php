@@ -14,6 +14,7 @@ use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\AccessLists\InviteAuthority;
 use BWH\AuthManager\Services\AccessLists\InviteCodes;
 use BWH\AuthManager\Services\InvitationAgent\InvitationReport;
+use BWH\AuthManager\Services\Invitations\AccessInvitationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,6 +28,7 @@ class AccessListAdminController extends Controller
         private readonly AccessListAdministration $administration,
         private readonly InviteAuthority $invites,
         private readonly InviteCodes $codes,
+        private readonly AccessInvitationService $invitations,
     ) {}
 
     /** Create an invite code; the code itself is in this response only. */
@@ -160,10 +162,25 @@ class AccessListAdminController extends Controller
     public function updateInviteSettings(Request $request, RegisteredApplication $application): JsonResponse
     {
         $input = $request->validate([
-            'default_allowance' => ['present', 'nullable', 'integer', 'min:0', 'max:'.AccessListAdministration::MAX_ALLOWANCE],
+            'default_allowance' => [$request->hasAny(['invitation_days', 'return_expired']) ? 'sometimes' : 'present',
+                'nullable', 'integer', 'min:0', 'max:'.AccessListAdministration::MAX_ALLOWANCE],
+            'invitation_days' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:'.AccessListAdministration::MAX_INVITATION_DAYS],
+            'return_expired' => ['sometimes', 'boolean'],
         ]);
-        $default = $input['default_allowance'] === null ? null : (int) $input['default_allowance'];
-        $this->administration->setDefaultAllowance($request, $this->actor($request), $application, $default);
+        if (array_key_exists('default_allowance', $input)) {
+            $default = $input['default_allowance'] === null ? null : (int) $input['default_allowance'];
+            $this->administration->setDefaultAllowance($request, $this->actor($request), $application, $default);
+        }
+        $rules = [];
+        if (array_key_exists('invitation_days', $input)) {
+            $rules['invitation_days'] = $input['invitation_days'] === null ? null : (int) $input['invitation_days'];
+        }
+        if (array_key_exists('return_expired', $input)) {
+            $rules['return_expired_invites'] = (bool) $input['return_expired'];
+        }
+        if ($rules !== []) {
+            $this->administration->setInvitationRules($request, $this->actor($request), $application, $rules);
+        }
 
         return response()->json($this->payload($application));
     }
@@ -249,6 +266,9 @@ class AccessListAdminController extends Controller
             'invite' => [
                 'in_force' => $this->invites->inForce($fresh),
                 'default_allowance' => $fresh->default_invite_allowance,
+                'invitation_days' => $fresh->invitation_days,
+                'default_invitation_days' => $this->invitations->expiresAfterDays(),
+                'return_expired' => $fresh->return_expired_invites,
                 'entries' => $this->lists->entries($fresh, ApplicationAccessEntry::VERB_INVITE)->map(fn (ApplicationAccessEntry $entry): array => $this->entry($entry))->values(),
                 'allowances' => $this->allowances($fresh),
             ],

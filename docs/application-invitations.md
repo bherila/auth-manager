@@ -97,7 +97,8 @@ Create (`201 Created`) and resend (`200 OK`):
 
 - `id`: the provider's invitation id, for resend and revoke.
 - `status`: `pending`.
-- `expires_at`: UTC, seven days after the create or resend.
+- `expires_at`: UTC, seven days after the create or resend unless the application's
+  [invitation settings](application-access-lists.md#inviting) say otherwise.
 - `link`: the acceptance link, a single-use bearer credential. It is returned on **every** create and
   resend so the application's manager can always copy it. Treat it as a secret: show it only to the
   person who asked, never log it, and never return it to automated agents.

@@ -6,6 +6,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property int|null $default_invite_allowance
+ * @property int|null $invitation_days how long its invitations last; null for the operator's default
+ * @property bool $return_expired_invites whether an invitation that expires unaccepted is given back
+ */
 class RegisteredApplication extends Model
 {
     /** Registry key format, shared by the administration form and delegated access configuration. */
@@ -22,7 +27,8 @@ class RegisteredApplication extends Model
 
     protected function casts(): array
     {
-        return ['enabled' => 'boolean', 'access_list_enabled_at' => 'immutable_datetime', 'default_invite_allowance' => 'integer'];
+        return ['enabled' => 'boolean', 'access_list_enabled_at' => 'immutable_datetime', 'default_invite_allowance' => 'integer',
+            'invitation_days' => 'integer', 'return_expired_invites' => 'boolean'];
     }
 
     public function clients(): BelongsToMany
