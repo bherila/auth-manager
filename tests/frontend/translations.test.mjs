@@ -41,7 +41,8 @@ for (const locale of LOCALES) {
 test('no page has text that skips translation', () => {
     const words = /[A-Za-z]{2}/;
     // What someone runs, and examples of what they would type.
-    const literal = /^(?:php artisan [a-z:-]+|example-app|ABC-DEF-GHJ|(?:https:\/\/)?\S*\bexample\.(?:test|org|net)\S*(?:, )?)+$/;
+    const example = /^(?:example-app|ABC-DEF-GHJ|\S*\bexample\.(?:test|org|net)\S*)$/;
+    const literal = { test: (text) => /^php artisan [a-z:-]+$/.test(text) || text.trim().split(/[\s,]+/).every((part) => example.test(part)) };
     const found = [];
     for (const path of files('resources/js', '.tsx')) {
         const note = (text) => words.test(text) && !literal.test(text.trim()) && found.push(`${path.slice(root.length)}: ${text.trim()}`);
@@ -60,7 +61,7 @@ test('no page has text that skips translation', () => {
             // A directive and its arguments, with three levels of brackets.
             .replace(/@\w+(\s*\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\))?/gs, ' ');
         for (const [, name, text] of page.matchAll(/\s(aria-label|title|placeholder|alt)="([^"]*)"/g)) if (words.test(text) && !literal.test(text)) found.push(`${path.slice(root.length)}: ${name} ${text}`);
-        const text = page.replace(/<[^<>]*(?:"[^"]*"[^<>]*)*>/gs, '\n');
+        const text = page.replace(/<(?:[^<>"]|"[^"]*")*>/g, '\n');
         for (const line of text.split('\n')) if (words.test(line) && !literal.test(line.trim())) found.push(`${path.slice(root.length)}: ${line.trim()}`);
     }
     assert.deepEqual(found, []);
