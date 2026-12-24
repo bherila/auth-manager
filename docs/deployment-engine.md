@@ -76,8 +76,9 @@ The archive may also carry the instance's [API catalog](api-authorization.md#how
 at `bootstrap/api-catalog.json`. The orchestrator adds it to the verified release before it packs and pins
 the archive, so the archive digest covers it. The engine then does two more things, both before migrations:
 
-1. The PHP preflight requires the catalog in use to be the one carried. It refuses a provider release that
-   does not look for the file, and an environment that names another catalog.
+1. The PHP preflight requires the provider to read that very file. It refuses a provider release that does
+   not look for it, and an environment that names another file or an inline catalog, even with the same
+   content, because a later configuration rebuild would read the other one.
 2. It runs `auth-manager:apis:check`, which applies every catalog rule and checks the application registry and
    the delegated access settings of an enabled API that leaves eligibility to its application. The reasons for a
    refusal are written to the protected release log.
@@ -85,6 +86,9 @@ the archive, so the archive digest covers it. The engine then does two more thin
 A refusal at either step fails the release and leaves the previous one serving, with its own catalog. Guarded
 rollback does not apply yet at this point, so the instance does not enter maintenance. Prepare the host before
 you deploy a catalog that enables an API.
+
+The check runs once more on the cached configuration, just before `current` switches, in case host settings
+changed meanwhile. A failure there is handled like a failed migration.
 
 Launch from the verified per-release engine file, passing validated orchestration values as separate arguments:
 

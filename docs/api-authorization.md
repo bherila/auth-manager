@@ -187,7 +187,7 @@ parsed at all disables API authorization for the instance.
    and rolled back together, and a later configuration rebuild on the host reads the same file.
    The [release engine](deployment-engine.md#api-catalog) refuses a release that carries a catalog
    it does not use. A deployment that manages the file itself names it instead:
-   `AUTH_MANAGER_API_CATALOG=/absolute/path`, which wins over the one in the release. Either is
+   `AUTH_MANAGER_API_CATALOG=/absolute/path`, and its releases carry none. Either is
    read during `config:cache`, so changing it is a deploy or a configuration rebuild, never a
    database or host-panel edit.
 4. `php artisan auth-manager:apis:check` validates the file in release-time mode and prints its

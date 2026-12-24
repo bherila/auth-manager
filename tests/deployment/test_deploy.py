@@ -393,7 +393,7 @@ class IdentityDeployTest(unittest.TestCase):
                 bundle.addfile(member, io.BytesIO(content))
         return payload
 
-    def test_a_carried_api_catalog_is_checked_after_the_preflight_and_before_migrations(self):
+    def test_a_carried_api_catalog_is_checked_before_migrations_and_again_as_it_will_serve(self):
         check = ('php', 'artisan', 'auth-manager:apis:check', '--no-interaction')
         for carried in (False, True):
             commands = []
@@ -404,15 +404,19 @@ class IdentityDeployTest(unittest.TestCase):
             def runner(*args, cwd=None, stdout=None):
                 commands.append(args)
                 if args == check:
+                    self.assertEqual((self.root / 'current').resolve(), previous)
                     self.assertEqual(cwd, self.root / 'releases' / self.release_id)
                     # The reasons for a refusal reach the release log.
                     self.assertIs(stdout, MODULE.sys.stderr)
+            previous = (self.root / 'current').resolve()
             with patch.object(MODULE, 'run', runner), patch.object(MODULE, 'health'):
                 self.deploy()
-            self.assertEqual(commands.count(check), int(carried))
+            self.assertEqual(commands.count(check), 2 * int(carried))
             if carried:
-                self.assertEqual(commands[commands.index(check) - 1][:2], ('php', '-r'))
-                self.assertEqual(commands[commands.index(check) + 1][:3], ('php', 'artisan', 'migrate'))
+                first = commands.index(check)
+                self.assertEqual(commands[first - 1][:2], ('php', '-r'))
+                self.assertEqual(commands[first + 1][:3], ('php', 'artisan', 'migrate'))
+                self.assertEqual(commands[commands.index(check, first + 1) - 1], ('php', 'artisan', 'view:cache'))
 
     def test_a_refused_api_catalog_leaves_the_previous_release_untouched(self):
         self.carry_catalog()
@@ -433,12 +437,19 @@ class IdentityDeployTest(unittest.TestCase):
                 health.assert_not_called()
 
     def test_php_preflight_requires_a_carried_api_catalog_to_be_the_one_in_use(self):
-        digest = hashlib.sha256(self.carry_catalog()).hexdigest()
-        self.assert_php_preflight({'auth-manager.api_catalog': {'apis': {}, 'sha256': digest}}, expected_success=True)
-        # Another catalog, none, and a provider release from before it looked for one.
-        for catalog in ({'apis': {}, 'sha256': 'a' * 64}, {'apis': {}}, None):
+        payload = self.carry_catalog()
+        digest = hashlib.sha256(payload).hexdigest()
+        carried = str(self.root / 'releases' / self.release_id / 'bootstrap/api-catalog.json')
+        self.assertEqual(self.assert_php_preflight({'auth-manager.api_catalog': {'apis': {}, 'file': carried}}, expected_success=True), '')
+        # A later rebuild would read the other file, so the same content is not enough.
+        external = self.root / 'shared/api-catalog.json'
+        external.write_bytes(payload)
+        # Then an inline catalog, none, and a provider release from before it looked for one.
+        for catalog in ({'apis': {}, 'sha256': digest, 'file': str(external)}, {'apis': {}, 'sha256': digest, 'file': None}, {'apis': {}}, None):
             with self.subTest(catalog=catalog):
-                self.assert_php_preflight({'auth-manager.api_catalog': catalog}, expected_success=False)
+                reason = self.assert_php_preflight({'auth-manager.api_catalog': catalog}, expected_success=False)
+                self.assertIn('carries an API catalog that its provider does not use', reason)
+                self.assertNotIn(str(self.root), reason)
 
     def test_private_worker_umask_keeps_public_assets_readable_without_exposing_secrets(self):
         secret = self.root / 'shared/.env'
@@ -704,6 +715,7 @@ class IdentityDeployTest(unittest.TestCase):
         (release / 'bootstrap/app.php').write_text("<?php return new class { function make($contract) { return new class { function bootstrap() {} }; } };")
         result = subprocess.run(captured, cwd=release, capture_output=True)
         self.assertEqual(result.returncode == 0, expected_success, result.stderr.decode())
+        return result.stderr.decode()
 
     def test_concurrent_deploy_cannot_enter_activation(self):
         with (self.root / '.deploy.lock').open('a') as lock:
