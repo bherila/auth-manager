@@ -96,16 +96,16 @@
   --accent: 39 40% 92%;          /* Soft gold background */
   --accent-foreground: 39 50% 30%;
 
-  --destructive: 0 65% 45%;      /* Darker Red */
+  --destructive: 0 65% 43%;      /* Darker Red. These four read at 4.5:1 on their own /15 tint. */
   --destructive-foreground: 0 0% 98%;
 
-  --success: 147 40% 38%;        /* Darker Green */
+  --success: 147 40% 30%;        /* Darker Green */
   --success-foreground: 0 0% 98%;
 
-  --warning: 46 65% 40%;         /* Darker Yellow/Amber */
+  --warning: 46 65% 28%;         /* Darker Yellow/Amber */
   --warning-foreground: 0 0% 98%;
 
-  --info: 155 35% 40%;           /* Darker Teal */
+  --info: 155 35% 31%;           /* Darker Teal */
   --info-foreground: 0 0% 98%;
 
   --gold: 39 40% 45%;            /* Brand gold, always available as `gold` */
@@ -171,7 +171,7 @@
   --accent: 39 45% 15%;          /* Faint gold background for active states */
   --accent-foreground: 39 45% 61%;
 
-  --destructive: 0 67% 62%;      /* #e05a5a - Red */
+  --destructive: 0 67% 68%;      /* #e47777 - Red */
   --destructive-foreground: 0 0% 10%;
 
   --success: 147 31% 51%;        /* #5aaa7e - Green */

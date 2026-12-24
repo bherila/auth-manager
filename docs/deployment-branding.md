@@ -43,6 +43,11 @@ value, the color is `amber`. It works whether or not `AUTH_BRANDING_ENABLED` is 
 whose logo or theme does not suit amber can choose another; `mono` is a neutral gray. An embedding
 host sets it as `branding.accent`. Buttons and forms keep the theme's own `--primary`.
 
+A deploy job can set the color without a change on the server: it writes the name to
+`bootstrap/site-accent` in the release it uploads. The jobs in `ci.yml` write their GitHub
+environment's `BRANDING_ACCENT` variable, and the `web1` job writes `ocean` when that is unset.
+`AUTH_BRANDING_ACCENT` in `deployment.env` wins over the file.
+
 ## Colours without a stylesheet
 
 A deployment that only changes colours can set `branding.colors` instead of serving a

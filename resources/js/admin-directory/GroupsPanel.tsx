@@ -59,7 +59,7 @@ function GroupsList({ groups, selectedId, onSelect, onNew }: {
         </div>
         <Button type="button" size="icon" variant="outline" aria-label="Create a group" title="Create a group" onClick={onNew}><Plus /></Button>
       </div>
-      <ul role="listbox" aria-label="Groups" className="-mx-1 space-y-0.5">
+      <ul role="listbox" aria-label="Groups" hidden={shown.length === 0} className="-mx-1 space-y-0.5">
         {shown.map((group) => (
           <li key={group.id} role="option" aria-selected={group.id === selectedId} tabIndex={0} data-test="admin-group"
             onClick={() => onSelect(group)}
@@ -73,8 +73,8 @@ function GroupsList({ groups, selectedId, onSelect, onNew }: {
             {group.auto_join ? <DefaultBadge /> : null}
           </li>
         ))}
-        {shown.length === 0 ? <li className="text-muted-foreground px-2 py-6 text-center text-sm">{groups.length === 0 ? 'No groups yet.' : 'Nothing matches.'}</li> : null}
       </ul>
+      {shown.length === 0 ? <p className="text-muted-foreground px-2 py-6 text-center text-sm">{groups.length === 0 ? 'No groups yet.' : 'Nothing matches.'}</p> : null}
     </div>
   );
 }
