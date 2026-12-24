@@ -2,6 +2,8 @@
 
 namespace BWH\AuthManager\Support;
 
+use BWH\Ui\Accent;
+
 final class DeploymentBranding
 {
     /** The theme tokens a deployment may colour, as scripts/branding/package.py emits them. */
@@ -75,6 +77,20 @@ final class DeploymentBranding
         }
 
         return $rules === [] ? null : implode("\n", $rules);
+    }
+
+    /**
+     * The color of the top bar, sidebar and headings on signed-in pages. A branded deployment
+     * that has not chosen one gets the neutral Mono, which suits any logo and theme colours.
+     */
+    public function accent(): Accent
+    {
+        if (! $this->enabled()) {
+            return Accent::Amber;
+        }
+        $accent = config('branding.accent');
+
+        return (is_string($accent) ? Accent::tryFrom($accent) : null) ?? Accent::Mono;
     }
 
     /** A raw HSL triple: hue 0-360, saturation and lightness 0-100%. */

@@ -200,8 +200,7 @@ function DirectoryAdminPage() {
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-primary text-sm font-semibold">Administration</p>
-          <h1 className="text-2xl font-bold tracking-tight">People and groups</h1>
+          <h1 className="ui-page-title">People and groups</h1>
           <p className="text-muted-foreground mt-1 max-w-3xl text-sm">
             Manage provider accounts, credentials and groups here; who may sign in to each application is set on its access list. Each connected application owns its own accounts and permissions.
           </p>

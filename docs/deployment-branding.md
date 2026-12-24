@@ -35,6 +35,14 @@ The common layout places a visible application name alongside decorative logo im
 
 The stylesheet loads after the application bundle and can override existing raw HSL CSS variables in `:root` and `.dark`, for example `--primary`, `--primary-foreground`, `--background`, `--foreground`, `--card`, `--card-foreground`, `--border` and `--ring`. Choose sufficient contrast in both themes; do not hide authentication controls or error messages. Prefer versioned filenames such as `/branding/theme-v2.css` to invalidate browser caches when replacing assets.
 
+## Site color
+
+`AUTH_BRANDING_ACCENT` colors the top bar, sidebar and headings of signed-in pages, in light and
+dark: `ocean`, `forest`, `amber`, `rust`, `plum`, `rose` or `mono`. Without it a branded deployment
+gets `mono`, a neutral gray that suits any logo and theme. An unbranded deployment is always
+`amber`. An embedding host sets it as `branding.accent`. Buttons and forms keep the theme's own
+`--primary`.
+
 ## Colours without a stylesheet
 
 A deployment that only changes colours can set `branding.colors` instead of serving a

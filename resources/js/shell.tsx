@@ -1,5 +1,6 @@
 import type { AppSwitcherConfig, RelyingApplication } from 'bwh-auth';
 import { AppSwitcher } from 'bwh-auth';
+import { installNavigation } from 'bwh-ui/nav-menu';
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -50,3 +51,5 @@ if (mount !== null && data !== null) {
       renderIcon={(application) => <TileIcon application={application} icon={data.icons[application.key]} />} />,
   );
 }
+
+installNavigation();

@@ -2,7 +2,7 @@
 @section('title', 'Connected agents')
 @section('page')
 <main class="mx-auto max-w-xl space-y-5 px-4 py-12">
-    <h1 class="text-2xl font-semibold">Connected agents</h1>
+    <h1 class="ui-page-title">Connected agents</h1>
     <p>Disconnecting stops renewal at once. A token already issued may keep working until it expires, within 15 minutes.</p>
     @if($personalTokens)
         <p class="text-sm">Tokens you created for scripts are under <a href="{{ route('auth-manager.api-tokens.index') }}" class="underline">API tokens</a>.</p>

@@ -23,7 +23,7 @@
     <div id="applications-admin-mount">
         <main class="mx-auto max-w-4xl space-y-6 px-6 py-10">
             <div>
-                <h1 class="text-2xl font-semibold">Applications</h1>
+                <h1 class="ui-page-title">Applications</h1>
                 <p class="text-muted-foreground mt-2 text-sm">Register trusted applications for this identity provider. Registration does not create OAuth clients, grant sign-in, or change application permissions.</p>
                 <p class="text-muted-foreground mt-2 text-sm">Launch destinations always use the enabled registrations below. The identity response uses {{ $launchEnabled ? 'registry application keys and names' : 'legacy static-client keys and names' }}.</p>
             </div>

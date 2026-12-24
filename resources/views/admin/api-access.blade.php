@@ -11,7 +11,7 @@
     <main class="mx-auto max-w-4xl space-y-6 px-6 py-10">
         <div>
             <a class="text-sm underline" href="{{ route('auth-manager.admin.users', ['subject' => $person->providerSubject()]) }}">Open this person in People</a>
-            <h1 class="mt-2 text-2xl font-semibold break-words">API access: <bdi>{{ $person->name }}</bdi></h1>
+            <h1 class="ui-page-title mt-2 break-words">API access: <bdi>{{ $person->name }}</bdi></h1>
             <p class="text-muted-foreground mt-2 text-sm"><span class="break-all">{{ $person->email }}</span></p>
             <p class="text-muted-foreground mt-2 text-sm">Revoking a connection stops its renewal at once. A token it already holds may keep working until it expires.</p>
         </div>

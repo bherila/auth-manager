@@ -53,6 +53,31 @@ class ProviderShellTest extends TestCase
             ->assertDontSee('data-nav="people" aria-current="page"', false);
     }
 
+    public function test_mail_delivery_shows_an_administrator_how_many_emails_need_attention(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $this->actingAs($admin)->get('/settings')->assertOk()->assertDontSee('needing attention');
+
+        User::factory()->count(2)->create()->each->forceFill(['email_bounced_at' => now()])->each->save();
+        $this->actingAs($admin)->get('/settings')->assertOk()
+            ->assertSee('<span class="ui-count">2<span class="ui-sr-only"> needing attention</span></span>', false);
+        $this->actingAs(User::factory()->create(['user_role' => 'user']))->get('/settings')->assertOk()->assertDontSee('needing attention');
+    }
+
+    public function test_the_site_color_is_amber_unless_a_branded_deployment_chooses_one(): void
+    {
+        $this->get('/login')->assertOk()->assertSee('data-accent="amber"', false);
+        config(['branding.accent' => 'forest']);
+        $this->get('/login')->assertSee('data-accent="amber"', false);
+
+        config(['branding.enabled' => true]);
+        $this->get('/login')->assertSee('data-accent="forest"', false);
+        foreach ([null, 'crimson', '"><script>', ['ocean']] as $accent) {
+            config(['branding.accent' => $accent]);
+            $this->get('/login')->assertSee('data-accent="mono"', false);
+        }
+    }
+
     public function test_a_guest_gets_the_page_without_navigation(): void
     {
         $this->get('/')->assertOk()->assertDontSee('data-provider-shell', false)->assertDontSee('provider-shell-data', false);

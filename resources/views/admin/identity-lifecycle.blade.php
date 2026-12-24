@@ -9,7 +9,7 @@
 @section('page')
     <main class="mx-auto max-w-4xl space-y-6 px-6 py-10">
         <div>
-            <h1 class="text-2xl font-semibold">Identity lifecycle</h1>
+            <h1 class="ui-page-title">Identity lifecycle</h1>
             <p class="text-muted-foreground mt-2 text-sm">Provider deletion and application reconciliation are separate steps. Provider purge or an expired retention window never means an application acknowledged completion.</p>
             <p class="text-muted-foreground mt-2 text-sm">Application names below are snapshots taken when deletion started. This page does not verify existing application browser sessions.</p>
         </div>

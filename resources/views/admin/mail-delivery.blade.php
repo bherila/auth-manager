@@ -10,7 +10,7 @@
     {{-- Bounce reasons are the mail service's plain text, sanitized when stored: always escaped. --}}
     <main class="mx-auto max-w-4xl space-y-6 px-6 py-10">
         <div>
-            <h1 class="text-2xl font-semibold">Bounced mail</h1>
+            <h1 class="ui-page-title">Bounced mail</h1>
             <p class="text-muted-foreground mt-2 text-sm">Email this provider sent that the mail service reported as not delivered. Each entry clears itself once it is dealt with: an account when its address changes, the person confirms it, or a later email to it arrives; an invitation when it is sent again, revoked or accepted, or {{ $invitationDays }} days after the bounce.</p>
         </div>
 
