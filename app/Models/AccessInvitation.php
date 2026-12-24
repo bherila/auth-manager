@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Models;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -20,6 +21,13 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * The token is never stored: {@see hashToken()} is what `token_hash` holds. Status is derived, so an
  * expired invitation needs no job to mark it.
  *
+ * `allowance_subject` is who paid for it from their invite allowance; `allowance_settled_at` is set
+ * once that has been given back or no longer can be, and at once when nobody paid. Neither is set on
+ * an invitation from a release that did not record them.
+ *
+ * @property int|null $allowance_subject
+ * @property CarbonImmutable|null $allowance_expires_at
+ * @property CarbonImmutable|null $allowance_settled_at
  * @property array{application_admin: bool, workspaces: list<array{id: string, role: string}>} $access
  */
 class AccessInvitation extends Model
@@ -57,6 +65,9 @@ class AccessInvitation extends Model
             'invite_code_id' => 'integer',
             'link_handed_over' => 'boolean',
             'registration' => 'boolean',
+            'allowance_subject' => 'integer',
+            'allowance_expires_at' => 'immutable_datetime',
+            'allowance_settled_at' => 'immutable_datetime',
             'verification_attempts' => 'integer',
             'verification_send_count' => 'integer',
         ];

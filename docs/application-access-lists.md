@@ -281,8 +281,16 @@ the provider's pages or the application's own invitations
   null, someone without an allowance is limited only by the entries. Each new invitation spends
   one, in the transaction that creates it, so a refusal or a failure spends nothing. Replacing
   one's own pending invitation to the same address spends nothing; superseding someone else's, or
-  revoking a pending invitation, gives the original inviter theirs back. An invitation that expires
-  unaccepted is not given back.
+  revoking an unaccepted invitation, gives back the one it spent.
+- **Giving one back.** Each invitation records whose allowance paid for it
+  (`access_invitations.allowance_subject`) and until when that allowance ran. It is given back to
+  that person, at most once. Nothing is given back when nothing was spent (a limit set later does
+  not create one), when the allowance was removed, or when it would have expired by then.
+- **Expiry.** `invitation_days` sets how long an application's invitations last, 1 to 90 days; null
+  is the operator's default, seven. With `return_expired_invites` on, the hourly
+  `auth-manager:return-expired-invites` gives back each invitation that expired unaccepted, and
+  sending an expired one again spends one again. It is off by default: an expired invitation is
+  then not given back, and sending it again spends nothing.
 - **Provider administrators** inviting from the provider's own pages are not limited: that is an
   administrator's decision. Through an application they are held to the list like anyone else.
 - **Refusals.** An application's request is refused with `403` and `invite_not_permitted`,
@@ -298,9 +306,9 @@ the provider's pages or the application's own invitations
   `allowance` null means no limit. The administrator's effective-access check shows the same,
   with the deciding entries.
 - **Administration.** `PUT .../entries` takes `verb: "invite"`. `PUT .../invite-settings`
-  (`default_allowance`, null for none), `PUT .../allowances/{user}` (`remaining`, optional
+  (`default_allowance`, null for none; `invitation_days`; `return_expired`), `PUT .../allowances/{user}` (`remaining`, optional
   `expires_at`) and `DELETE .../allowances/{user}` manage allowances; each is audited
-  (`invite_default_allowance_set`, `invite_allowance_set`, `invite_allowance_removed`).
+  (`invite_default_allowance_set`, `invite_rules_set`, `invite_allowance_set`, `invite_allowance_removed`).
 
 ## Invite codes
 

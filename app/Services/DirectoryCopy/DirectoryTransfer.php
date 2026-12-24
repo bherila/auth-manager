@@ -31,18 +31,21 @@ final class DirectoryTransfer
         'access_group_clients' => ['id', 'access_group_id', 'oauth_client_id', 'created_at', 'updated_at'],
         'access_group_opt_outs' => ['id', 'access_group_id', 'subject', 'created_at', 'updated_at'],
         'access_group_nestings' => ['id', 'access_group_id', 'member_group_id', 'created_at', 'updated_at'],
-        'registered_applications' => ['id', 'key', 'name', 'launch_url', 'icon_url', 'enabled', 'access_list_enabled_at', 'default_invite_allowance', 'created_at', 'updated_at'],
+        'registered_applications' => ['id', 'key', 'name', 'launch_url', 'icon_url', 'enabled', 'access_list_enabled_at', 'default_invite_allowance', 'invitation_days', 'return_expired_invites', 'created_at', 'updated_at'],
         'registered_application_clients' => ['id', 'registered_application_id', 'oauth_client_id'],
         'application_access_entries' => ['id', 'registered_application_id', 'verb', 'principal', 'principal_key', 'access_group_id', 'subject', 'effect', 'source', 'source_id', 'created_by', 'created_at', 'updated_at'],
         'application_admissions' => ['id', 'registered_application_id', 'subject', 'source', 'source_id', 'invited_by', 'admitted_at', 'created_at', 'updated_at'],
         'application_invite_allowances' => ['id', 'registered_application_id', 'subject', 'remaining', 'expires_at', 'issued_by', 'created_at', 'updated_at'],
-        'application_invite_codes' => ['id', 'registered_application_id', 'code_hash', 'hint', 'label', 'owner', 'max_uses', 'uses', 'expires_at', 'revoked_at', 'revoked_by', 'created_by', 'payload', 'created_at', 'updated_at'],
+        'application_invite_codes' => ['id', 'registered_application_id', 'code_hash', 'hint', 'label', 'owner', 'max_uses', 'uses', 'expires_at', 'revoked_at', 'revoked_by', 'created_by', 'payload', 'personal', 'allowance_subject', 'allowance_expires_at', 'allowance_settled_at', 'created_at', 'updated_at'],
         'application_invite_code_redemptions' => ['id', 'application_invite_code_id', 'user_id', 'redeemed_at'],
-        'access_invitations' => ['id', 'application', 'email', 'email_normalized', 'token_hash', 'pending_key', 'inviter_id', 'inviter_credential_version', 'access', 'expires_at', 'last_sent_at', 'link_handed_over', 'send_count', 'revoked_at', 'revoked_by', 'accepted_at', 'accepted_user_id', 'roles_status', 'roles_outcome', 'roles_request_id', 'roles_operation_id', 'roles_checked_at', 'requesting_client_id', 'invite_code_id', 'registration', 'created_at', 'updated_at'],
+        'access_invitations' => ['id', 'application', 'email', 'email_normalized', 'token_hash', 'pending_key', 'inviter_id', 'inviter_credential_version', 'access', 'expires_at', 'last_sent_at', 'link_handed_over', 'send_count', 'revoked_at', 'revoked_by', 'accepted_at', 'accepted_user_id', 'roles_status', 'roles_outcome', 'roles_request_id', 'roles_operation_id', 'roles_checked_at', 'requesting_client_id', 'invite_code_id', 'registration', 'allowance_subject', 'allowance_expires_at', 'allowance_settled_at', 'created_at', 'updated_at'],
         'identity_tombstones' => ['id', 'public_id', 'subject', 'provider_subject', 'tombstoned_at', 'purge_after', 'provider_purged_at', 'purge_reason', 'unacknowledged_clients', 'created_at', 'updated_at'],
         'identity_tombstone_clients' => ['id', 'identity_tombstone_id', 'oauth_client_id', 'oauth_client_name', 'acknowledged_at', 'created_at', 'updated_at'],
         ...FederationArchive::COLUMNS,
     ];
+
+    /** Boolean columns carried as '0' or '1', whichever form the driver returns. */
+    private const FLAGS = ['access_invitations' => 'registration', 'application_invite_codes' => 'personal', 'registered_applications' => 'return_expired_invites'];
 
     /** @return array<string, mixed> */
     public function snapshot(): array
@@ -110,9 +113,9 @@ final class DirectoryTransfer
                     }
                     unset($row);
                 }
-                if ($name === 'access_invitations') {
+                if (isset(self::FLAGS[$name])) {
                     foreach ($rows as &$row) {
-                        $row['registration'] = (bool) $row['registration'] ? '1' : '0';
+                        $row[self::FLAGS[$name]] = (bool) $row[self::FLAGS[$name]] ? '1' : '0';
                     }
                     unset($row);
                 }
@@ -296,8 +299,8 @@ final class DirectoryTransfer
                 if ($name === 'access_groups' && ! in_array($row['auto_join'], ['0', '1'], true)) {
                     throw new InvalidArgumentException('Directory archive has an invalid group default-access flag.');
                 }
-                if ($name === 'access_invitations' && ! in_array($row['registration'], ['0', '1'], true)) {
-                    throw new InvalidArgumentException('Directory archive has an invalid invitation sign-up flag.');
+                if (isset(self::FLAGS[$name]) && ! in_array($row[self::FLAGS[$name]], ['0', '1'], true)) {
+                    throw new InvalidArgumentException("Directory archive has an invalid {$name} flag.");
                 }
                 if ($name === 'application_access_entries') {
                     $this->assertAccessEntry($row);
@@ -477,9 +480,9 @@ final class DirectoryTransfer
             'application_access_entries' => ['registered_application_id' => 'registered_applications', 'access_group_id' => 'access_groups', 'subject' => 'users', 'created_by' => 'users'],
             'application_admissions' => ['registered_application_id' => 'registered_applications', 'subject' => 'users', 'invited_by' => 'users'],
             'application_invite_allowances' => ['registered_application_id' => 'registered_applications', 'subject' => 'users', 'issued_by' => 'users'],
-            'application_invite_codes' => ['registered_application_id' => 'registered_applications', 'owner' => 'users', 'revoked_by' => 'users', 'created_by' => 'users'],
+            'application_invite_codes' => ['registered_application_id' => 'registered_applications', 'owner' => 'users', 'revoked_by' => 'users', 'created_by' => 'users', 'allowance_subject' => 'users'],
             'application_invite_code_redemptions' => ['application_invite_code_id' => 'application_invite_codes', 'user_id' => 'users'],
-            'access_invitations' => ['inviter_id' => 'users', 'revoked_by' => 'users', 'accepted_user_id' => 'users', 'requesting_client_id' => 'oauth_clients', 'invite_code_id' => 'application_invite_codes'],
+            'access_invitations' => ['inviter_id' => 'users', 'revoked_by' => 'users', 'accepted_user_id' => 'users', 'requesting_client_id' => 'oauth_clients', 'invite_code_id' => 'application_invite_codes', 'allowance_subject' => 'users'],
             'identity_tombstone_clients' => ['identity_tombstone_id' => 'identity_tombstones'],
             'sign_in_rules' => ['identity_provider_id' => 'identity_providers'],
             'sign_in_rule_domains' => ['sign_in_rule_id' => 'sign_in_rules'],

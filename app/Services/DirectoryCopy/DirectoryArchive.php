@@ -19,18 +19,21 @@ final class DirectoryArchive
      * `default_invite_allowance`, and `access_invitations.invite_code_id`. 6:
      * `access_invitations.registration`. 7: nested groups, `access_group_nestings`.
      * 8: federation configuration, linked identities and emergency-access designations.
-     * 9: `identity_providers.type_settings`, and no `optional` rule mode.
+     * 9: `identity_providers.type_settings`, and no `optional` rule mode. 10: who paid for
+     * invitations and codes, `application_invite_codes.personal`, and each application's
+     * `invitation_days` and `return_expired_invites`.
      */
-    public const VERSION = 9;
+    public const VERSION = 10;
 
     /**
      * Versions still read. A version 2 archive's subjects were its account ids; an archive
      * older than 4 had no default groups and no opt-outs; one older than 5 had no access lists;
      * one older than 6 had no sign-up links; one older than 7 had no nested groups.
      * Before version 8, archives carried no federation tables. One older than 9 had no provider
-     * type settings, and its `optional` rules are `preferred`.
+     * type settings, and its `optional` rules are `preferred`. One older than 10 did not record
+     * who paid for an invitation, so its invitations are given back as that release did.
      */
-    public const READABLE = [2, 3, 4, 5, 6, 7, 8, 9];
+    public const READABLE = [2, 3, 4, 5, 6, 7, 8, 9, 10];
 
     public const MAX_BYTES = 67108864;
 
@@ -99,6 +102,9 @@ final class DirectoryArchive
         }
         if ($envelope['version'] < 9) {
             $payload = self::fromVersion8($payload);
+        }
+        if ($envelope['version'] < 10) {
+            $payload = self::fromVersion9($payload);
         }
 
         return ['checksum' => $envelope['sha256'], 'payload' => $payload];
@@ -290,6 +296,39 @@ final class DirectoryArchive
 
                 return $row;
             }, $payload['tables']['sign_in_rules']);
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Version 9 predates recorded payers and per-application invitation settings: nothing was
+     * recorded, no code was personal, and every application had the defaults. Anything malformed is
+     * left for the import's validation to refuse.
+     *
+     * @param  array<mixed>  $payload
+     * @return array<mixed>
+     */
+    private static function fromVersion9(array $payload): array
+    {
+        $false = base64_encode('0');
+        $added = [
+            'registered_applications' => ['default_invite_allowance', ['invitation_days' => null, 'return_expired_invites' => $false]],
+            'access_invitations' => ['registration', ['allowance_subject' => null, 'allowance_expires_at' => null, 'allowance_settled_at' => null]],
+            'application_invite_codes' => ['payload', ['personal' => $false, 'allowance_subject' => null, 'allowance_expires_at' => null, 'allowance_settled_at' => null]],
+        ];
+        foreach ($added as $table => [$after, $columns]) {
+            if (! isset($payload['tables'][$table]) || ! is_array($payload['tables'][$table])) {
+                continue;
+            }
+            $payload['tables'][$table] = array_map(static function (mixed $row) use ($after, $columns): mixed {
+                foreach (is_array($row) ? $columns : [] as $column => $value) {
+                    $row = self::insertAfter($row, $after, $column, $value);
+                    $after = $column;
+                }
+
+                return $row;
+            }, $payload['tables'][$table]);
         }
 
         return $payload;

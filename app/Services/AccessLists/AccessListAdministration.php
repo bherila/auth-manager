@@ -34,6 +34,10 @@ class AccessListAdministration
 
     public const EVENT_DEFAULT_ALLOWANCE_SET = 'invite_default_allowance_set';
 
+    public const EVENT_INVITATION_RULES_SET = 'invite_rules_set';
+
+    public const MAX_INVITATION_DAYS = 90;
+
     /** The most invitations one allowance can hold: far beyond any real campaign, and it fits any column. */
     public const MAX_ALLOWANCE = 10000;
 
@@ -299,6 +303,30 @@ class AccessListAdministration
             }
             $locked->forceFill(['default_invite_allowance' => $default])->save();
             $this->record($request, $actor, self::EVENT_DEFAULT_ALLOWANCE_SET, $locked, ['default' => $default, 'previous' => $previous]);
+        }, 3);
+    }
+
+    /**
+     * How long the application's invitations last, and whether one that expires unaccepted is
+     * given back. Invitations already sent keep their expiry.
+     *
+     * @param  array{invitation_days?: ?int, return_expired_invites?: bool}  $rules
+     */
+    public function setInvitationRules(Request $request, User $actor, RegisteredApplication $application, array $rules): void
+    {
+        DB::transaction(function () use ($request, $actor, $application, $rules): void {
+            $users = $this->administrators->lockDirectory();
+            $this->administrators->actor($users, $actor, $request);
+            $locked = RegisteredApplication::query()->whereKey($application->getKey())->lockForUpdate()->firstOrFail();
+            $previous = $locked->only(['invitation_days', 'return_expired_invites']);
+            $locked->forceFill($rules);
+            if (! $locked->isDirty()) {
+                return;
+            }
+            $locked->save();
+            $this->record($request, $actor, self::EVENT_INVITATION_RULES_SET, $locked, [
+                ...$locked->only(['invitation_days', 'return_expired_invites']), 'previous' => $previous,
+            ]);
         }, 3);
     }
 

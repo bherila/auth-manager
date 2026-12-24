@@ -25,6 +25,10 @@ use Illuminate\Database\Eloquent\Model;
  * @property int|null $revoked_by
  * @property int|null $created_by
  * @property array<string, mixed>|null $payload
+ * @property bool $personal the owner made it and manages it
+ * @property int|null $allowance_subject who paid for it from their invite allowance
+ * @property CarbonImmutable|null $allowance_expires_at
+ * @property CarbonImmutable|null $allowance_settled_at
  */
 class ApplicationInviteCode extends Model
 {
@@ -57,6 +61,10 @@ class ApplicationInviteCode extends Model
             'revoked_by' => 'integer',
             'created_by' => 'integer',
             'payload' => 'array',
+            'personal' => 'boolean',
+            'allowance_subject' => 'integer',
+            'allowance_expires_at' => 'immutable_datetime',
+            'allowance_settled_at' => 'immutable_datetime',
         ];
     }
 

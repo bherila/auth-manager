@@ -244,6 +244,8 @@ export function InviteRules({ summary, list, groups, base, busy, run }: InviteRu
   const [person, setPerson] = useState<DirectoryUser | null>(null);
   const [effect, setEffect] = useState<AccessEntry['effect']>('allow');
   const [defaultAllowance, setDefaultAllowance] = useState(list.invite.default_allowance === null ? '' : String(list.invite.default_allowance));
+  const [invitationDays, setInvitationDays] = useState(list.invite.invitation_days === null ? '' : String(list.invite.invitation_days));
+  const [returnExpired, setReturnExpired] = useState(list.invite.return_expired);
   const [holder, setHolder] = useState<DirectoryUser | null>(null);
   const [remaining, setRemaining] = useState('3');
   const [expires, setExpires] = useState('');
@@ -274,6 +276,14 @@ export function InviteRules({ summary, list, groups, base, busy, run }: InviteRu
     event.preventDefault();
     await run(() => fetchWrapper.put(`${base}/invite-settings`, { default_allowance: defaultAllowance === '' ? null : Number(defaultAllowance) }),
       defaultAllowance === '' ? 'Inviters without an allowance are no longer limited.' : `Each inviter now receives ${defaultAllowance} invitations at their first.`);
+  }
+
+  async function saveInvitationRules(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    await run(() => fetchWrapper.put(`${base}/invite-settings`, {
+      invitation_days: invitationDays === '' ? null : Number(invitationDays),
+      return_expired: returnExpired,
+    }), 'The invitation settings were saved.');
   }
 
   async function giveAllowance(event: FormEvent): Promise<void> {
@@ -375,6 +385,21 @@ export function InviteRules({ summary, list, groups, base, busy, run }: InviteRu
           <Button type="submit" variant="outline" disabled={busy}>Save</Button>
         </div>
         <p id={`${summary.key}-invite-default-help`} className="text-muted-foreground text-xs">Given at a person's first invitation. Leave empty for no limit; allowances below override it.</p>
+      </form>
+
+      <form className="space-y-2" onSubmit={(event) => void saveInvitationRules(event)}>
+        <Label htmlFor={`${summary.key}-invitation-days`}>Days an invitation lasts</Label>
+        <div className="flex items-center gap-2">
+          <Input id={`${summary.key}-invitation-days`} type="number" min={1} max={90} placeholder={String(invite.default_invitation_days)} className="w-40"
+            aria-describedby={`${summary.key}-invitation-days-help`}
+            value={invitationDays} onChange={(event) => setInvitationDays(event.target.value)} />
+          <Button type="submit" variant="outline" disabled={busy}>Save</Button>
+        </div>
+        <p id={`${summary.key}-invitation-days-help`} className="text-muted-foreground text-xs">Leave empty for {invite.default_invitation_days} days. Invitations already sent keep their date.</p>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={returnExpired} onChange={(event) => setReturnExpired(event.target.checked)} />
+          Give an invitation back when it expires unused
+        </label>
       </form>
 
       <div className="space-y-2">

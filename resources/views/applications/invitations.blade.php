@@ -19,7 +19,7 @@
             <label class="block">Invitation link, shown only now.
                 <input type="text" readonly value="{{ $invitations['link'] }}" class="mt-1 w-full rounded border bg-background p-2 font-mono text-sm">
             </label>
-            <p class="text-sm">It works once, for the invited address only, and expires in {{ config('delegated-access.invitations.expires_after_days', 7) }} days.</p>
+            <p class="text-sm">It works once, for the invited address only, and expires in {{ $application->invitation_days ?? config('delegated-access.invitations.expires_after_days', 7) }} days.</p>
         </div>
     @endif
     @if($invitations['form'])
