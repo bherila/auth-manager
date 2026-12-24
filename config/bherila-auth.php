@@ -45,9 +45,9 @@ return [
         'table' => 'auth_audit_log',
         'routes_enabled' => env('BHERILA_AUTH_AUDIT_ROUTES', false),
         'retention_days' => env('BHERILA_AUTH_AUDIT_RETENTION_DAYS'),
-        // Preserve the package defaults. Audit cleanup remains opt-in.
+        // Off until set (docs/audit-log.md).
         'anonymize_after_days' => env('BHERILA_AUTH_AUDIT_ANONYMIZE_AFTER_DAYS'),
-        'anonymize_metadata_keys' => ['impersonation.actor_name'],
+        'anonymize_metadata_keys' => ['impersonation.actor_name', 'attempt_ip_address'],
         'admin_ability' => env('BHERILA_AUTH_AUDIT_ADMIN_ABILITY'),
     ],
 
