@@ -454,6 +454,8 @@ already carry:
 
 A sign-in through an upstream identity provider reports `amr: ["fed"]` at the `single` rung
 ([federation](federation.md#signing-in)); `fed` is not a method an application can ask for.
+Someone whose organization sign-in is required is asked for the recovery passkey their rule
+allows, if it allows one, when a request needs more than one factor.
 
 Several entries mean any of them (`acr_values` is a preference list); "any passkey" is
 `amr:hwk amr:swk`, and applications should ask for that or the phishing-resistant rung rather

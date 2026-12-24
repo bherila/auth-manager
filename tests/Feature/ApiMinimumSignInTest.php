@@ -10,6 +10,7 @@ use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\ApiAuthorization\AgentCredentials;
 use BWH\AuthManager\Services\AuthenticationContext;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\MinimumSignIn;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -21,7 +22,7 @@ use Tests\TestCase;
 /** An application's minimum sign-in, for API connections and personal tokens (docs/minimum-sign-in.md). */
 final class ApiMinimumSignInTest extends TestCase
 {
-    use IssuesAgentTokens, RefreshDatabase;
+    use IssuesAgentTokens, RefreshDatabase, RequiresFederatedSignIn;
 
     private const REST = 'https://app.example.test/api';
 
@@ -113,11 +114,7 @@ final class ApiMinimumSignInTest extends TestCase
 
     public function test_a_personal_token_needs_the_level_when_created_and_existing_ones_are_left_to_expire(): void
     {
-        $records = $this->connectionApi('records', self::RESOURCE);
-        $records['resources']['rest'] = ['identifier' => self::REST, 'scopes' => ['records:read']];
-        $records['scopes'] += ['records:read' => ['description' => 'Read records']];
-        $records['policy']['personal_tokens'] = ['enabled' => true, 'resource' => 'rest', 'lifetimes' => ['P30D']];
-        config(['auth-manager.api_catalog' => $this->agentCatalog(['records' => $records])]);
+        $this->offerPersonalTokens();
         $this->introspectionCredentials(['records']);
         $input = ['name' => 'Export', 'api' => 'records', 'scopes' => ['records:read'], 'lifetime' => 'P30D'];
         $response = $this->browser()->post('/settings/api-tokens', $input)->assertCreated();
@@ -133,6 +130,36 @@ final class ApiMinimumSignInTest extends TestCase
         $this->passkey();
         $this->browser()->get('/settings/api-tokens')->assertSee('sign in with your passkey')->assertSee(rawurlencode(AuthenticationRequirement::ACR_PHISHING_RESISTANT), false);
         $this->signedIn(AuthenticationRequirement::ACR_PHISHING_RESISTANT)->post('/settings/api-tokens', $input)->assertCreated();
+    }
+
+    public function test_a_person_who_must_use_their_organization_steps_up_with_the_passkey_their_rule_allows(): void
+    {
+        [$provider, $rule, $link] = $this->requireFederation($this->owner);
+        $rule->forceFill(['fallback_mode' => 'always', 'fallback_methods' => ['passkey']])->save();
+        $link->forceFill(['window_renewed_at' => now()])->save();
+        $this->passkey();
+        $this->minimum('phishing-resistant');
+        $this->offerPersonalTokens();
+        $upstream = ['method' => 'upstream', 'user' => (int) $this->owner->id, 'provider' => (int) $provider->id];
+        $page = $this->browser()->withSession([FederationPolicy::SESSION => $upstream])->get('/settings/api-tokens')->assertOk()->getContent();
+        $this->assertSame(1, preg_match('/href="([^"]+)">sign in with your passkey</', $page, $link));
+
+        // The organization's sign-in is one factor, so going there again could never be enough.
+        $stepUp = html_entity_decode($link[1]);
+        $this->get($stepUp)->assertRedirect('/login');
+        $this->get('/login')->assertOk()->assertSee('id="passkey-login-mount"', false);
+        $this->signedIn(AuthenticationRequirement::ACR_PHISHING_RESISTANT)->withSession([FederationPolicy::SESSION => [
+            'method' => 'passkey', 'stamp' => app(FederationPolicy::class)->stamp($this->owner, $rule->fresh()),
+        ]])->get($stepUp)->assertOk()->assertSee('name="api"', false);
+    }
+
+    private function offerPersonalTokens(): void
+    {
+        $records = $this->connectionApi('records', self::RESOURCE);
+        $records['resources']['rest'] = ['identifier' => self::REST, 'scopes' => ['records:read']];
+        $records['scopes'] += ['records:read' => ['description' => 'Read records']];
+        $records['policy']['personal_tokens'] = ['enabled' => true, 'resource' => 'rest', 'lifetimes' => ['P30D']];
+        config(['auth-manager.api_catalog' => $this->agentCatalog(['records' => $records])]);
     }
 
     private function minimum(?string $level): void

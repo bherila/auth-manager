@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Http\Middleware;
 use BWH\Auth\Models\PasskeyCredential;
 use BWH\Auth\OAuth\AuthenticationRequirement;
 use BWH\AuthManager\Models\RegisteredApplication;
+use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\ApiAuthorization\AgentAccess;
 use BWH\AuthManager\Services\AuthenticationContext;
@@ -255,6 +256,7 @@ final class EnforceAuthenticationRequest
     private function requestAuthentication(Request $request, AuthenticationRequirement $requirement, string $fingerprint, ?array $pending, ?RegisteredApplication $application = null): RedirectResponse
     {
         $user = $request->user();
+        $methods = self::methods($requirement->acrValues, $application?->minimum_sign_in);
         $request->session()->put(self::SESSION_KEY, [
             'fingerprint' => $fingerprint,
             'requested_at' => $pending['requested_at'] ?? now()->getTimestamp(),
@@ -262,16 +264,17 @@ final class EnforceAuthenticationRequest
             'presentation' => array_key_exists('presentation', $pending ?? [])
                 ? $pending['presentation']
                 : ($user instanceof User ? AuthenticationContext::for($request, $user)['presentation'] ?? null : null),
-            'methods' => self::methods($requirement->acrValues, $application?->minimum_sign_in),
+            'methods' => $methods,
             // Why the sign-in page asks, when it is the application's own minimum.
             'minimum' => $application === null ? null : ['application' => $application->name, 'level' => $application->minimum_sign_in],
         ]);
         $request->session()->put('url.intended', $request->fullUrl());
 
-        // An organization's sign-in never reaches a minimum. The recovery passkey this account has does.
-        $locally = $user instanceof User && $application !== null
-            && ! MinimumSignIn::reached($application->minimum_sign_in, AuthenticationContext::for($request, $user)['acr'] ?? null);
-        if ($user instanceof User && ! $locally && ($rule = app(FederationPolicy::class)->required($user))) {
+        $rule = $user instanceof User ? app(FederationPolicy::class)->required($user) : null;
+        // An organization's sign-in is always one factor. Where more is needed, a recovery passkey the rule allows gives it.
+        $locally = $rule !== null && in_array('passkey', $methods ?? [], true)
+            && app(FederationPolicy::class)->fallback($rule, SignInRule::FALLBACK_PASSKEY);
+        if ($rule !== null && ! $locally) {
             $signIn = app(FederatedSignIn::class);
             abort_unless($signIn->usable($rule->provider), 503, 'The required identity provider is unavailable.', ['Retry-After' => '60']);
 

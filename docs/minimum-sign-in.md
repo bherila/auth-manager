@@ -34,7 +34,7 @@ The provider tells the person why instead of sending the application an error it
   person can sign in another way for that from the sign-in page.
 - **A required organization sign-in** ([federation](federation.md)): it always counts as one factor.
   A [recovery passkey](federation.md#recovery-passkeys) that the rule always allows does reach the
-  level.
+  level, and is what they are asked for.
 - **A test login**: it always has one factor.
 
 A [trusted browser](account-security.md#trusted-browsers) is asked for the code when the level needs

@@ -80,15 +80,17 @@ final readonly class PersonalTokens
      */
     public function create(User $user, string $api, string $name, array $scopes, string $lifetime, Request $request): array
     {
-        $offer = $this->available($user, AuthenticationContext::for($request, $user)['acr'] ?? null)[$api] ?? null;
+        $acr = AuthenticationContext::for($request, $user)['acr'] ?? null;
+        $offer = $this->available($user, $acr)[$api] ?? null;
         $scopes = array_values(array_unique($scopes));
         sort($scopes);
         if (! $offer || $scopes === [] || array_diff($scopes, array_keys($offer['scopes']))
             || ! isset($offer['lifetimes'][$lifetime])) {
             throw new InvalidArgumentException('Choose an API, at least one of its scopes and one of its lifetimes.');
         }
+        $weak = "{$offer['name']} needs a stronger sign-in before you can create a token for it.";
         if ($offer['needs'] !== null) {
-            throw new InvalidArgumentException("{$offer['name']} needs a stronger sign-in before you can create a token for it.");
+            throw new InvalidArgumentException($weak);
         }
         if (array_diff($offer['requires'], $scopes)) {
             throw new InvalidArgumentException('Include every scope the API requires: '.implode(', ', $offer['requires']).'.');
@@ -101,11 +103,15 @@ final readonly class PersonalTokens
         $definition = config('auth-manager.api_catalog.apis')[$api];
         $this->assertAllowed($this->eligibility->fresh($user, $this->target($api, $definition, $offer), $scopes), $definition);
 
-        return DB::transaction(function () use ($user, $api, $name, $scopes, $lifetime, $offer, $request): array {
+        return DB::transaction(function () use ($user, $api, $name, $scopes, $lifetime, $offer, $request, $acr, $definition, $weak): array {
             $current = User::whereKey($user->id)->lockForUpdate()->first();
             // A password reset while the application was asked: a token of the old generation would never work.
             if ((int) $current?->credential_version !== (int) $user->credential_version) {
                 throw new InvalidArgumentException('Your sign-in has changed. Sign in again, then create the token.');
+            }
+            // The level may have been raised meanwhile too, and a token is never judged again. Saving one takes this lock.
+            if (! MinimumSignIn::reached($this->minimum->forApi($definition)?->minimum_sign_in, $acr)) {
+                throw new InvalidArgumentException($weak);
             }
             if (ApiPersonalToken::where('user_id', $user->id)->where('expires_at', '>', now())->count() >= self::LIMIT) {
                 throw new InvalidArgumentException('Revoke a token before creating another.');
