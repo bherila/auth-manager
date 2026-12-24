@@ -199,8 +199,8 @@ def status_record(release_id, sha, state, engine_sha):
     return {'contract_version': 3, 'state': state, 'revision': sha,
             'engine_revision': engine_sha, 'release_id': release_id}
 
-def run(*args, cwd=None):
-    subprocess.run(args, cwd=cwd, check=True, stdout=subprocess.DEVNULL, timeout=300)
+def run(*args, cwd=None, stdout=subprocess.DEVNULL):
+    subprocess.run(args, cwd=cwd, check=True, stdout=stdout, timeout=300)
 
 
 def health(url, sha, release_id):
@@ -377,6 +377,7 @@ require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 $policy = json_decode($argv[4], true, flags: JSON_THROW_ON_ERROR);
+$catalog = 'bootstrap/api-catalog.json';
 $c = config('database.connections.'.config('database.default'));
 // env() yields DB_PORT as a string and an unset DB_SOCKET as '', while the policy holds an integer
 // port and a null socket. Normalize both sides; any other difference still fails.
@@ -411,11 +412,18 @@ $valid = config('database.default') === 'mysql'
     && config('session.domain') === null
     && str_starts_with(config('session.cookie', ''), 'auth_manager_')
     && config('session.secure') === true
-    && config('session.http_only') === true;
+    && config('session.http_only') === true
+    // A release that carries a catalog must be using it: not an older provider that does not look
+    // for one, and not another catalog named by the environment.
+    && (! file_exists($catalog) || (config('auth-manager.api_catalog')['sha256'] ?? null) === hash_file('sha256', $catalog));
 exit($valid ? 0 : 1);
 '''
     run('php', '-r', verification, database, url,
         'production' if environment == 'prod' else 'staging', json.dumps(policy), cwd=candidate)
+    if (candidate / 'bootstrap/api-catalog.json').exists():
+        # Before migrations, so a refused catalog leaves the previous release as it was. The
+        # reasons name API keys and rules, never values, and go to the protected release log.
+        run('php', 'artisan', 'auth-manager:apis:check', '--no-interaction', cwd=candidate, stdout=sys.stderr)
     # Only reviewed backward-compatible migrations are eligible: failure here
     # leaves the old current symlink untouched. Schema rollback is never automatic.
     activation_attempted = False

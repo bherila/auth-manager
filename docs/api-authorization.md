@@ -182,12 +182,17 @@ parsed at all disables API authorization for the instance.
    (the per-API catalog document and the consent screen), so a public repository is fine.
    Nothing secret belongs in it; introspection and application-access credentials, signing keys
    and endpoint secrets stay in the instance's secret store and environment.
-3. The instance's environment names the file: `AUTH_MANAGER_API_CATALOG=/absolute/path`.
-   The release engine places it with the rest of the deployment configuration. It is read
-   during `config:cache`, so a running release serves exactly the catalog it was activated
-   with; changing it is a configuration rebuild, never a database or host-panel edit.
-4. `php artisan auth-manager:apis:check` validates the file in release-time mode and is run
-   by the release before activation. It also recomputes each fragment's digest from the entry's name,
+3. The deploy puts the assembled catalog inside the release, at `bootstrap/api-catalog.json`.
+   The provider reads it there without any setting, so a release and its catalog are activated
+   and rolled back together, and a later configuration rebuild on the host reads the same file.
+   The [release engine](deployment-engine.md#api-catalog) refuses a release that carries a catalog
+   it does not use. A deployment that manages the file itself names it instead:
+   `AUTH_MANAGER_API_CATALOG=/absolute/path`, which wins over the one in the release. Either is
+   read during `config:cache`, so changing it is a deploy or a configuration rebuild, never a
+   database or host-panel edit.
+4. `php artisan auth-manager:apis:check` validates the file in release-time mode and prints its
+   digest. The release engine runs it before migrations when the release carries a catalog; run it
+   yourself for a file the environment names. It also recomputes each fragment's digest from the entry's name,
    default resource, resources (aliases left out) and scopes, and fails on a mismatch, so a hand-edited
    fragment is caught. The switch, policy and aliases are the instance's and are not covered.
    At runtime the load rules above apply: a disabled API is

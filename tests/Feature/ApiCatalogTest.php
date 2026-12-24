@@ -95,6 +95,49 @@ final class ApiCatalogTest extends TestCase
         $this->assertNotEmpty(ApiCatalog::load(self::ISSUER, 'relative.json', null)['errors']);
     }
 
+    public function test_the_catalog_the_release_carries_applies_unless_the_server_names_one(): void
+    {
+        $file = dirname(__DIR__, 2).'/bootstrap/api-catalog.json';
+        $named = tempnam(sys_get_temp_dir(), 'catalog');
+        $this->assertFileDoesNotExist($file);
+        $catalog = fn (): array => (require dirname(__DIR__, 2).'/config/auth-manager.php')['api_catalog'];
+        $write = fn (string $to, string $key): string => tap((string) json_encode(['catalog_version' => 1,
+            'source' => ['kind' => 'operator'], 'apis' => [$key => $this->api($key)]]), fn (string $json) => file_put_contents($to, $json));
+        $this->assertArrayNotHasKey('sha256', $catalog());
+
+        try {
+            $carried = $write($file, 'records');
+            $this->assertSame(['records'], array_keys($catalog()['apis']));
+            $this->assertSame([], $catalog()['errors']);
+            // The release engine refuses a release whose catalog is not the one in use.
+            $this->assertSame(hash('sha256', $carried), $catalog()['sha256']);
+
+            $_ENV['AUTH_MANAGER_API_CATALOG'] = $_SERVER['AUTH_MANAGER_API_CATALOG'] = $named;
+            $other = $write($named, 'books');
+            $this->assertSame(['books'], array_keys($catalog()['apis']));
+            $this->assertSame(hash('sha256', $other), $catalog()['sha256']);
+            unset($_ENV['AUTH_MANAGER_API_CATALOG'], $_SERVER['AUTH_MANAGER_API_CATALOG']);
+
+            // Two catalogs are one too many: neither applies.
+            $_ENV['AUTH_MANAGER_API_CATALOG_JSON'] = $_SERVER['AUTH_MANAGER_API_CATALOG_JSON'] = $other;
+            $this->assertSame([], $catalog()['apis']);
+            $this->assertNotEmpty($catalog()['errors']);
+            $this->assertArrayNotHasKey('sha256', $catalog());
+            unset($_ENV['AUTH_MANAGER_API_CATALOG_JSON'], $_SERVER['AUTH_MANAGER_API_CATALOG_JSON']);
+
+            // Unreadable content still has a digest, so the check that follows can give the reason.
+            file_put_contents($file, '{');
+            $this->assertNotEmpty($catalog()['errors']);
+            $this->assertSame(hash('sha256', '{'), $catalog()['sha256']);
+        } finally {
+            foreach (['AUTH_MANAGER_API_CATALOG', 'AUTH_MANAGER_API_CATALOG_JSON'] as $name) {
+                unset($_ENV[$name], $_SERVER[$name]);
+            }
+            @unlink($file);
+            unlink($named);
+        }
+    }
+
     public function test_an_unconfigured_resource_instance_remains_on_legacy_credentials(): void
     {
         $resource = 'https://records.example.test/mcp';
@@ -125,7 +168,7 @@ final class ApiCatalogTest extends TestCase
         $this->travelTo(now()->parse('2027-01-01'));
         $this->artisan('auth-manager:apis:check')->assertFailed();
         RegisteredApplication::create(['key' => 'records', 'name' => 'Records', 'launch_url' => 'https://records.example.test/login', 'enabled' => true]);
-        $this->artisan('auth-manager:apis:check')->assertSuccessful();
+        $this->artisan('auth-manager:apis:check')->expectsOutputToContain('Catalog sha256: '.$catalog['sha256'])->assertSuccessful();
         $this->travelTo(now()->parse('2027-02-01'));
         $this->artisan('auth-manager:apis:check')->assertFailed();
         $this->getJson('/.well-known/api-catalog/records')->assertOk();

@@ -381,6 +381,65 @@ class IdentityDeployTest(unittest.TestCase):
         self.assertEqual((self.root / 'current/.env').resolve(), self.root / 'shared/.env')
         self.assertEqual((self.root / 'current/storage').resolve(), self.root / 'shared/storage')
 
+    def carry_catalog(self):
+        """Rebuild the candidate with a catalog beside the files every release has."""
+        payload = b'{"catalog_version": 1}'
+        with tarfile.open(self.archive, 'r:gz') as bundle:
+            entries = [(member, bundle.extractfile(member).read()) for member in bundle.getmembers()]
+        entry = tarfile.TarInfo('bootstrap/api-catalog.json')
+        entry.size = len(payload)
+        with tarfile.open(self.archive, 'w:gz') as bundle:
+            for member, content in [*entries, (entry, payload)]:
+                bundle.addfile(member, io.BytesIO(content))
+        return payload
+
+    def test_a_carried_api_catalog_is_checked_after_the_preflight_and_before_migrations(self):
+        check = ('php', 'artisan', 'auth-manager:apis:check', '--no-interaction')
+        for carried in (False, True):
+            commands = []
+            if carried:
+                self.sha, self.release_id = self.second_release()
+                self.archive = self.root / 'incoming' / (self.release_id + '.tar.gz')
+                self.carry_catalog()
+            def runner(*args, cwd=None, stdout=None):
+                commands.append(args)
+                if args == check:
+                    self.assertEqual(cwd, self.root / 'releases' / self.release_id)
+                    # The reasons for a refusal reach the release log.
+                    self.assertIs(stdout, MODULE.sys.stderr)
+            with patch.object(MODULE, 'run', runner), patch.object(MODULE, 'health'):
+                self.deploy()
+            self.assertEqual(commands.count(check), int(carried))
+            if carried:
+                self.assertEqual(commands[commands.index(check) - 1][:2], ('php', '-r'))
+                self.assertEqual(commands[commands.index(check) + 1][:3], ('php', 'artisan', 'migrate'))
+
+    def test_a_refused_api_catalog_leaves_the_previous_release_untouched(self):
+        self.carry_catalog()
+        commands = []
+        def runner(*args, cwd=None, stdout=None):
+            commands.append(args)
+            if 'auth-manager:apis:check' in args:
+                raise subprocess.CalledProcessError(1, args)
+        for guarded in (False, True):
+            with self.subTest(guarded=guarded):
+                commands.clear()
+                shutil.rmtree(self.root / 'releases' / self.release_id, ignore_errors=True)
+                with patch.object(MODULE, 'run', runner), patch.object(MODULE, 'health') as health:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        self.deploy(require_safe_rollback=guarded)
+                self.assertEqual((self.root / 'current').resolve(), self.previous)
+                self.assertFalse([args for args in commands if 'migrate' in args or 'down' in args or 'restart' in args])
+                health.assert_not_called()
+
+    def test_php_preflight_requires_a_carried_api_catalog_to_be_the_one_in_use(self):
+        digest = hashlib.sha256(self.carry_catalog()).hexdigest()
+        self.assert_php_preflight({'auth-manager.api_catalog': {'apis': {}, 'sha256': digest}}, expected_success=True)
+        # Another catalog, none, and a provider release from before it looked for one.
+        for catalog in ({'apis': {}, 'sha256': 'a' * 64}, {'apis': {}}, None):
+            with self.subTest(catalog=catalog):
+                self.assert_php_preflight({'auth-manager.api_catalog': catalog}, expected_success=False)
+
     def test_private_worker_umask_keeps_public_assets_readable_without_exposing_secrets(self):
         secret = self.root / 'shared/.env'
         secret.chmod(0o600)
@@ -640,7 +699,7 @@ class IdentityDeployTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'captured'):
                 self.deploy()
         (release / 'vendor').mkdir()
-        (release / 'bootstrap').mkdir()
+        (release / 'bootstrap').mkdir(exist_ok=True)
         (release / 'vendor/autoload.php').write_text("<?php function config($key, $default = null) { $data = json_decode(base64_decode('" + encoded + "'), true); return array_key_exists($key, $data) ? $data[$key] : $default; }")
         (release / 'bootstrap/app.php').write_text("<?php return new class { function make($contract) { return new class { function bootstrap() {} }; } };")
         result = subprocess.run(captured, cwd=release, capture_output=True)
