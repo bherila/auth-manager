@@ -149,6 +149,9 @@ final class MinimumSignInTest extends TestCase
         $this->signedIn(self::SINGLE)->get($this->url())->assertForbidden()->assertSee('Your account has no passkey yet.')
             ->assertSee(route('auth-manager.settings.passkeys'));
 
+        // Also when the client asks for the same, which alone would send them back to it with an error.
+        $this->signedIn(self::SINGLE)->get($this->url(['acr_values' => self::PASSKEY]))->assertForbidden()->assertSee('Your account has no passkey yet.');
+
         $this->minimum('mfa');
         config(['auth-manager.sign_in.code_after_password' => true]);
         $this->signedIn(self::SINGLE)->get($this->url())->assertRedirect('/login');
@@ -246,6 +249,7 @@ final class MinimumSignInTest extends TestCase
         $this->refresh($weak)->assertStatus(400);
         $this->refresh($strong)->assertOk();
         $this->assertSame(1, AuthAuditLog::query()->where('event', MinimumSignIn::STOPPED_EVENT)->where('user_id', $this->person->id)->count());
+        $this->assertSame(1, DB::table('oauth_refresh_tokens')->where('revoked', true)->whereIn('access_token_id', DB::table('oauth_access_tokens')->where('user_id', $this->person->id)->select('id'))->count());
         // It ended for good: a lower level later doesn't bring it back.
         $this->save(null)->assertJsonPath('ending', 0)->assertJsonPath('level_on_refresh', null);
         $this->refresh($weak)->assertStatus(400);
@@ -329,10 +333,15 @@ final class MinimumSignInTest extends TestCase
         $carried = app(DirectoryTransfer::class)->snapshot();
         $this->assertSame(base64_encode('mfa'), $carried['tables']['registered_applications'][0]['minimum_sign_in']);
 
-        $carried['tables']['registered_applications'][0]['minimum_sign_in'] = base64_encode('strongest');
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('invalid minimum sign-in');
-        $this->import($carried);
+        foreach (['strongest', ''] as $invalid) {
+            $carried['tables']['registered_applications'][0]['minimum_sign_in'] = base64_encode($invalid);
+            try {
+                $this->import($carried);
+                $this->fail("The archive's level '{$invalid}' was accepted.");
+            } catch (InvalidArgumentException $exception) {
+                $this->assertStringContainsString('invalid minimum sign-in', $exception->getMessage());
+            }
+        }
     }
 
     public function test_the_migration_rolls_back_and_returns_accepting_any_sign_in(): void

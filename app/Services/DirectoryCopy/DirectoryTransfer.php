@@ -303,9 +303,10 @@ final class DirectoryTransfer
                 if (isset(self::FLAGS[$name]) && ! in_array($row[self::FLAGS[$name]], ['0', '1'], true)) {
                     throw new InvalidArgumentException("Directory archive has an invalid {$name} flag.");
                 }
-                if ($name === 'registered_applications'
-                    && array_diff([$row['minimum_sign_in'], $row['minimum_sign_in_on_refresh']], [null, ...array_keys(MinimumSignIn::LEVELS)]) !== []) {
-                    throw new InvalidArgumentException('Directory archive has an invalid minimum sign-in.');
+                foreach ($name === 'registered_applications' ? ['minimum_sign_in', 'minimum_sign_in_on_refresh'] : [] as $column) {
+                    if (! in_array($row[$column], [null, ...array_keys(MinimumSignIn::LEVELS)], true)) {
+                        throw new InvalidArgumentException('Directory archive has an invalid minimum sign-in.');
+                    }
                 }
                 if ($name === 'application_access_entries') {
                     $this->assertAccessEntry($row);

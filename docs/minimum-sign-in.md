@@ -49,10 +49,14 @@ with no recorded sign-in is below every level.
 When saving, the page shows how many connections are below the chosen level, and the administrator
 decides:
 
-- **Keep them** (default): they go on until the person next signs in or approves access.
-- **Stop them**: each ends at its next refresh, with `invalid_grant`. The person connects again. An
-  access token already issued lasts until it expires; to end access sooner, use
-  [API clients](agent-pilot.md) or remove the person's access.
+- **Keep them** (default): they go on under their existing expiry and revocation rules. Signing in or
+  approving access again starts another connection and doesn't end the earlier one.
+- **Stop them**: each ends at its next refresh, with `invalid_grant`. The person connects again.
+
+An access token already issued outlives the stop until it expires (minutes, for an API), unless the
+application asks the provider about it: [introspection](api-authorization.md) reports an agent's
+token inactive once its connection has ended. Disconnecting a client or removing someone's access has
+the same limit where an application checks tokens only by itself.
 
 The choice to stop can be made later without changing the level. It stays in force when the level is
 raised again, and drops with the level when that is lowered. A connection that ended doesn't come

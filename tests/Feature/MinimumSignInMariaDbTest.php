@@ -19,7 +19,7 @@ final class MinimumSignInMariaDbTest extends TestCase
     {
         $this->assertSame('auth_manager_ci', DB::connection()->getDatabaseName());
         $this->artisan('migrate:fresh')->assertSuccessful();
-        config(['auth-manager.api_catalog' => ['apis' => ['records' => ['application' => 'records']]]]);
+        config(['auth-manager.api_catalog' => ['apis' => ['records' => ['application' => 'records', 'lifetimes' => ['absolute' => 86400]]]]]);
         $application = RegisteredApplication::create(['key' => 'records', 'name' => 'Records', 'launch_url' => 'https://records.example.test', 'enabled' => true]);
         $acr = 'urn:auth-manager:acr:';
         foreach ([['acr' => $acr.'single'], ['acr' => $acr.'mfa'], ['acr' => $acr.'phishing-resistant'], ['acr' => null], ['amr' => []]] as $authentication) {
@@ -28,7 +28,7 @@ final class MinimumSignInMariaDbTest extends TestCase
             DB::table('api_agents')->insert(['id' => $client, 'name' => 'Synthetic', 'redirect_uris' => '[]', 'user_id' => $user->id, 'created_at' => now(), 'updated_at' => now()]);
             (new ApiGrant)->forceFill([
                 'user_id' => $user->id, 'client_id' => $client, 'api' => 'records', 'resource' => 'https://records.example.test/mcp',
-                'policy_hash' => str_repeat('a', 64), 'scopes' => ['mcp:use'], 'credential_version' => 0, 'recovery_epoch' => 0,
+                'policy_hash' => str_repeat('a', 64), 'scopes' => ['mcp:use'], 'credential_version' => 0, 'recovery_epoch' => 1,
                 'authentication' => $authentication, 'redirect_uri' => 'https://client.example.test', 'challenge' => str_repeat('c', 43),
                 'code_hash' => hash('sha256', $client), 'access_hash' => hash('sha256', $client.'a'), 'expires_at' => now()->addDay(),
             ])->save();

@@ -96,10 +96,12 @@ class GrantAwareRefreshTokenRepository extends ResourceRefreshTokenRepository
         if (MinimumSignIn::reached($application?->minimum_sign_in_on_refresh, $token->acr)) {
             return false;
         }
-        if (DB::table('oauth_refresh_tokens')->where('id', $tokenId)->where('revoked', false)->update(['revoked' => true]) === 1
-            && ($user = User::query()->find($token->user_id)) instanceof User) {
-            app(MinimumSignIn::class)->auditStopped(request(), $user, (string) $token->client_id, $application->key);
-        }
+        DB::transaction(function () use ($tokenId, $token, $application): void {
+            if (DB::table('oauth_refresh_tokens')->where('id', $tokenId)->where('revoked', false)->update(['revoked' => true]) === 1
+                && ($user = User::query()->find($token->user_id)) instanceof User) {
+                app(MinimumSignIn::class)->auditStopped(request(), $user, (string) $token->client_id, $application->key);
+            }
+        });
 
         return true;
     }

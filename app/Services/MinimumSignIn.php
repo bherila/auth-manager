@@ -46,7 +46,11 @@ final readonly class MinimumSignIn
 
     public const string OBSTACLE_TEST_LOGIN = 'test_login';
 
-    public function __construct(private ProviderAdministrators $administrators, private FederationPolicy $federation) {}
+    public function __construct(
+        private ProviderAdministrators $administrators,
+        private FederationPolicy $federation,
+        private RecoveryHighWater $recovery,
+    ) {}
 
     /** The application a sign-in client belongs to, when it has a minimum of either kind. */
     public function forClient(string $clientId): ?RegisteredApplication
@@ -143,7 +147,11 @@ final readonly class MinimumSignIn
     /** Personal API tokens in force. They record no sign-in and never refresh, so a level leaves them to expire. */
     public function personalTokens(RegisteredApplication $application): int
     {
-        return ApiPersonalToken::query()->whereIn('api', self::apis($application))->where('expires_at', '>', now())->count();
+        return ApiPersonalToken::query()->toBase()->join('users', 'users.id', '=', 'api_personal_tokens.user_id')
+            ->whereColumn('users.credential_version', 'api_personal_tokens.credential_version')
+            ->where('api_personal_tokens.recovery_epoch', $this->recovery->epoch())
+            ->whereIn('api_personal_tokens.api', array_keys(self::apis($application)))
+            ->where('api_personal_tokens.expires_at', '>', now())->count();
     }
 
     /** People who can sign in to it and have no passkey. */
@@ -199,18 +207,26 @@ final readonly class MinimumSignIn
         $grants = ApiGrant::query()->toBase()
             ->join('users', 'users.id', '=', 'api_grants.user_id')
             ->whereColumn('users.credential_version', 'api_grants.credential_version')
-            ->whereIn('api_grants.api', self::apis($application))
+            ->where('api_grants.recovery_epoch', $this->recovery->epoch())
             ->whereNotNull('api_grants.access_hash')->where('api_grants.expires_at', '>', now())
+            // The absolute limit may have been shortened since a grant's expiry was set.
+            ->where(static function (Builder $query) use ($application): void {
+                $query->whereRaw('1 = 0');
+                foreach (self::apis($application) as $key => $api) {
+                    $query->orWhere(static fn (Builder $of) => $of->where('api_grants.api', $key)
+                        ->where('api_grants.created_at', '>', now()->subSeconds($api['lifetimes']['absolute'])));
+                }
+            })
             ->tap(static fn (Builder $query) => $weak($query, 'api_grants.authentication->acr'))
             ->distinct()->select(['api_grants.user_id', 'api_grants.client_id', 'api_grants.api']);
 
         return DB::query()->fromSub($signIns, 'connections')->count() + DB::query()->fromSub($grants, 'connections')->count();
     }
 
-    /** @return list<string> */
+    /** @return array<string, array<string, mixed>> the application's APIs in the catalog, by key */
     private static function apis(RegisteredApplication $application): array
     {
-        return array_keys(array_filter((array) config('auth-manager.api_catalog.apis'),
-            static fn (array $api): bool => ($api['application'] ?? null) === $application->key));
+        return array_filter((array) config('auth-manager.api_catalog.apis'),
+            static fn (array $api): bool => ($api['application'] ?? null) === $application->key);
     }
 }

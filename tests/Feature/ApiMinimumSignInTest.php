@@ -153,6 +153,28 @@ final class ApiMinimumSignInTest extends TestCase
         ]])->get($stepUp)->assertOk()->assertSee('name="api"', false);
     }
 
+    public function test_the_counts_leave_out_what_a_restore_a_reset_or_a_shorter_limit_already_ends(): void
+    {
+        $this->offerPersonalTokens();
+        $this->exchange($this->code())->assertOk();
+        $this->browser()->post('/settings/api-tokens', ['name' => 'Export', 'api' => 'records', 'scopes' => ['records:read'], 'lifetime' => 'P30D'])->assertCreated();
+        $application = RegisteredApplication::where('key', 'records')->sole();
+        $counts = fn (): array => [app(MinimumSignIn::class)->affected($application, 'mfa'), app(MinimumSignIn::class)->personalTokens($application)];
+        $this->assertSame([1, 1], $counts());
+
+        config(['auth-manager.recovery.epoch' => 2]);
+        $this->assertSame([0, 0], $counts());
+        config(['auth-manager.recovery.epoch' => 1]);
+
+        $this->owner->increment('credential_version');
+        $this->assertSame([0, 0], $counts());
+        $this->owner->decrement('credential_version');
+
+        $this->travel(2)->minutes();
+        config(['auth-manager.api_catalog.apis.records.lifetimes.absolute' => 60]);
+        $this->assertSame([0, 1], $counts());
+    }
+
     private function offerPersonalTokens(): void
     {
         $records = $this->connectionApi('records', self::RESOURCE);

@@ -95,7 +95,7 @@ export function MinimumSignInPanel({ application, onChanged, onError }: MinimumS
           </legend>
           <label className="clear-both flex items-start gap-2">
             <input type="radio" name="minimum-sign-in-existing" className="mt-0.5 size-4 accent-current" checked={!stop} onChange={() => setStop(false)} />
-            <span>Keep {below === 1 ? 'it' : 'them'} working until the person next signs in or approves access</span>
+            <span>Keep {below === 1 ? 'it' : 'them'} working until {below === 1 ? 'it expires or is' : 'they expire or are'} disconnected. Signing in again doesn’t end {below === 1 ? 'it' : 'them'}.</span>
           </label>
           <label className="flex items-start gap-2">
             <input type="radio" name="minimum-sign-in-existing" className="mt-0.5 size-4 accent-current" checked={stop} onChange={() => setStop(true)} />

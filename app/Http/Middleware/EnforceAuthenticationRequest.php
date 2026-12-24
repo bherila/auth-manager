@@ -99,8 +99,8 @@ final class EnforceAuthenticationRequest
             $presentedSince = $context !== null && $pending !== null && $context['presentation'] !== $pending['presentation'];
             $fresh = $context !== null && (! $forced || $presentedSince);
 
-            $honoured = $fresh && $requirement->satisfiedBy($context['auth_time'], $context['amr'], $context['acr'], now()->getTimestamp(), $pending['requested_at'] ?? null);
-            if ($honoured && MinimumSignIn::reached($level, $context['acr'])) {
+            $reached = MinimumSignIn::reached($level, $context['acr'] ?? null);
+            if ($fresh && $reached && $requirement->satisfiedBy($context['auth_time'], $context['amr'], $context['acr'], now()->getTimestamp(), $pending['requested_at'] ?? null)) {
                 $request->session()->forget(self::SESSION_KEY);
                 // Passport would otherwise sign them out and ask a second time.
                 if ($requirement->forceLogin) {
@@ -113,21 +113,21 @@ final class EnforceAuthenticationRequest
             // They authenticated for this request, and it still didn't meet it. Asking again would loop.
             if ($presentedSince) {
                 $request->session()->forget(self::SESSION_KEY);
-                if ($honoured) {
+                if (! $reached) {
                     return $this->explain($request, $application, $this->minimum->obstacle($user, $level));
                 }
 
                 return $this->refuse($request, 'unmet_authentication_requirements', 'The sign-in did not meet the requirement.');
             }
 
-            if (! self::hasMethodFor($user, $values)) {
-                return $this->refuse($request, 'unmet_authentication_requirements', 'This account has no sign-in method that meets the requirement.');
-            }
-            if ($level !== null && ! MinimumSignIn::reached($level, $context['acr'] ?? null)
-                && ($obstacle = $this->minimum->obstacle($user, $level)) !== null) {
+            // First, since the client may have asked for the same and can't tell the person what to do.
+            if (! $reached && ($obstacle = $this->minimum->obstacle($user, $level)) !== null) {
                 $request->session()->forget(self::SESSION_KEY);
 
                 return $this->explain($request, $application, $obstacle);
+            }
+            if (! self::hasMethodFor($user, $values)) {
+                return $this->refuse($request, 'unmet_authentication_requirements', 'This account has no sign-in method that meets the requirement.');
             }
         }
         if (self::methods($values, $level) === []) {
@@ -172,7 +172,7 @@ final class EnforceAuthenticationRequest
         return $asked === null || $required === null ? $asked ?? $required : array_values(array_intersect($asked, $required));
     }
 
-    /** The client never asked for this level, so the person is told here what the application needs. */
+    /** The client can't tell the person what the application needs or how to get there, so this does. */
     private function explain(Request $request, RegisteredApplication $application, ?string $obstacle): Response
     {
         return response()->view('oauth.minimum-sign-in', [
