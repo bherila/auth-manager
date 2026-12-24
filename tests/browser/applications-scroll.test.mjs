@@ -49,7 +49,7 @@ test('long access lists scroll inside their panel and tabs only scroll sideways'
       const measure = async (rows) => {
         count = rows;
         await page.goto(base + 'auth/admin/applications?app=sample');
-        const list = page.getByRole('listbox', { name: 'Principals on Sample' });
+        const list = page.getByRole('listbox', { name: 'People and groups on the access list of Sample' });
         await list.getByRole('option').nth(rows - 1).waitFor({ state: 'attached', timeout: 5000 });
         await page.evaluate(() => document.fonts.ready);
         return list.evaluate((el) => ({
