@@ -78,6 +78,15 @@ class LanguageTest extends TestCase
         $this->withUnencryptedCookie(Locales::COOKIE, 'es')->get('/login')->assertSee('<html lang="es"', false);
     }
 
+    public function test_the_next_authorization_request_does_not_inherit_the_language_of_the_last(): void
+    {
+        $this->get('/oauth/authorize?response_type=code&client_id=example&ui_locales=fr', ['Accept-Language' => 'es']);
+        $this->get('/login', ['Accept-Language' => 'es'])->assertSee('<html lang="fr"', false);
+
+        $this->get('/oauth/authorize?response_type=code&client_id=example', ['Accept-Language' => 'es']);
+        $this->get('/login', ['Accept-Language' => 'es'])->assertSee('<html lang="es"', false);
+    }
+
     public function test_an_answer_to_a_form_is_in_the_pages_language(): void
     {
         config(['auth-manager.sign_in.password_reset' => true]);

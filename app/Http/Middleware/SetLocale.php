@@ -16,8 +16,13 @@ final class SetLocale
     public function handle(Request $request, Closure $next): Response
     {
         $requested = Locales::firstOf($request->query('ui_locales'));
-        if ($requested !== null && $request->hasSession()) {
-            $request->session()->put(Locales::REQUESTED, $requested);
+        if ($request->hasSession()) {
+            if ($requested !== null) {
+                $request->session()->put(Locales::REQUESTED, $requested);
+            } elseif ($request->query->has('response_type')) {
+                // Another authorization request, which asks for no language: the last one's was its own.
+                $request->session()->forget(Locales::REQUESTED);
+            }
         }
         app()->setLocale(Locales::for($request));
 
