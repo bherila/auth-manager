@@ -296,6 +296,21 @@ final class DirectoryAdminRecoveryTest extends TestCase
         $this->assertSame(1, AuthAuditLog::query()->where('event', DirectoryAdminService::EVENT_EMAIL_CONFIRMED)->count());
     }
 
+    public function test_a_confirmation_already_under_way_does_not_undo_an_administrators_request_for_a_new_one(): void
+    {
+        $person = User::factory()->unverified()->create();
+        $proof = app(EmailProof::class);
+        $underWay = User::query()->findOrFail($person->id);
+        $proof->proveCurrentAddress($person);
+        $this->assertTrue($proof->requireAgain($person));
+
+        $proof->proveCurrentAddress($underWay);
+        $this->assertNull($person->refresh()->email_verified_at);
+
+        $proof->proveCurrentAddress($person);
+        $this->assertNotNull($person->refresh()->email_verified_at);
+    }
+
     public function test_an_administrator_requires_confirmation_again_and_links_already_mailed_stop_working(): void
     {
         $this->freezeTime();

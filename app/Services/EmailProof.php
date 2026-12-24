@@ -38,8 +38,9 @@ final class EmailProof
 
     /**
      * A secret mailed to `$user->email` was presented. Mark that address proven, unless the
-     * account's address has changed since `$user` was loaded or it is already proven, and clear
-     * any bounce flag on it either way: mail just reached it.
+     * account's address has changed or an administrator asked for a new confirmation since `$user`
+     * was loaded, or it is already proven, and clear any bounce flag on it either way: mail just
+     * reached it.
      */
     public function proveCurrentAddress(User $user): void
     {
@@ -51,6 +52,7 @@ final class EmailProof
         User::query()
             ->whereKey($user->getKey())
             ->where('email', $email)
+            ->where('email_confirmation_required_at', $user->email_confirmation_required_at)
             ->whereNull('email_verified_at')
             ->update(['email_verified_at' => now()]);
 
@@ -111,7 +113,7 @@ final class EmailProof
      * The account a confirmation link names, loaded with the address the link was mailed to, or
      * null when the link is forged, expired, or names an account that no longer has that address.
      * Pass the result to {@see self::proveCurrentAddress()}, whose conditional write then binds
-     * proof to the mailed address even if it changes in between.
+     * proof to the mailed address, and to the last request to confirm it, even if either changes in between.
      */
     public function accountForLink(Request $request, string $userId): ?User
     {
