@@ -237,7 +237,7 @@ is the link's owner and inviter.
 
 | Path | Body | Answer |
 |---|---|---|
-| `/api/application-invite-links` | optional `payload` | `201`, `link`, with `code` and `url`, its address, shown only now |
+| `/api/application-invite-links` | optional `payload` | `201`, `link`, and beside it `code` and `url`, its address, shown only now |
 | `/api/application-invite-links/list` | `{}` | `links`: the actor's own for this application, newest first, never their address |
 | `/api/application-invite-links/{id}/revoke` | `{}` | `link`; `404` `code_not_found` for anyone else's |
 

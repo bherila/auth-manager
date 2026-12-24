@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use BWH\Auth\Models\AuthAuditLog;
 use BWH\AuthManager\Mail\AccessInvitationMail;
+use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\ApplicationAdmission;
 use BWH\AuthManager\Models\ApplicationInviteAllowance;
@@ -14,10 +15,13 @@ use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\AccessLists\InviteAuthority;
 use BWH\AuthManager\Services\AccessLists\InviteCodes;
 use BWH\AuthManager\Services\AccessLists\LegacyAccessUpgrade;
+use BWH\AuthManager\Services\Invitations\AccessInvitationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\ValidationException;
 use Tests\Fixtures\SignsApplicationRequests;
 use Tests\Fixtures\UsesDurableNonces;
 use Tests\TestCase;
@@ -105,7 +109,7 @@ class ApplicationInviteLinkTest extends TestCase
 
     public function test_bad_payloads_and_too_many_links_are_refused_and_spend_nothing(): void
     {
-        foreach (['{"payload":"text"}', '{"payload":[]}', '{"max_uses":9}', json_encode(['payload' => ['x' => str_repeat('a', 2100)]])] as $body) {
+        foreach (['{"payload":"text"}', '{"payload":[]}', '{"payload":[1]}', '{"payload":{"0":"a"}}', '{"max_uses":9}', json_encode(['payload' => ['x' => str_repeat('a', 2100)]])] as $body) {
             $this->make($body)->assertUnprocessable();
         }
         config(['application-invitations.per_actor_per_hour' => 1]);
@@ -188,6 +192,19 @@ class ApplicationInviteLinkTest extends TestCase
         $this->assertSame(2, $this->remaining());
     }
 
+    public function test_an_owner_who_tries_their_own_link_by_email_does_not_use_it_up(): void
+    {
+        $made = $this->make();
+        $invitation = $this->requestInvitation($made, (string) $this->actor->email);
+
+        $this->actingAs($this->actor)->post($invitation.'/accept')->assertSessionMissing('invitation_error');
+
+        $this->assertNotNull(AccessInvitation::query()->sole()->accepted_at);
+        $this->assertSame(0, ApplicationInviteCode::query()->sole()->uses);
+        $this->post('/logout');
+        $this->createAccount($this->requestInvitation($made, 'guest@example.test'), 'Intended Guest')->assertRedirect(route('auth-manager.invitations.accepted'));
+    }
+
     public function test_a_link_stops_working_during_sign_up_when_its_owner_is_disabled_or_gone(): void
     {
         $made = $this->make();
@@ -227,6 +244,15 @@ class ApplicationInviteLinkTest extends TestCase
         $this->requestInvitation($made, 'guest@example.test');
 
         Mail::assertSent(AccessInvitationMail::class, static fn (AccessInvitationMail $mail): bool => str_contains($mail->render(), '3 days'));
+
+        // Nor when an administrator sends it again.
+        $administrator = User::factory()->create(['user_role' => 'admin']);
+        $sendAgain = fn () => app(AccessInvitationService::class)->resend(Request::create('/'), $administrator, AccessInvitation::query()->sole(), $this->application);
+        $this->travel(1)->days();
+        $sendAgain();
+        $this->assertTrue(AccessInvitation::query()->sole()->expires_at->equalTo(ApplicationInviteCode::query()->sole()->expires_at));
+        $this->travel(3)->days();
+        $this->assertThrows($sendAgain, ValidationException::class);
     }
 
     public function test_someone_with_an_account_signs_in_and_joins_with_the_link(): void

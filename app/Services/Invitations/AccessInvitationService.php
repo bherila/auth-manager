@@ -149,8 +149,7 @@ final class AccessInvitationService
                 'inviter_id' => $owner?->getKey(),
                 'inviter_credential_version' => (int) ($owner?->credential_version ?? 0),
                 'access' => ['application_admin' => false, 'workspaces' => []],
-                // Never outliving the link it came from, which is checked again on acceptance.
-                'expires_at' => collect([now()->addDays($this->expiresAfterDays($application)), $code->personal ? $code->expires_at : null])->filter()->min(),
+                'expires_at' => $this->expiryFor($application, $code),
             ]);
             $this->audit->record(InvitationAudit::CREATED, $invitation, $request, null, metadata: [
                 'via' => 'code', 'invite_code_id' => $code->getKey(), 'replaced' => $previous->count(),
@@ -240,6 +239,10 @@ final class AccessInvitationService
                     ? ValidationException::withMessages(['invitation' => 'Only a pending or expired invitation can be sent again.'])
                     : new ApplicationInvitationRefused('invitation_not_pending', 409, 'Only a pending or expired invitation can be sent again.');
             }
+            $code = $locked->invite_code_id === null ? null : ApplicationInviteCode::query()->find($locked->invite_code_id);
+            if ($code?->personal && $code->unavailable() !== null) {
+                throw ValidationException::withMessages(['invitation' => 'The link this invitation came from is over. Send a new invitation.']);
+            }
             $previousInviter = $locked->inviter_id;
             $superseded = $this->supersede($actor, $locked->application, $locked->email_normalized, $locked->getKey(), $via);
             foreach ($superseded as $previous) {
@@ -254,7 +257,7 @@ final class AccessInvitationService
             // Whoever resends passed the full write gate just now, so the roles are theirs to give.
             $locked->forceFill([
                 'token_hash' => AccessInvitation::hashToken($token),
-                'expires_at' => now()->addDays($this->expiresAfterDays($application)),
+                'expires_at' => $this->expiryFor($application, $code),
                 ...$paid,
                 'inviter_id' => $actor->getKey(),
                 'inviter_credential_version' => (int) $actor->credential_version,
@@ -660,9 +663,20 @@ final class AccessInvitationService
         if ($code->personal && ! ($application instanceof RegisteredApplication && $this->invites()->ownerPermits($code, $application))) {
             throw new InvitationUnavailable('code_unavailable');
         }
-        $code->recordRedemption($person);
+        // As when they open it signed in: one's own link, say to check it, is not used up.
+        if (! $code->personal || $code->owner !== (int) $person->getKey()) {
+            $code->recordRedemption($person);
+        }
 
         return $code;
+    }
+
+    /** When an invitation expires: with the personal link it came from, if that is sooner. */
+    private function expiryFor(RegisteredApplication $application, ?ApplicationInviteCode $code): CarbonInterface
+    {
+        $expires = now()->addDays($this->expiresAfterDays($application));
+
+        return $code?->personal && $code->expires_at?->isBefore($expires) ? $code->expires_at : $expires;
     }
 
     /**

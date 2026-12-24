@@ -28,7 +28,8 @@ final class ApplicationInviteLinkController extends Controller
     public function store(Request $request): JsonResponse
     {
         $payload = $this->body($request, ['payload'])['payload'] ?? null;
-        if ($payload !== null && (! is_array($payload) || $payload === [] || count($payload) > 32)) {
+        // An object with keys 0, 1, … would be stored and returned as a list, which clients refuse.
+        if ($payload !== null && (! is_array($payload) || array_is_list($payload) || count($payload) > 32)) {
             throw new ApplicationInvitationRefused('invalid_request', 422, 'The request is not valid.', ['errors' => ['payload' => ['The payload must be an object with at most 32 members.']]]);
         }
         $created = $this->codes->createLink($request, $this->actor($request), $this->application($request), $payload, $this->via($request));
