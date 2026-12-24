@@ -78,17 +78,15 @@ class ProviderShellTest extends TestCase
             ->assertSee('data-nav="mail-delivery"', false)->assertDontSee('needing attention');
     }
 
-    public function test_the_site_color_is_amber_unless_a_branded_deployment_chooses_one(): void
+    public function test_the_site_color_is_amber_unless_the_deployment_chooses_one(): void
     {
-        $this->get('/login')->assertOk()->assertSee('data-accent="amber"', false);
-        config(['branding.accent' => 'forest']);
-        $this->get('/login')->assertSee('data-accent="amber"', false);
-
-        config(['branding.enabled' => true]);
-        $this->get('/login')->assertSee('data-accent="forest"', false);
-        foreach ([null, 'crimson', '"><script>', ['ocean']] as $accent) {
-            config(['branding.accent' => $accent]);
-            $this->get('/login')->assertSee('data-accent="mono"', false);
+        foreach ([false, true] as $branded) {
+            config(['branding.enabled' => $branded, 'branding.accent' => 'forest']);
+            $this->get('/login')->assertOk()->assertSee('data-accent="forest"', false);
+            foreach ([null, '', 'crimson', '"><script>', ['ocean']] as $accent) {
+                config(['branding.accent' => $accent]);
+                $this->get('/login')->assertSee('data-accent="amber"', false);
+            }
         }
     }
 
