@@ -115,6 +115,38 @@ class DeploymentWorkflowTest extends TestCase
         $this->assertStringContainsString("permissions:\n  contents: read\n", $this->workflow);
     }
 
+    public function test_each_deployment_writes_its_site_color_into_the_release(): void
+    {
+        $write = "        run: printf '%s\\n' \"\$SITE_ACCENT\" > bootstrap/site-accent\n";
+
+        foreach ([
+            [$this->job('  deploy:', '  deploy_resource:'), "SITE_ACCENT: \${{ vars.BRANDING_ACCENT || 'ocean' }}\n"],
+            [$this->job('  deploy_resource:'), "SITE_ACCENT: \${{ vars.BRANDING_ACCENT }}\n"],
+        ] as [$job, $value]) {
+            $this->assertStringContainsString($value.$write, $job);
+            $this->assertLessThan(strpos($job, 'uses: bherila/shared-cpanel-deployment@'), strpos($job, $write));
+        }
+    }
+
+    public function test_the_deployed_site_color_applies_unless_the_server_sets_one(): void
+    {
+        $file = dirname(__DIR__, 2).'/bootstrap/site-accent';
+        $this->assertFileDoesNotExist($file);
+        $accent = fn (): mixed => (require dirname(__DIR__, 2).'/config/branding.php')['accent'];
+        $this->assertNull($accent());
+
+        try {
+            file_put_contents($file, "forest\n");
+            $this->assertSame('forest', $accent());
+
+            $_ENV['AUTH_BRANDING_ACCENT'] = $_SERVER['AUTH_BRANDING_ACCENT'] = 'plum';
+            $this->assertSame('plum', $accent());
+        } finally {
+            unset($_ENV['AUTH_BRANDING_ACCENT'], $_SERVER['AUTH_BRANDING_ACCENT']);
+            unlink($file);
+        }
+    }
+
     public function test_runtime_signing_keys_and_optional_private_branding_are_deploy_owned(): void
     {
         $this->assertSame(2, substr_count(

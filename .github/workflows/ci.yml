@@ -210,6 +210,12 @@ jobs:
           name: invitation-runner
           path: bootstrap/invitation-agent/
 
+      # The environment variable BRANDING_ACCENT overrides this job's color; see docs/deployment-branding.md.
+      - name: Write the site color
+        env:
+          SITE_ACCENT: ${{ vars.BRANDING_ACCENT || 'ocean' }}
+        run: printf '%s\n' "$SITE_ACCENT" > bootstrap/site-accent
+
       - name: Deploy with the shared cPanel action
         uses: bherila/shared-cpanel-deployment@2c24b93b3056dca98dd78953a487c70b5cbd8971 # v2.9.0
         with:
@@ -295,6 +301,12 @@ jobs:
         with:
           name: invitation-runner
           path: bootstrap/invitation-agent/
+
+      # The environment variable BRANDING_ACCENT sets the color; without it the site is amber; see docs/deployment-branding.md.
+      - name: Write the site color
+        env:
+          SITE_ACCENT: ${{ vars.BRANDING_ACCENT }}
+        run: printf '%s\n' "$SITE_ACCENT" > bootstrap/site-accent
 
       - name: Deploy with the shared cPanel action
         uses: bherila/shared-cpanel-deployment@2c24b93b3056dca98dd78953a487c70b5cbd8971 # v2.9.0

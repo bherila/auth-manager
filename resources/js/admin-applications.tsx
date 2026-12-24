@@ -90,7 +90,7 @@ function ApplicationsList({ applications, selectedKey, onSelect, onNew }: {
           </button>
         ))}
       </div>
-      <ul role="listbox" aria-label="Applications" className="-mx-1 space-y-0.5">
+      <ul role="listbox" aria-label="Applications" hidden={shown.length === 0} className="-mx-1 space-y-0.5">
         {shown.map((application) => (
           <li key={application.key} role="option" aria-selected={application.key === selectedKey} tabIndex={0}
             onClick={() => onSelect(application)}
@@ -108,8 +108,8 @@ function ApplicationsList({ applications, selectedKey, onSelect, onNew }: {
             </span>
           </li>
         ))}
-        {shown.length === 0 ? <li className="text-muted-foreground px-2 py-6 text-center text-sm">{applications.length === 0 ? 'No applications are registered.' : 'Nothing matches.'}</li> : null}
       </ul>
+      {shown.length === 0 ? <p className="text-muted-foreground px-2 py-6 text-center text-sm">{applications.length === 0 ? 'No applications are registered.' : 'Nothing matches.'}</p> : null}
     </div>
   );
 }
