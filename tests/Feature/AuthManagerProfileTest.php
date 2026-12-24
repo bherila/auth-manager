@@ -81,6 +81,16 @@ class AuthManagerProfileTest extends TestCase
         $this->assertStringNotContainsString('domain=.bherila.net', $rendered);
     }
 
+    public function test_pages_ask_browsers_and_extensions_not_to_recolor_them(): void
+    {
+        $head = strstr((string) $this->get('/login')->assertOk()->getContent(), '</head>', true);
+
+        $this->assertIsString($head);
+        $this->assertSame(1, substr_count($head, '<meta name="color-scheme" content="light dark">'));
+        $this->assertSame(1, substr_count($head, '<meta name="darkreader-lock">'));
+        $this->assertLessThan(strpos($head, 'stylesheet') ?: PHP_INT_MAX, strpos($head, 'darkreader-lock'));
+    }
+
     public function test_oauth_urls_reject_each_forbidden_component_independently(): void
     {
         foreach ([

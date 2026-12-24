@@ -202,6 +202,22 @@
 /* ----------------------------- */
 
 
+/* Page titles take the accent in the light theme only: in the dark theme they use the text color. */
+.dark .ui-page-title {
+  color: hsl(var(--foreground));
+}
+
+/* The page declares both color schemes, which follow the device. Native controls follow the chosen theme. */
+input,
+select,
+textarea {
+  color-scheme: light;
+}
+
+.dark :is(input, select, textarea) {
+  color-scheme: dark;
+}
+
 /* The top bar of signed-in pages stays above the sidebar. */
 [data-provider-shell] {
   --ui-shell-top: 3.5rem;
