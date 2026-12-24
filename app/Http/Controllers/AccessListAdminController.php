@@ -287,6 +287,7 @@ class AccessListAdminController extends Controller
     {
         $codes = ApplicationInviteCode::query()
             ->where('registered_application_id', $application->getKey())
+            ->orderBy('personal') // Personal links after the application's own codes.
             ->orderByDesc('id')
             ->limit(200)
             ->get();

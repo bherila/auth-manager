@@ -149,7 +149,8 @@ final class AccessInvitationService
                 'inviter_id' => $owner?->getKey(),
                 'inviter_credential_version' => (int) ($owner?->credential_version ?? 0),
                 'access' => ['application_admin' => false, 'workspaces' => []],
-                'expires_at' => now()->addDays($this->expiresAfterDays($application)),
+                // Never outliving the link it came from, which is checked again on acceptance.
+                'expires_at' => collect([now()->addDays($this->expiresAfterDays($application)), $code->personal ? $code->expires_at : null])->filter()->min(),
             ]);
             $this->audit->record(InvitationAudit::CREATED, $invitation, $request, null, metadata: [
                 'via' => 'code', 'invite_code_id' => $code->getKey(), 'replaced' => $previous->count(),
@@ -654,6 +655,11 @@ final class AccessInvitationService
         if ($code->unavailable() !== null) {
             throw new InvitationUnavailable('code_unavailable');
         }
+        // Whoever made a personal link must still be allowed to invite when it is used.
+        $application = RegisteredApplication::query()->find($code->registered_application_id);
+        if ($code->personal && ! ($application instanceof RegisteredApplication && $this->invites()->ownerPermits($code, $application))) {
+            throw new InvitationUnavailable('code_unavailable');
+        }
         $code->recordRedemption($person);
 
         return $code;
@@ -726,7 +732,7 @@ final class AccessInvitationService
     {
         try {
             $this->mail->send(OutboundMailMessage::KIND_ACCESS_INVITATION, $invitation->email,
-                new AccessInvitationMail($application->name, $this->link($token), $this->expiresAfterDays($invitation->forRegistration() ? null : $application), $invitation->forRegistration()), $invitation);
+                new AccessInvitationMail($application->name, $this->link($token), max(1, (int) round(now()->diffInDays($invitation->expires_at))), $invitation->forRegistration()), $invitation);
             $sent = true;
         } catch (Throwable $failure) {
             // Never the message or the transport's text: either could carry the link or a credential.
@@ -776,18 +782,28 @@ final class AccessInvitationService
     }
 
     /**
+     * A personal link counts against the same budgets as the invitations it stands in for.
+     *
+     * @throws ApplicationInvitationRefused
+     */
+    public function throttleLink(User $actor, RequestingClient $via): void
+    {
+        $this->throttleApplication($actor, $via, null, 0);
+    }
+
+    /**
      * Per requesting client, per actor and per recipient address (that budget shared with the
      * provider's own invitations), counted whether or not the address has an account.
      *
      * @throws ApplicationInvitationRefused
      */
-    private function throttleApplication(User $actor, RequestingClient $via, string $recipientKey, int $perRecipient): void
+    private function throttleApplication(User $actor, RequestingClient $via, ?string $recipientKey, int $perRecipient): void
     {
-        $limits = [
+        $limits = array_filter([
             'application' => ['application-invite-client:'.$via->clientId, max(1, (int) config('application-invitations.per_application_per_hour', 100)), 3600],
             'actor' => ['application-invite-actor:'.$actor->getKey(), max(1, (int) config('application-invitations.per_actor_per_hour', 20)), 3600],
-            'recipient' => [$recipientKey, $perRecipient, 86400],
-        ];
+            'recipient' => $recipientKey === null ? null : [$recipientKey, $perRecipient, 86400],
+        ]);
         foreach ($limits as $limit => [$key, $max]) {
             if (RateLimiter::tooManyAttempts($key, $max)) {
                 throw new ApplicationInvitationRefused('rate_limited', 429, 'Too many invitations. Try again later.', ['limit' => $limit],

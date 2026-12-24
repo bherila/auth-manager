@@ -205,6 +205,8 @@ return [
     // per hour, on top of five a minute.
     'invite_codes' => [
         'per_ip_per_hour' => max(1, (int) env('AUTH_MANAGER_INVITE_CODES_PER_IP_PER_HOUR', 20)),
+        // Using live personal links, which cannot be guessed: guests at one venue share an address.
+        'links_per_ip_per_hour' => max(1, (int) env('AUTH_MANAGER_INVITE_LINKS_PER_IP_PER_HOUR', 300)),
     ],
     'sign_up' => [
         'per_ip_per_hour' => max(1, (int) env('AUTH_MANAGER_SIGN_UP_PER_IP_PER_HOUR', 20)),

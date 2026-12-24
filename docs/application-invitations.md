@@ -229,6 +229,35 @@ a `POST` with a JSON body, which the assertion covers; unknown members are refus
 Every change is audited like the same change on the provider's pages, with `via: application` and
 the client's id.
 
+### Personal links
+
+A person can invite one other with a link they share themselves, instead of by email. It needs
+exactly what an email invitation needs, and not `AUTH_MANAGER_APPLICATION_ADMINISTRATION`: the actor
+is the link's owner and inviter.
+
+| Path | Body | Answer |
+|---|---|---|
+| `/api/application-invite-links` | optional `payload` | `201`, `link`, with `code` and `url`, its address, shown only now |
+| `/api/application-invite-links/list` | `{}` | `links`: the actor's own for this application, newest first, never their address |
+| `/api/application-invite-links/{id}/revoke` | `{}` | `link`; `404` `code_not_found` for anyone else's |
+
+`link` has `id`, `status` (`active`, `used`, `revoked` or `expired`), `expires_at`, `created_at` and
+`payload`, the application's own reference, as for a code.
+
+- **Anyone who has the link can use it, once.** To invite one address only, send an email
+  invitation: its answer carries a link as well.
+- **Using it.** Someone signed in joins at once. Anyone else gives an email address and gets an
+  invitation there, which proves the address, so there is no code to type. The link is used when
+  that invitation is accepted, so the first person to finish gets in and nobody else does.
+- **The owner's right is checked twice**, when the link is made and when it is used. A link whose
+  owner can no longer sign in or invite, or is gone, admits nobody.
+- **Cost.** Making one spends the owner's allowance and counts against the same hourly limits as an
+  email invitation. Revoking an unused one gives it back; for expired ones see
+  [Inviting](application-access-lists.md#inviting). It lasts as long as the application's invitations.
+- **Limits.** Using live links is limited to `AUTH_MANAGER_INVITE_LINKS_PER_IP_PER_HOUR` per client IP
+  (300, since guests at one venue share an address) and 20 tries a day per link. Anything else
+  entered at `/codes` keeps the tighter limit for codes.
+
 ## Getting a token
 
 Request a client credentials token from the provider's token endpoint with the application's own

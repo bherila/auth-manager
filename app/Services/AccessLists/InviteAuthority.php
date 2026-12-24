@@ -112,6 +112,20 @@ class InviteAuthority
     }
 
     /**
+     * Whether a code still admits people for its owner: they can sign in and may invite. A code
+     * without an owner is the application's own; a personal one whose owner is gone admits nobody.
+     */
+    public function ownerPermits(ApplicationInviteCode $code, RegisteredApplication $application): bool
+    {
+        if ($code->owner === null) {
+            return ! $code->personal;
+        }
+        $owner = User::query()->find($code->owner);
+
+        return $owner instanceof User && $owner->canLogin() && $this->permits($owner, $application);
+    }
+
+    /**
      * An invitation or code that will admit nobody gives back the invitation it spent, once, to
      * whoever paid: not when nothing was spent, nor when what they spent would have expired by now.
      * Call it with the row locked, in the transaction that ends it.
