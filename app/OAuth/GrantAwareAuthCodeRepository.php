@@ -10,6 +10,7 @@ use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Impersonation\Impersonations;
 use BWH\AuthManager\Services\Impersonation\ImpersonationTokenContext;
+use BWH\AuthManager\Services\MinimumSignIn;
 use BWH\AuthManager\Services\OAuthAuthenticationContextCarrier;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Services\OAuthCredentialGenerationContext;
@@ -68,6 +69,7 @@ class GrantAwareAuthCodeRepository extends ResourceAuthCodeRepository
                 || $sessionVersion !== (int) $user->credential_version) {
                 throw OAuthServerException::accessDenied('The authenticated session is no longer valid.');
             }
+            $this->assertMinimumSignIn($authCodeEntity, $user);
 
             parent::persistResourceAuthCode($authCodeEntity, $resource, $hasResourceColumn, $scopeIdentifiers);
             DB::table('oauth_auth_codes')
@@ -93,6 +95,12 @@ class GrantAwareAuthCodeRepository extends ResourceAuthCodeRepository
             return true;
         }
 
+        // Raised since the code was issued: signing in again takes a moment, and no connection starts below it.
+        $application = app(MinimumSignIn::class)->forClient((string) $code->getAttribute('client_id'));
+        if (! MinimumSignIn::reached($application?->minimum_sign_in, $code->getAttribute('acr'))) {
+            return true;
+        }
+
         // A code issued for an impersonation is exchanged once, while the impersonation may
         // still be used, for the client it was launched for (docs/impersonation.md).
         $impersonation = app(Impersonations::class)->forAuthCode($codeId);
@@ -111,7 +119,7 @@ class GrantAwareAuthCodeRepository extends ResourceAuthCodeRepository
             'auth_time' => $code->getAttribute('auth_time'),
             'amr' => $code->getAttribute('amr'),
             'acr' => $code->getAttribute('acr'),
-        ]);
+        ], starts: true);
 
         return false;
     }
@@ -144,6 +152,7 @@ class GrantAwareAuthCodeRepository extends ResourceAuthCodeRepository
                 || $sessionVersion !== $impersonation->actor_credential_version) {
                 throw OAuthServerException::accessDenied('The authenticated session is no longer valid.');
             }
+            $this->assertMinimumSignIn($authCodeEntity, $actor);
 
             parent::persistResourceAuthCode($authCodeEntity, $resource, $hasResourceColumn, $scopeIdentifiers);
             DB::table('oauth_auth_codes')
@@ -156,6 +165,15 @@ class GrantAwareAuthCodeRepository extends ResourceAuthCodeRepository
                 throw OAuthServerException::accessDenied('The impersonation already issued its code.');
             }
         });
+    }
+
+    /** EnforceAuthenticationRequest asks for a stronger sign-in first; this holds whatever led here. */
+    private function assertMinimumSignIn(AuthCodeEntityInterface $code, User $signedIn): void
+    {
+        $application = app(MinimumSignIn::class)->forClient($code->getClient()->getIdentifier());
+        if (! MinimumSignIn::reached($application?->minimum_sign_in, AuthenticationContext::for(request(), $signedIn)['acr'] ?? null)) {
+            throw OAuthServerException::accessDenied('The application needs a stronger sign-in.');
+        }
     }
 
     /** @return array{auth_time: int|null, amr: string|null, acr: string|null} */

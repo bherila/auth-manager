@@ -7,6 +7,7 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\ApiAuthorization\PersonalTokens;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
+use BWH\AuthManager\Services\MinimumSignIn;
 use BWH\AuthManager\Support\FreshSignIn;
 use BWH\AuthManager\Support\Mount;
 use Illuminate\Http\RedirectResponse;
@@ -74,9 +75,15 @@ final class ApiTokensController
     private function page(Request $request, PersonalTokens $tokens, ?string $secret = null, ?string $error = null, int $status = 200): Response
     {
         $user = $request->user();
+        $available = $tokens->available($user, AuthenticationContext::for($request, $user)['acr'] ?? null);
 
         return response()->view('settings.api-tokens', [
-            'apis' => $tokens->available($user),
+            'names' => array_map(static fn (array $api): string => $api['name'], $available),
+            'apis' => array_filter($available, static fn (array $api): bool => $api['needs'] === null),
+            'stronger' => array_map(static fn (array $api): array => [
+                'name' => $api['name'], 'acr' => MinimumSignIn::LEVELS[$api['needs']],
+                'obstacle' => app(MinimumSignIn::class)->obstacle($user, $api['needs']),
+            ], array_filter($available, static fn (array $api): bool => $api['needs'] !== null)),
             'tokens' => ApiPersonalToken::where('user_id', $user->id)->where('expires_at', '>', now())
                 ->latest()->get(['id', 'name', 'api', 'resource', 'scopes', 'expires_at', 'last_used_at', 'created_at']),
             'recent' => $this->recent($request, $user),

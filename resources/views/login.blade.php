@@ -52,7 +52,18 @@
         <div class="bg-card text-card-foreground border-border rounded-xl border p-6 shadow-sm sm:p-8">
             <h1 class="text-2xl font-semibold tracking-tight">{{ __('Sign in') }}</h1>
 
-            @if ($reauthenticating ?? false)
+            @if (($minimumSignIn ?? null) !== null)
+                <p class="text-muted-foreground mt-2 text-sm">
+                    @if (in_array('password', $offeredMethods ?? [], true))
+                        {{ RichText::of(':application needs a password and an emailed code, or a passkey.', ['application' => RichText::isolate($minimumSignIn['application'])]) }}
+                    @else
+                        {{ RichText::of(':application needs a sign-in with a passkey.', ['application' => RichText::isolate($minimumSignIn['application'])]) }}
+                    @endif
+                    @if (auth()->guest() && ($federation['mode'] ?? null) !== 'required')
+                        <a class="underline" href="{{ route('auth-manager.login', ['add_passkey' => 1]) }}">{{ __('No passkey yet? Sign in another way to add one.') }}</a>
+                    @endif
+                </p>
+            @elseif ($reauthenticating ?? false)
                 <p class="text-muted-foreground mt-2 text-sm">{{ __('Sign in again to continue.') }}</p>
             @endif
 
@@ -163,7 +174,7 @@
                         {{ __('Use one of the recovery methods below. An emailed code only permits website sign-in.') }}
                     @endif
                 </p>
-            @else
+            @elseif (($offeredMethods ?? null) === null || in_array('password', $offeredMethods, true))
                 <p class="text-muted-foreground mt-1 text-sm">{{ __('Use a passkey, or your email and password.') }}</p>
             @endif
 

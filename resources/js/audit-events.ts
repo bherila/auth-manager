@@ -92,6 +92,8 @@ const EVENT_LABELS: Record<string, string> = {
   outbound_mail_bounced: t('Outbound mail bounced'),
   outbound_mail_complained: t('Outbound mail complained'),
   passkey_deleted: t('Passkey deleted'),
+  minimum_sign_in_set: t('Minimum sign-in set'),
+  minimum_sign_in_stopped: t('Connection stopped by the minimum sign-in'),
   passkey_login_failed: t('Passkey login failed'),
   passkey_login_succeeded: t('Passkey login succeeded'),
   passkey_registered: t('Passkey registered'),

@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Models;
 
+use BWH\AuthManager\Services\MinimumSignIn;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -10,6 +11,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $default_invite_allowance
  * @property int|null $invitation_days how long its invitations last; null for the operator's default
  * @property bool $return_expired_invites whether an invitation that expires unaccepted is given back
+ * @property string|null $minimum_sign_in the weakest sign-in it accepts, a {@see MinimumSignIn} level; null accepts any
+ * @property string|null $minimum_sign_in_on_refresh the level its existing connections must also reach to go on
  */
 class RegisteredApplication extends Model
 {

@@ -500,6 +500,9 @@ with `prompt=login`. Adding it is audited as `federation_first_passkey_added` be
 entry. Whoever controls the upstream account can do the same, so review those entries after an upstream
 account was taken over, and remove the passkey from the person's page.
 
+Where the rule always allows it, that passkey also reaches an application's
+[minimum sign-in](minimum-sign-in.md), which a sign-in through the provider never does.
+
 It allows nothing else: a second passkey, removing one, linking an identity and view as still need a
 local sign-in. After the first, an administrator removes a lost passkey, and the person adds a new one.
 

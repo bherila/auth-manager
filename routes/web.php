@@ -8,6 +8,7 @@ use BWH\AuthManager\Http\Controllers\AccountSettingsController;
 use BWH\AuthManager\Http\Controllers\ApiClientAdminController;
 use BWH\AuthManager\Http\Controllers\ApplicationAccessController;
 use BWH\AuthManager\Http\Controllers\ApplicationIconAdminController;
+use BWH\AuthManager\Http\Controllers\ApplicationMinimumSignInController;
 use BWH\AuthManager\Http\Controllers\ApplicationRegistryController;
 use BWH\AuthManager\Http\Controllers\ApplicationSignInReturnController;
 use BWH\AuthManager\Http\Controllers\AuditLogController;
@@ -232,6 +233,11 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
             Route::put('/', [ApplicationIconAdminController::class, 'update'])->middleware('throttle:20,1,auth-manager.application-icon.update');
             Route::delete('/', [ApplicationIconAdminController::class, 'destroy'])->middleware('throttle:20,1,auth-manager.application-icon.destroy');
         });
+        // The weakest sign-in an application accepts (docs/minimum-sign-in.md).
+        Route::get('/applications/{application:key}/minimum-sign-in', [ApplicationMinimumSignInController::class, 'show'])
+            ->middleware('throttle:60,1,auth-manager.minimum-sign-in');
+        Route::put('/applications/{application:key}/minimum-sign-in', [ApplicationMinimumSignInController::class, 'update'])
+            ->middleware('throttle:20,1,auth-manager.minimum-sign-in.update');
         Route::get('/access-lists', [AccessListAdminController::class, 'applications']);
         Route::prefix('/applications/{application:key}/access')->group(function (): void {
             Route::get('/', [AccessListAdminController::class, 'index']);

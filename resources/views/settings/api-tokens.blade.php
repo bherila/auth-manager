@@ -21,7 +21,7 @@
         <form method="POST" action="{{ route('auth-manager.api-tokens.destroy', $token->id) }}" class="space-y-2 rounded-xl border border-border bg-card p-5">
             @csrf
             <h2 class="font-semibold"><bdi>{{ $token->name }}</bdi></h2>
-            <p class="break-all text-sm">{{ $apis[$token->api]['name'] ?? $token->api }} · {{ implode(', ', $token->scopes) }}</p>
+            <p class="break-all text-sm">{{ $names[$token->api] ?? $token->api }} · {{ implode(', ', $token->scopes) }}</p>
             <p class="text-sm text-muted-foreground">{{ __('Expires :date', ['date' => $token->expires_at->isoFormat('ll')]) }} ·
                 {{ $token->last_used_at ? __('Last used :time', ['time' => $token->last_used_at->diffForHumans()]) : __('Not used yet') }}</p>
             <x-ui.button type="submit" variant="outline">{{ __('Revoke') }}</x-ui.button>
@@ -30,7 +30,23 @@
         <p>{{ __('No API tokens.') }}</p>
     @endforelse
 
-    @if($apis === [])
+    @foreach($stronger as $api)
+        <p>
+            @if($api['obstacle'] === 'no_passkey')
+                {{ RichText::of('To create a token for :api, first :add_a_passkey and sign in with it.', ['api' => $api['name'], 'add_a_passkey' => RichText::link(route('auth-manager.settings.passkeys'), __('add a passkey'))]) }}
+            @elseif($api['obstacle'] !== null)
+                {{ __(':api needs a stronger sign-in than your account can use, so you can’t create a token for it.', ['api' => $api['name']]) }}
+            @else
+                {{ RichText::of('To create a token for :api, :sign_in.', ['api' => $api['name'], 'sign_in' => RichText::link(
+                    route('auth-manager.api-tokens.index', ['acr_values' => $api['acr'], 'max_age' => \BWH\AuthManager\Support\FreshSignIn::seconds()]),
+                    $api['acr'] === \BWH\Auth\OAuth\AuthenticationRequirement::ACR_MFA ? __('sign in with two steps or a passkey') : __('sign in with your passkey'),
+                )]) }}
+            @endif
+        </p>
+    @endforeach
+
+    @if($apis === [] && $stronger !== [])
+    @elseif($apis === [])
         <p>{{ __('No API you can use offers personal tokens.') }}</p>
     @elseif(! $recent)
         <p>{{ RichText::of('To create a token, :sign_in_again.', ['sign_in_again' => RichText::link(route('auth-manager.api-tokens.index', ['max_age' => \BWH\AuthManager\Support\FreshSignIn::seconds()]), __('sign in again'))]) }}</p>

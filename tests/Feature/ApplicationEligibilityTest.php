@@ -307,6 +307,17 @@ final class ApplicationEligibilityTest extends TestCase
         $this->assertDatabaseCount('api_personal_tokens', 0);
     }
 
+    public function test_a_minimum_sign_in_raised_while_the_application_answers_creates_no_personal_token(): void
+    {
+        $this->respond = function (array $answer) {
+            RegisteredApplication::where('key', 'records')->update(['minimum_sign_in' => 'phishing-resistant']);
+
+            return Http::response($answer);
+        };
+        $this->personalToken()->assertStatus(422)->assertSee('needs a stronger sign-in');
+        $this->assertDatabaseCount('api_personal_tokens', 0);
+    }
+
     public function test_a_grant_that_changes_while_the_application_answers_is_checked_again(): void
     {
         // Other scopes than the ones asked about: the answer is not applied, and nothing is lost.

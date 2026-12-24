@@ -46,7 +46,10 @@ first-party. `historical_client_owners` reports these preserved references.
 
 ## Protect the material
 
-Archive version 9 carries each identity provider's
+Archive version 11 carries each application's [minimum sign-in](minimum-sign-in.md). A version 10
+archive still imports, with every application accepting any sign-in.
+
+Version 9 carries each identity provider's
 [type settings](federation.md#provider-types). Import refuses a type, or settings for it, that the
 target release does not support. A version 8 archive still imports: its providers have no type
 settings, and its `optional` sign-in rules become `preferred`. A release that reads up to version 8
