@@ -19,6 +19,7 @@ final class ApiPersonalTokenTest extends TestCase
 {
     use IssuesAgentTokens { setUp as agentSetUp; }
     use RefreshDatabase;
+    use RequiresFederatedSignIn;
 
     private const REST = 'https://app.example.test/api';
 
@@ -237,5 +238,16 @@ final class ApiPersonalTokenTest extends TestCase
 
         config(['auth-manager.api_agents' => false]);
         $this->browser()->get('/settings')->assertOk()->assertDontSee($connections, false)->assertDontSee($tokens, false);
+    }
+
+    public function test_a_token_stops_working_when_a_required_sign_in_is_older_than_its_window(): void
+    {
+        $token = $this->secret($this->create());
+        [, , $link] = $this->requireFederation(User::query()->findOrFail(ApiPersonalToken::sole()->user_id));
+        $link->forceFill(['window_renewed_at' => now()->subDays(7)->addMinute()])->save();
+
+        $this->introspect($token)->assertJsonPath('active', true);
+        $this->travel(2)->minutes();
+        $this->introspect($token)->assertExactJson(['active' => false]);
     }
 }

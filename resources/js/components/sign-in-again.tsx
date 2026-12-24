@@ -74,8 +74,8 @@ export function useFreshSignIn(purpose: FreshSignInPurpose): FreshSignIn {
     fresh: status === null ? null : until !== null,
     refused,
     until,
-    // Only administration and access lists accept an upstream sign-in; the rest need one here.
-    upstream: purpose === 'admin' || purpose === 'app_access' ? (status?.upstream ?? null) : null,
+    // Where the account's rule requires an organization, signing in again goes there, or nowhere.
+    upstream: available ? (status?.upstream ?? null) : null,
     available,
     restrictedBy: available ? null : (status?.upstream ?? null),
     href: signInAgainHref(base, purpose, window.location),

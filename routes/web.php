@@ -155,6 +155,7 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
         Route::delete('/users/{user}/passkeys', [DirectoryAdminController::class, 'removePasskeys']);
         Route::post('/users/{user}/recovery', [DirectoryAdminController::class, 'sendRecovery'])->middleware('throttle:10,1,auth-manager.admin.users.recovery');
         Route::post('/users/{user}/email-proof', [DirectoryAdminController::class, 'sendEmailProof'])->middleware('throttle:10,1,auth-manager.admin.users.email-proof');
+        Route::put('/users/{user}/email-confirmation', [DirectoryAdminController::class, 'updateEmailConfirmation'])->middleware('throttle:20,1,auth-manager.admin.users.email-confirmation');
         Route::delete('/users/{user}', [DirectoryAdminController::class, 'destroy']);
         Route::put('/users/{user}/clients/{client}', [DirectoryAdminController::class, 'grantClient']);
         Route::delete('/users/{user}/clients/{client}', [DirectoryAdminController::class, 'revokeClient']);

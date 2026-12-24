@@ -7,6 +7,7 @@ use BWH\Auth\Models\PasskeyCredential;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
+use BWH\AuthManager\Services\Federation\FirstPasskey;
 use BWH\AuthManager\Services\TrustedDevices;
 use BWH\AuthManager\Support\FreshSignIn;
 use BWH\AuthManager\Support\Mount;
@@ -42,11 +43,16 @@ final class RequireRecentPasskeyAuthentication
         if ($this->protects($request) && app(FederationPolicy::class)->websiteOnly($request)) {
             return new JsonResponse(['message' => 'Sign in with your provider to manage passkeys.'], 403);
         }
+        $user = $request->user();
+        if ($enrollment && $user instanceof User && app(FirstPasskey::class)->until($request, $user) !== null) {
+            return $this->addFirstPasskey($request, $user, $next);
+        }
         if ($this->protects($request) && $request->user() !== null && ! $this->hasFreshAuthentication($request)
             && ! ($enrollment && $this->hasFreshEnrollmentConfirmation($request))) {
             // A password alone cannot replace a skipped second factor. Keep that
             // explicit re-authentication instruction, and the stronger removal guard.
-            if ($enrollment && ! ($request->user() instanceof User && $request->user()->isTestLogin())
+            // An account that must sign in through its provider has no password to confirm either.
+            if ($enrollment && ! ($user instanceof User && ($user->isTestLogin() || app(FederationPolicy::class)->required($user) !== null))
                 && (! TrustedDevices::enabled() || $this->presentedMoreThanAPassword($request, $request->user()))) {
                 return new JsonResponse([
                     'success' => false,
@@ -86,6 +92,27 @@ final class RequireRecentPasskeyAuthentication
         }
 
         return $response;
+    }
+
+    /** Serialized per person, so two requests can't each add a "first" one. */
+    private function addFirstPasskey(Request $request, User $person, Closure $next): Response
+    {
+        if (! Mount::is($request, 'api/passkeys/register')) {
+            return $next($request);
+        }
+
+        return DB::transaction(function () use ($request, $person, $next): Response {
+            User::query()->whereKey($person->getKey())->lockForUpdate()->firstOrFail();
+            $first = app(FirstPasskey::class);
+            // Read again under the lock; the shared controller refuses when it no longer holds.
+            $offered = $first->until($request, $person) !== null;
+            $response = $next($request);
+            if ($offered && $response->isSuccessful()) {
+                $first->recordAdded($request, $person);
+            }
+
+            return $response;
+        });
     }
 
     private function protects(Request $request): bool

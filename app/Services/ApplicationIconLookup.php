@@ -193,29 +193,17 @@ class ApplicationIconLookup
      */
     private function fetch(string $url, int $limit, bool $image): ?array
     {
-        $host = parse_url($url, PHP_URL_HOST);
-        if ($this->origin($url) === null || ! is_string($host)) {
+        if ($this->origin($url) === null) {
             return null;
         }
-        $addresses = $this->addresses->resolve($host);
-        if ($addresses === []) {
+        $request = $this->addresses->pin(Http::connectTimeout(3)->timeout(8)->withoutRedirecting()
+            ->withHeaders(['User-Agent' => 'auth-manager-icon-lookup/1', 'Accept' => $image ? 'image/png,image/webp,image/jpeg,image/gif' : 'text/html,application/manifest+json,application/json']), $url, $limit);
+        if ($request === null) {
             throw new HttpException(422, 'The application\'s site does not resolve to a public address.');
         }
-        $address = str_contains($addresses[0], ':') ? '['.$addresses[0].']' : $addresses[0];
 
         try {
-            $response = Http::connectTimeout(3)->timeout(8)->withoutRedirecting()
-                ->withHeaders(['User-Agent' => 'auth-manager-icon-lookup/1', 'Accept' => $image ? 'image/png,image/webp,image/jpeg,image/gif' : 'text/html,application/manifest+json,application/json'])
-                ->withOptions([
-                    // cURL connects to the address checked above. A proxy would resolve the host
-                    // itself, so none is used, whatever the environment sets.
-                    'curl' => [CURLOPT_RESOLVE => [$host.':443:'.$address]],
-                    'proxy' => ['no' => ['*']],
-                    // Abort once the body outgrows the limit. Not `stream`: Guzzle serves streamed
-                    // requests from its stream handler, which refuses cURL options.
-                    'progress' => static fn (int $expected, int $received): bool => $expected > $limit || $received > $limit,
-                ])
-                ->get($url);
+            $response = $request->get($url);
         } catch (ConnectionException|RequestException) {
             // Unreachable, or aborted for size: after an error status Laravel reports that as a
             // RequestException.

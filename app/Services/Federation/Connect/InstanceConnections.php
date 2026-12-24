@@ -240,8 +240,11 @@ final class InstanceConnections
     /** @param array<string, string>|null $body a write when given, a read otherwise */
     private function ask(string $issuer, string $path, ?array $body = null): Response
     {
-        $request = Http::acceptJson()->withoutRedirecting()->connectTimeout(5)->timeout(10);
         $url = $issuer.'/api/federation/'.$path;
+        $request = $this->limits->outbound(Http::acceptJson()->withoutRedirecting()->connectTimeout(5)->timeout(10), $url, $issuer);
+        if ($request === null) {
+            throw ValidationException::withMessages(['issuer' => 'That address was not found on the public internet. Check it. For an instance on a private network, list it in AUTH_MANAGER_FEDERATION_ISSUERS on this server.']);
+        }
         try {
             $response = $body === null ? $request->get($url) : $request->asJson()->post($url, $body);
         } catch (ConnectionException) {

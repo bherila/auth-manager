@@ -311,9 +311,13 @@ final class ConnectionRequests
      */
     private function assertAskedBy(string $id, string $issuer): void
     {
+        $url = $issuer.'/api/federation/connections/confirm';
+        $outbound = $this->limits->outbound(Http::acceptJson()->asJson()->withoutRedirecting()->connectTimeout(5)->timeout(10), $url, $issuer);
+        if ($outbound === null) {
+            throw ValidationException::withMessages(['code' => $issuer.' was not found on the public internet, so nothing was approved. For an instance on a private network, list it in AUTH_MANAGER_FEDERATION_ISSUERS on this server.']);
+        }
         try {
-            $answer = Http::acceptJson()->asJson()->withoutRedirecting()->connectTimeout(5)->timeout(10)
-                ->post($issuer.'/api/federation/connections/confirm', ['request' => $id, 'issuer' => $this->limits->localIssuer()]);
+            $answer = $outbound->post($url, ['request' => $id, 'issuer' => $this->limits->localIssuer()]);
             $confirmed = $answer->successful() && $answer->json('confirmed') === true;
         } catch (ConnectionException) {
             $confirmed = false;

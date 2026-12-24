@@ -164,6 +164,9 @@ the page says nothing was changed.
   one. It counts as verified only when the link reached the person by email; an account created
   through a link handed to the inviter after a failed email is left unverified, and the acceptance
   is audited as coming through a handed-over link.
+- If no account has that address and its domain must sign in through an
+  [identity provider](federation.md), no account can be created here. The page says an administrator
+  has to set it up first; the invitation stays open for that account.
 - A disabled or deleted account with that address cannot accept.
 
 Acceptance, in order: the invitation is marked used under a lock, the person is granted the

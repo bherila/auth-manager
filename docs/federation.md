@@ -32,6 +32,15 @@ fragment (plain HTTP only for a loopback host in a local or testing environment)
 with scheme and host case-insensitive, default ports and a trailing slash ignored. One hop only: an
 upstream cannot be this instance.
 
+**Private networks.** This server contacts only instances on public addresses, unless
+`AUTH_MANAGER_FEDERATION_ISSUERS` lists the issuer. An issuer that names `localhost` or an address that
+is not public is refused when it is saved and stops being usable if it was saved before. A host name
+is looked up at each request and the connection goes to the public address found then, without a
+proxy. A host with no public address is never contacted: sign-in answers 503, as in an outage, and the
+log names the issuer. The same holds for both sides of [connecting two instances](#connecting-two-instances).
+List the issuer when the upstream is on a private network, resolves only internally, or is reached
+through an outbound proxy. A non-empty list permits only its entries, so list every upstream in use.
+
 ### Secrets are references
 
 Except for [two connected instances](#connecting-two-instances), a provider stores the *name* of its
@@ -357,7 +366,8 @@ value this application stored is followed; no route here reads a return address 
 
 A federated sign-in is no proof for changing the account's own credentials: managing passkeys and
 linking need a local passkey or emailed code (or, where trusted browsers are off, a password), as
-they do after a trusted browser skipped the code. A fresh upstream sign-in does count for administrator
+they do after a trusted browser skipped the code. The one exception is a first
+[recovery passkey](#recovery-passkeys). A fresh upstream sign-in does count for administrator
 changes and access lists ([Signing in again](account-security.md#signing-in-again)).
 
 Submitting an address at a routed domain reveals that the domain has a rule and which provider it
@@ -479,6 +489,21 @@ federation is enabled.
    Keep traffic closed if the previous release cannot enforce the required policy.
 
 ## Outage and recovery
+
+### Recovery passkeys
+
+A person whose rule requires an upstream has no local credential to prove before adding a passkey. So
+where the rule lists `passkey` in `fallback_methods` and the provider is enabled, a sign-in through
+that provider within the [fresh sign-in window](account-security.md#signing-in-again) lets them add
+**one** passkey, their first. The account page offers **Sign in again**, which goes to the provider
+with `prompt=login`. Adding it is audited as `federation_first_passkey_added` beside the usual passkey
+entry. Whoever controls the upstream account can do the same, so review those entries after an upstream
+account was taken over, and remove the passkey from the person's page.
+
+It allows nothing else: a second passkey, removing one, linking an identity and view as still need a
+local sign-in. After the first, an administrator removes a lost passkey, and the person adds a new one.
+
+### During an outage
 
 A required rule blocks passwords, password reset, remembered sign-ins and trusted-browser
 shortcuts, including when the provider is unavailable. A provider in use cannot be removed.

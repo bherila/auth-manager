@@ -105,6 +105,10 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
     void confirm(question).then((answer) => (answer ? run(action, message) : undefined));
   }
 
+  function setEmailConfirmed(confirmed: boolean): Promise<unknown> {
+    return fetchWrapper.put(appPath(`/api/admin/users/${user.id}/email-confirmation`), { confirmed, expected_revision: user.administration_revision });
+  }
+
   async function updateName(event: FormEvent): Promise<void> {
     event.preventDefault();
     await run(() => fetchWrapper.patch(appPath(`/api/admin/users/${user.id}/name`), { name }), 'Provider display name was updated.');
@@ -307,19 +311,46 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
               {' '}Check the address with {user.name} and correct it above. This clears when the address changes, when they confirm it, or when a later email to it is delivered.
             </p>
           ) : null}
-          {user.email_verified ? (
-            <p className="text-muted-foreground text-xs">{user.name} confirmed they receive mail at this address. Changing it clears the confirmation and signs them out everywhere.</p>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-muted-foreground flex-1 text-xs">
-                Not confirmed yet. Applications that need a confirmed address turn {user.name} away until they open the link mailed to it.
-              </p>
-              <Button type="button" variant="outline" disabled={busy || user.status !== 'active'} data-test="admin-user-send-email-proof"
-                onClick={() => void run(() => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/email-proof`), {}), `A confirmation link was emailed to ${user.email}.`)}>
-                Email a confirmation link
+          <div className="flex flex-wrap items-center gap-2" data-test="admin-user-email-confirmation">
+            <p className="text-muted-foreground flex-1 basis-72 text-xs">
+              {user.email_verified
+                ? 'This address is confirmed. Changing it clears the confirmation and signs them out everywhere.'
+                : `Not confirmed yet. Applications that need a confirmed address turn ${user.name} away until they open the link mailed to it, or you mark it confirmed.`}
+            </p>
+            {user.email_verified ? (
+              <Button type="button" variant="outline" disabled={busy} data-test="admin-user-require-email-confirmation"
+                onClick={() => confirmThen(
+                  {
+                    title: `Ask ${user.name} to confirm ${user.email} again?`,
+                    description: 'Applications that need a confirmed address turn them away at their next sign-in there until they confirm it. They stay signed in, and links already mailed stop working. Email them a new link next.',
+                    confirmLabel: 'Require confirmation',
+                  },
+                  () => setEmailConfirmed(false),
+                  `${user.email} needs confirmation again. Email a confirmation link when you are ready.`,
+                )}>
+                Require confirmation again
               </Button>
-            </div>
-          )}
+            ) : (
+              <>
+                <Button type="button" variant="outline" disabled={busy || user.status !== 'active'} data-test="admin-user-send-email-proof"
+                  onClick={() => void run(() => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/email-proof`), {}), `A confirmation link was emailed to ${user.email}.`)}>
+                  Email a confirmation link
+                </Button>
+                <Button type="button" variant="outline" disabled={busy} data-test="admin-user-confirm-email"
+                  onClick={() => confirmThen(
+                    {
+                      title: `Mark ${user.email} as confirmed?`,
+                      description: `Do this only if you know the mailbox belongs to ${user.name}. Applications trust a confirmed address: they can give this account invitations and records that belong to it.`,
+                      confirmLabel: 'Mark confirmed',
+                    },
+                    () => setEmailConfirmed(true),
+                    `${user.email} was marked as confirmed.`,
+                  )}>
+                  Mark as confirmed
+                </Button>
+              </>
+            )}
+          </div>
         </Section>
       </div>
 

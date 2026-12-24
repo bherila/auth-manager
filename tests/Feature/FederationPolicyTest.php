@@ -3,7 +3,10 @@
 namespace Tests\Feature;
 
 use BWH\Auth\Contracts\LocalCredentialPolicy;
+use BWH\Auth\Models\PasskeyCredential;
 use BWH\Auth\Models\TwoFactorAttempt;
+use BWH\Auth\OAuth\Session\AuthenticationContext as SharedAuthenticationContext;
+use BWH\Auth\Services\WebAuthnService;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\EmergencyAccessDesignation;
@@ -13,8 +16,10 @@ use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
+use BWH\AuthManager\Services\Federation\FirstPasskey;
 use BWH\AuthManager\Services\Federation\LinkedIdentities;
 use BWH\AuthManager\Services\UserAccountStatusService;
+use BWH\AuthManager\Support\FreshSignIn;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -241,5 +246,67 @@ class FederationPolicyTest extends TestCase
         $this->travel(2)->minutes();
         $this->assertNull(app(UserAccountStatusService::class)->credentialVersionIfActive((string) $this->person->id));
         $this->assertTrue($this->policy->current(User::factory()->create(['email' => 'other@example.test'])));
+    }
+
+    public function test_a_fresh_upstream_sign_in_adds_a_first_passkey_and_nothing_else(): void
+    {
+        $this->link->forceFill(['window_renewed_at' => now()])->save();
+        $this->federated(now()->timestamp)->getJson('/api/session/fresh-sign-in')->assertOk()
+            ->assertJsonPath('available.credentials', true)->assertJsonPath('fresh_until.credentials', now()->timestamp + FreshSignIn::seconds());
+        $this->postJson('/api/passkeys/register/options')->assertOk()->assertJsonStructure(['challenge']);
+
+        $this->mock(WebAuthnService::class)->shouldReceive('verifyRegistrationResponse')->once()->andReturnUsing(fn (): PasskeyCredential => $this->passkey());
+        $this->postJson('/api/passkeys/register', ['credential' => ['id' => 'synthetic']])->assertOk();
+        $this->assertDatabaseHas('auth_audit_log', ['event' => FirstPasskey::EVENT_ADDED, 'user_id' => $this->person->id]);
+
+        // The second needs a local sign-in, which this rule doesn't allow; so does removing the first.
+        $this->postJson('/api/passkeys/register/options')->assertForbidden();
+        $this->postJson('/api/passkeys/register', ['credential' => ['id' => 'synthetic']])->assertForbidden();
+        $this->deleteJson('/api/passkeys/'.PasskeyCredential::query()->sole()->id)->assertForbidden();
+        $this->getJson('/api/session/fresh-sign-in')->assertJsonPath('available.credentials', false)->assertJsonPath('fresh_until.credentials', null);
+        $this->assertSame(1, PasskeyCredential::query()->count());
+    }
+
+    public function test_a_first_passkey_needs_a_fresh_sign_in_through_the_required_provider(): void
+    {
+        $this->link->forceFill(['window_renewed_at' => now()])->save();
+        $stale = now()->timestamp - FreshSignIn::seconds() - 1;
+        $this->federated($stale)->postJson('/api/passkeys/register/options')->assertForbidden()
+            ->assertJsonPath('error', 'fresh_sign_in_required')->assertJsonPath('purpose', 'credentials');
+        $this->assertStringStartsWith('https://family.example.test/oauth/authorize?', (string) $this->get('/sign-in-again?purpose=credentials&return=/settings')->headers->get('Location'));
+
+        // A rule that takes no passkeys has no use for one.
+        $this->rule->forceFill(['fallback_methods' => ['email_code']])->save();
+        $this->federated(now()->timestamp)->postJson('/api/passkeys/register/options')->assertForbidden();
+        $this->getJson('/api/session/fresh-sign-in')->assertJsonPath('available.credentials', false);
+        $this->get('/sign-in-again?purpose=credentials&return=/settings')->assertRedirect('/settings')->assertSessionHasErrors('sign_in_again');
+
+        // A preferred rule leaves local credentials in place, so the upstream sign-in proves nothing here.
+        $this->rule->forceFill(['fallback_methods' => ['passkey'], 'mode' => 'preferred'])->save();
+        $this->federated(now()->timestamp)->postJson('/api/passkeys/register/options')->assertStatus(423);
+        $this->assertSame(0, PasskeyCredential::query()->count());
+    }
+
+    public function test_developer_sign_in_never_replaces_a_required_provider(): void
+    {
+        config(['app.env' => 'local']);
+        $this->post('/login/dev', ['email' => $this->person->email])->assertSessionHasErrors('email');
+        $this->post('/login/dev-by-id', ['user_id' => $this->person->id])->assertSessionHasErrors('email');
+        $this->assertGuest();
+    }
+
+    private function federated(int $at): static
+    {
+        return $this->actingAs($this->person)->withSession([
+            EnsureCredentialVersion::SESSION_KEY => (int) $this->person->credential_version,
+            FederationPolicy::SESSION => ['method' => 'upstream', 'user' => (int) $this->person->id, 'provider' => (int) $this->provider->id],
+            AuthenticationContext::SESSION_KEY => ['user_id' => (string) $this->person->id, 'auth_time' => $at, 'amr' => ['fed'], 'acr' => 'single', 'presentation' => 'synthetic'],
+            SharedAuthenticationContext::SESSION_KEY => ['account' => (string) $this->person->id, 'auth_time' => $at, 'amr' => ['fed'], 'acr' => 'single'],
+        ]);
+    }
+
+    private function passkey(): PasskeyCredential
+    {
+        return PasskeyCredential::query()->create(['user_id' => $this->person->id, 'credential_id' => 'synthetic-credential', 'public_key' => 'synthetic', 'counter' => 0]);
     }
 }

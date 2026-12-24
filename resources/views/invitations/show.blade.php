@@ -41,6 +41,9 @@
                     @case('disabled')
                         <p role="alert" class="text-sm">The account for this address can't sign in, so it can't accept this invitation. Contact the person who invited you.</p>
                         @break
+                    @case('organization')
+                        <p role="alert" class="text-sm" data-test="invitation-organization">People at your organization sign in here through their organization account, so you can't create a password. An administrator has to set up your account first. Contact the person who invited you, then open this link again.</p>
+                        @break
                     @default
                         @if($needsCode && ! $codeLive)
                             <form method="post" action="{{ route('auth-manager.invitations.code', $token) }}" class="space-y-4">

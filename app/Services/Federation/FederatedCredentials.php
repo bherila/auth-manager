@@ -11,7 +11,10 @@ use BWH\AuthManager\Services\RecoveryHighWater;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 
-/** Preserve the host policy in embedded installations. Only the actual sign-in actions may fall back. */
+/**
+ * Preserve the host policy in embedded installations. Only the actual sign-in actions may fall back,
+ * and only a first passkey may be added ({@see FirstPasskey}).
+ */
 final class FederatedCredentials implements LocalCredentialPolicy
 {
     public function __construct(private readonly LocalCredentialPolicy $base) {}
@@ -45,7 +48,9 @@ final class FederatedCredentials implements LocalCredentialPolicy
                 return false;
             }
         } else {
-            return false;
+            // A first passkey is added, not used to sign in, so it is no fallback of this session.
+            return in_array($action, [PasskeyController::class.'@registrationOptions', PasskeyController::class.'@register'], true)
+                && app(FirstPasskey::class)->until($request, $user) !== null;
         }
         $request->attributes->set(FederationPolicy::SESSION, $stamp);
 

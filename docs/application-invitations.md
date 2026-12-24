@@ -338,7 +338,9 @@ Reading an invitation is not audited.
 
 The recipient opens the link. The provider's acceptance page is the same as for its own
 invitations: only the account with the invited address (case-insensitive) can accept, by signing in
-to it, or by creating it when no account has that address. A disabled account cannot.
+to it, or by creating it when no account has that address. A disabled account cannot. An address whose
+domain must sign in through an [identity provider](federation.md) can't create one: an administrator
+sets the account up first, and the same link then works.
 
 **An existing account** accepts at once, signed in as itself, as for the provider's own invitations.
 
