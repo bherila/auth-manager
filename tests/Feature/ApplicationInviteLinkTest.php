@@ -11,6 +11,7 @@ use BWH\AuthManager\Models\ApplicationInviteCode;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
+use BWH\AuthManager\Services\AccessLists\InviteAuthority;
 use BWH\AuthManager\Services\AccessLists\InviteCodes;
 use BWH\AuthManager\Services\AccessLists\LegacyAccessUpgrade;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -202,6 +203,23 @@ class ApplicationInviteLinkTest extends TestCase
         $this->assertDatabaseMissing('users', ['email' => 'guest@example.test']);
     }
 
+    public function test_links_stop_when_the_operator_turns_the_applications_invitations_off(): void
+    {
+        $made = $this->make();
+        $invitation = $this->requestInvitation($made, 'guest@example.test');
+        config(['application-invitations.applications' => ['other-app']]);
+
+        $this->createAccount($invitation, 'Late Guest')->assertSessionHas('invitation_error');
+        $this->get($made->json('url'))->assertSee('can no longer be used');
+        $this->actingAs(User::factory()->create(['user_role' => 'user']))->post('/codes', ['code' => $made->json('code')])->assertSessionHasErrors('code');
+        $this->assertSame(0, ApplicationInviteCode::query()->sole()->uses);
+        $this->assertDatabaseMissing('users', ['email' => 'guest@example.test']);
+
+        // The application's own codes never depended on it.
+        $own = ApplicationInviteCode::query()->sole()->replicate(['code_hash'])->forceFill(['code_hash' => str_repeat('0', 64), 'personal' => false, 'owner' => null]);
+        $this->assertTrue(app(InviteAuthority::class)->ownerPermits($own, $this->application));
+    }
+
     public function test_an_invitation_from_a_link_does_not_outlive_it(): void
     {
         $made = $this->make();
@@ -222,6 +240,13 @@ class ApplicationInviteLinkTest extends TestCase
         $this->actingAs($member)->post('/codes', ['code' => $made->json('code')])->assertRedirect($made->json('url'));
         $this->assertSame(1, ApplicationInviteCode::query()->sole()->uses);
         $this->actingAs($member)->get($made->json('url'))->assertOk()->assertDontSee('can no longer be used');
+
+        // The application learns who used which link, also for someone who already had access.
+        $this->withBasicAuth((string) $this->clients['example-app']->id, 'example-app-secret')
+            ->getJson('/api/reconciliation/code-redemptions?subject='.$member->providerSubject())->assertOk()
+            ->assertJsonCount(1, 'redemptions')
+            ->assertJsonPath('redemptions.0.code_id', $made->json('link.id'))
+            ->assertJsonPath('redemptions.0.payload', ['trip' => 'synthetic-7']);
     }
 
     public function test_a_room_of_guests_behind_one_address_can_use_links_while_guesses_stay_scarce(): void

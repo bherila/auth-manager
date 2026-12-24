@@ -250,7 +250,8 @@ is the link's owner and inviter.
   invitation there, which proves the address, so there is no code to type. The link is used when
   that invitation is accepted, so the first person to finish gets in and nobody else does.
 - **The owner's right is checked twice**, when the link is made and when it is used. A link whose
-  owner can no longer sign in or invite, or is gone, admits nobody.
+  owner can no longer sign in or invite, or is gone, admits nobody. Nor does any link of an
+  application whose invitations the operator has turned off.
 - **Cost.** Making one spends the owner's allowance and counts against the same hourly limits as an
   email invitation. Revoking an unused one gives it back; for expired ones see
   [Inviting](application-access-lists.md#inviting). It lasts as long as the application's invitations.

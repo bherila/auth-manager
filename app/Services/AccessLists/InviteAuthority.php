@@ -8,6 +8,7 @@ use BWH\AuthManager\Models\ApplicationInviteAllowance;
 use BWH\AuthManager\Models\ApplicationInviteCode;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Support\ApplicationInvitations;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -24,7 +25,10 @@ use Illuminate\Database\Eloquent\Collection;
  */
 class InviteAuthority
 {
-    public function __construct(private readonly ApplicationAccessLists $lists) {}
+    public function __construct(
+        private readonly ApplicationAccessLists $lists,
+        private readonly ApplicationInvitations $applicationInvitations,
+    ) {}
 
     public function inForce(RegisteredApplication $application): bool
     {
@@ -114,9 +118,14 @@ class InviteAuthority
     /**
      * Whether a code still admits people for its owner: they can sign in and may invite. A code
      * without an owner is the application's own; a personal one whose owner is gone admits nobody.
+     * A personal one was made through the application, so it also stops when the operator turns the
+     * application's invitations off.
      */
     public function ownerPermits(ApplicationInviteCode $code, RegisteredApplication $application): bool
     {
+        if ($code->personal && ! $this->applicationInvitations->listedFor($application->key)) {
+            return false;
+        }
         if ($code->owner === null) {
             return ! $code->personal;
         }
