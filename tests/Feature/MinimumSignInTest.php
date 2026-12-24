@@ -14,11 +14,13 @@ use BWH\AuthManager\Services\DirectoryCopy\DirectoryArchive;
 use BWH\AuthManager\Services\DirectoryCopy\DirectoryTransfer;
 use BWH\AuthManager\Services\MinimumSignIn;
 use BWH\AuthManager\Services\OAuthClientGrantService;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
@@ -202,6 +204,18 @@ final class MinimumSignInTest extends TestCase
         $this->minimum('mfa');
         $this->post('/oauth/authorize', ['auth_token' => $consent->viewData('authToken')]);
         $this->assertDatabaseCount('oauth_auth_codes', 1);
+    }
+
+    public function test_a_level_raised_while_a_code_is_exchanged_starts_no_connection(): void
+    {
+        $code = $this->answer($this->signedIn(self::SINGLE)->get($this->url()))['code'];
+        // The code has been checked by the time the token is saved.
+        Event::listen(TransactionBeginning::class, fn () => $this->minimum('mfa'));
+
+        $this->token(['grant_type' => 'authorization_code', 'redirect_uri' => self::CALLBACK, 'code' => $code, 'code_verifier' => $this->verifier()])->assertUnauthorized();
+
+        $this->assertDatabaseCount('oauth_access_tokens', 0);
+        $this->assertDatabaseCount('oauth_refresh_tokens', 0);
     }
 
     public function test_by_default_existing_connections_keep_refreshing_with_the_sign_in_they_came_from(): void

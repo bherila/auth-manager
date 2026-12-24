@@ -119,7 +119,7 @@ class GrantAwareAuthCodeRepository extends ResourceAuthCodeRepository
             'auth_time' => $code->getAttribute('auth_time'),
             'amr' => $code->getAttribute('amr'),
             'acr' => $code->getAttribute('acr'),
-        ]);
+        ], starts: true);
 
         return false;
     }

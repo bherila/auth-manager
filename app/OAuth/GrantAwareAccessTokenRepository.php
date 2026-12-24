@@ -7,6 +7,7 @@ use BWH\AuthManager\Models\ProviderImpersonation;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Impersonation\Impersonations;
 use BWH\AuthManager\Services\Impersonation\ImpersonationTokenContext;
+use BWH\AuthManager\Services\MinimumSignIn;
 use BWH\AuthManager\Services\OAuthAuthenticationContextCarrier;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Services\OAuthCredentialGenerationContext;
@@ -116,6 +117,13 @@ class GrantAwareAccessTokenRepository extends ResourceAccessTokenRepository
             if (! $this->grants->allows((string) $subject, $clientId, lockForUpdate: true)) {
                 throw OAuthServerException::accessDenied('Application access has been removed.');
             }
+            $authentication = app(OAuthAuthenticationContextCarrier::class);
+            $columns = $authentication->columnsFor((string) $subject);
+            // Raised since the code was checked: a new connection would then go on refreshing below it. Saving a level takes this lock.
+            if ($authentication->starts((string) $subject)
+                && ! MinimumSignIn::reached(app(MinimumSignIn::class)->forClient($clientId)?->minimum_sign_in, $columns['acr'])) {
+                throw OAuthServerException::accessDenied('The application needs a stronger sign-in.');
+            }
 
             $persist();
             DB::table('oauth_access_tokens')
@@ -123,7 +131,7 @@ class GrantAwareAccessTokenRepository extends ResourceAccessTokenRepository
                 ->update([
                     'credential_version' => $expectedVersion,
                     // Carried unchanged: a refresh doesn't authenticate anyone.
-                    ...app(OAuthAuthenticationContextCarrier::class)->columnsFor((string) $subject),
+                    ...$columns,
                 ]);
             if ($impersonation !== null && ProviderImpersonation::query()->whereKey($impersonation->getKey())
                 ->whereNull('access_token_id')->whereNull('ended_at')
