@@ -42,7 +42,7 @@ final class CheckApiCatalog extends Command
         if ($errors) {
             return self::FAILURE;
         }
-        $this->info(count($catalog['apis']).' APIs configured.');
+        $this->info(count($catalog['apis']).' APIs configured.'.(isset($catalog['sha256']) ? ' Catalog sha256: '.$catalog['sha256'] : ''));
 
         return self::SUCCESS;
     }

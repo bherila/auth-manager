@@ -199,8 +199,8 @@ def status_record(release_id, sha, state, engine_sha):
     return {'contract_version': 3, 'state': state, 'revision': sha,
             'engine_revision': engine_sha, 'release_id': release_id}
 
-def run(*args, cwd=None):
-    subprocess.run(args, cwd=cwd, check=True, stdout=subprocess.DEVNULL, timeout=300)
+def run(*args, cwd=None, stdout=subprocess.DEVNULL):
+    subprocess.run(args, cwd=cwd, check=True, stdout=stdout, timeout=300)
 
 
 def health(url, sha, release_id):
@@ -377,6 +377,7 @@ require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 $policy = json_decode($argv[4], true, flags: JSON_THROW_ON_ERROR);
+$catalog = 'bootstrap/api-catalog.json';
 $c = config('database.connections.'.config('database.default'));
 // env() yields DB_PORT as a string and an unset DB_SOCKET as '', while the policy holds an integer
 // port and a null socket. Normalize both sides; any other difference still fails.
@@ -412,10 +413,18 @@ $valid = config('database.default') === 'mysql'
     && str_starts_with(config('session.cookie', ''), 'auth_manager_')
     && config('session.secure') === true
     && config('session.http_only') === true;
+// A release that carries a catalog must read that file: not an older provider that does not look for
+// one, and not a file or inline catalog named by the environment, even one with the same content.
+if (file_exists($catalog) && realpath((string) (config('auth-manager.api_catalog')['file'] ?? '')) !== realpath($catalog)) {
+    fwrite(STDERR, "The release carries an API catalog that its provider does not use. Remove AUTH_MANAGER_API_CATALOG and AUTH_MANAGER_API_CATALOG_JSON from the environment, or deploy a provider release that reads the carried catalog.\n");
+    $valid = false;
+}
 exit($valid ? 0 : 1);
 '''
     run('php', '-r', verification, database, url,
         'production' if environment == 'prod' else 'staging', json.dumps(policy), cwd=candidate)
+    # Before migrations, so a refused catalog leaves the previous release as it was.
+    check_api_catalog(candidate)
     # Only reviewed backward-compatible migrations are eligible: failure here
     # leaves the old current symlink untouched. Schema rollback is never automatic.
     activation_attempted = False
@@ -423,6 +432,8 @@ exit($valid ? 0 : 1);
         run('php', 'artisan', 'migrate', '--force', '--no-interaction', cwd=candidate)
         for command in ('config:cache', 'route:cache', 'view:cache'):
             run('php', 'artisan', command, cwd=candidate)
+        # Again with the cached configuration that will serve, in case host settings changed.
+        check_api_catalog(candidate)
         activation_attempted = True
         point_current(root, candidate)
         if require_safe_rollback:
@@ -456,6 +467,12 @@ exit($valid ? 0 : 1);
             finally:
                 current.unlink()
         raise
+
+
+def check_api_catalog(candidate):
+    if (candidate / 'bootstrap/api-catalog.json').exists():
+        # The reasons name API keys and rules, never values, and go to the protected release log.
+        run('php', 'artisan', 'auth-manager:apis:check', '--no-interaction', cwd=candidate, stdout=sys.stderr)
 
 
 def restart_queue():

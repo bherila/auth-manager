@@ -13,7 +13,7 @@ final class ApiCatalog
 {
     private const MAX_BYTES = 1_048_576;
 
-    /** @return array{apis:array, errors:list<string>, omitted_resource_api:?string} */
+    /** @return array{apis:array, errors:list<string>, omitted_resource_api:?string, sha256?:string, file?:?string} the digest of the content that was read, and the file it came from */
     public static function load(string $issuer, mixed $file, mixed $inline, ?string $legacyResource = null): array
     {
         $invalid = ['apis' => [], 'errors' => ['Invalid API catalog source or format.'], 'omitted_resource_api' => null];
@@ -38,6 +38,9 @@ final class ApiCatalog
         if (! is_string($inline) || strlen($inline) > self::MAX_BYTES) {
             return $invalid;
         }
+        // The release engine requires the file to be the one its release carries, so none is ignored.
+        $read = ['sha256' => hash('sha256', $inline), 'file' => $file];
+        $invalid = [...$invalid, ...$read];
         try {
             $catalog = json_decode($inline, true, 24, JSON_THROW_ON_ERROR);
         } catch (JsonException) {
@@ -90,7 +93,7 @@ final class ApiCatalog
             $omitted = null;
         }
 
-        return ['apis' => $apis, 'errors' => $errors, 'omitted_resource_api' => $omitted];
+        return ['apis' => $apis, 'errors' => $errors, 'omitted_resource_api' => $omitted, ...$read];
     }
 
     /**

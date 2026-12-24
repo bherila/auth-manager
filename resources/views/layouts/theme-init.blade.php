@@ -2,6 +2,11 @@
      first paint and exposes window.bwhTheme for toggles. The preference is
      through the validated profile/environment allow-list. localStorage mirrors
      it and is the fallback where that cookie cannot be set (local dev). --}}
+{{-- Both themes are the site's own, so nothing should recolor it: color-scheme tells
+     Safari's Adaptive Dark Mode that both exist, and darkreader-lock turns the Dark
+     Reader extension off. Both must be in the HTML, before the stylesheets. --}}
+<meta name="color-scheme" content="light dark">
+<meta name="darkreader-lock">
 <script @cspNonce>
     (function () {
         try {

@@ -7,6 +7,9 @@ use BWH\AuthManager\Support\Mount;
 use BWH\AuthManager\Support\TestLoginAddresses;
 
 $profile = AuthManagerProfile::fromEnvironment();
+// The deploy puts the catalog it reviewed inside the release (docs/deployment-engine.md), so the
+// two are activated, rolled back and rebuilt together.
+$deployedCatalog = dirname(__DIR__).'/bootstrap/api-catalog.json';
 // Embedded in a host application (docs/embedded-mode.md), nothing defaults to a deployment
 // of this repository: the issuer is the mount URL, and there is no shared theme cookie.
 $embedded = Mount::embedded();
@@ -238,7 +241,7 @@ return [
     'api_agents' => $signInSetting('AUTH_MANAGER_API_AGENTS', false),
     // AUTH_MANAGER_APIS_DISABLED is a kill switch: comma-separated API keys, refused until removed.
     'api_catalog' => ApiCatalog::switchOff(ApiCatalog::load(
-        $issuer, env('AUTH_MANAGER_API_CATALOG'), env('AUTH_MANAGER_API_CATALOG_JSON'),
+        $issuer, env('AUTH_MANAGER_API_CATALOG') ?? (is_file($deployedCatalog) ? $deployedCatalog : null), env('AUTH_MANAGER_API_CATALOG_JSON'),
         $profile === AuthManagerProfile::ResourceServer ? $resource : null,
     ), env('AUTH_MANAGER_APIS_DISABLED')),
     // One introspection credential per API, JSON keyed by client ID: {"api", "secret_sha256"}.

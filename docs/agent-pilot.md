@@ -10,8 +10,9 @@ code. A person grants access in the provider's browser session.
 1. Install a provider release with the agent tables, then follow the normal
    deployment procedure for schema changes. Keep issuance off during preparation.
 2. Register the application and review its [catalog](api-authorization.md#file-format-catalog-version-1).
-   Configure one of `AUTH_MANAGER_API_CATALOG` (absolute path) or
-   `AUTH_MANAGER_API_CATALOG_JSON`. Rebuild configuration and run
+   Put it in the release at `bootstrap/api-catalog.json`, or configure one of
+   `AUTH_MANAGER_API_CATALOG` (absolute path) or `AUTH_MANAGER_API_CATALOG_JSON`.
+   Never use the inline setting together with a file. Rebuild configuration and run
    `php artisan auth-manager:apis:check`. Check the issuer's
    `/.well-known/api-catalog/{api}` document. Descriptions are public consent text.
 3. Use a resource that requires `mcp:use`, marked as a connection scope. It may
