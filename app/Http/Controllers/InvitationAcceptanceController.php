@@ -6,6 +6,7 @@ use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
 use BWH\AuthManager\Services\Invitations\InvitationAddressVerification;
 use BWH\AuthManager\Services\Invitations\InvitationCodeRejected;
@@ -216,6 +217,8 @@ class InvitationAcceptanceController extends Controller
      * disabled: the invited address belongs to an account that cannot sign in;
      * wrong_account: signed in as anyone but the invited account;
      * accept: signed in as the invited account; sign_in: it exists, nobody is signed in;
+     * organization: no account has the address, and its domain must sign in through an identity
+     *   provider, so a local password can't create one: an administrator sets it up;
      * create: no account has the address and nobody is signed in.
      */
     private function state(Request $request, AccessInvitation $invitation, User|false|null $account): string
@@ -233,6 +236,7 @@ class InvitationAcceptanceController extends Controller
             $user !== null && $current => 'accept',
             $user !== null => 'sign_in',
             $account !== null => 'sign_in',
+            app(FederationPolicy::class)->requiresUpstream($invitation->email) => 'organization',
             default => 'create',
         };
     }

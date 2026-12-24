@@ -9,8 +9,10 @@ use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Mail\EmailProofMail;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\DirectoryAdminService;
+use BWH\AuthManager\Services\EmailProof;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
@@ -23,6 +25,7 @@ use Tests\TestCase;
 final class DirectoryAdminRecoveryTest extends TestCase
 {
     use RefreshDatabase;
+    use RequiresFederatedSignIn;
 
     protected function setUp(): void
     {
@@ -252,5 +255,104 @@ final class DirectoryAdminRecoveryTest extends TestCase
             ProviderAdministrators::CONFIRMATION_KEY => ['user_id' => (string) $admin->id,
                 'credential_version' => (int) $admin->credential_version, 'authenticated_at' => now()->timestamp],
         ]);
+    }
+
+    public function test_an_account_that_must_sign_in_through_an_organization_gets_no_local_password_or_reset_link(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $person = User::factory()->create(['email' => 'member@staff.example.test']);
+        $this->requireFederation($person);
+        $password = $person->password;
+
+        $this->confirmed($admin)->postJson($this->recoveryUrl($person))->assertUnprocessable();
+        $this->confirmed($admin)->putJson("/api/admin/users/{$person->id}/password", [
+            'password' => 'a-new-password-example', 'password_confirmation' => 'a-new-password-example',
+        ])->assertUnprocessable()->assertJsonValidationErrors('password');
+
+        $this->assertSame($password, $person->refresh()->password);
+        Mail::assertNothingSent();
+    }
+
+    public function test_an_administrator_marks_an_address_confirmed(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $person = User::factory()->unverified()->create(['credential_version' => 4]);
+        $person->forceFill(['email_bounced_at' => now()->subDay()])->save();
+
+        $this->confirmed($admin)->putJson($this->confirmationUrl($person), ['confirmed' => true, 'expected_revision' => $this->revision($person)])
+            ->assertOk()->assertJsonPath('user.email_verified', true);
+
+        $person->refresh();
+        $this->assertNotNull($person->email_verified_at);
+        // Nothing arrived there, so the bounce still stands and no mail counts as delivered.
+        $this->assertNotNull($person->email_bounced_at);
+        $this->assertNull($person->email_proven_at);
+        $this->assertSame(4, (int) $person->credential_version);
+        $audit = AuthAuditLog::query()->where('event', DirectoryAdminService::EVENT_EMAIL_CONFIRMED)->sole();
+        $this->assertSame([$person->id, $admin->id], [(int) $audit->user_id, (int) $audit->acting_user_id]);
+
+        // Again changes nothing, and keeps the first time.
+        $this->confirmed($admin)->putJson($this->confirmationUrl($person), ['confirmed' => true, 'expected_revision' => $this->revision($person)])->assertOk();
+        $this->assertSame(1, AuthAuditLog::query()->where('event', DirectoryAdminService::EVENT_EMAIL_CONFIRMED)->count());
+    }
+
+    public function test_a_confirmation_already_under_way_does_not_undo_an_administrators_request_for_a_new_one(): void
+    {
+        $person = User::factory()->unverified()->create();
+        $proof = app(EmailProof::class);
+        $underWay = User::query()->findOrFail($person->id);
+        $proof->proveCurrentAddress($person);
+        $this->assertTrue($proof->requireAgain($person));
+
+        $proof->proveCurrentAddress($underWay);
+        $this->assertNull($person->refresh()->email_verified_at);
+
+        $proof->proveCurrentAddress($person);
+        $this->assertNotNull($person->refresh()->email_verified_at);
+    }
+
+    public function test_an_administrator_requires_confirmation_again_and_links_already_mailed_stop_working(): void
+    {
+        $this->freezeTime();
+        $this->withoutVite();
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $person = User::factory()->unverified()->create(['credential_version' => 4]);
+        $old = app(EmailProof::class)->link($person);
+        app(EmailProof::class)->proveCurrentAddress($person);
+        $this->travel(1)->minutes();
+
+        $this->confirmed($admin)->putJson($this->confirmationUrl($person), ['confirmed' => false, 'expected_revision' => $this->revision($person)])
+            ->assertOk()->assertJsonPath('user.email_verified', false);
+
+        $this->assertNull($person->refresh()->email_verified_at);
+        $this->assertSame(4, (int) $person->credential_version);
+        $this->assertSame($admin->id, (int) AuthAuditLog::query()->where('event', DirectoryAdminService::EVENT_EMAIL_CONFIRMATION_REQUIRED)->sole()->acting_user_id);
+        // Kept with the account, not in a cache that can be cleared while the link could still open.
+        Cache::flush();
+        $this->post($old)->assertForbidden();
+        $this->assertNull($person->refresh()->email_verified_at);
+        $this->post(app(EmailProof::class)->link($person))->assertStatus(303);
+        $this->assertNotNull($person->refresh()->email_verified_at);
+    }
+
+    public function test_changing_a_confirmation_needs_a_recent_administrator_sign_in_and_the_address_they_saw(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $person = User::factory()->unverified()->create();
+        $input = ['confirmed' => true, 'expected_revision' => $this->revision($person)];
+
+        $this->actingAs(User::factory()->create())->putJson($this->confirmationUrl($person), $input)->assertForbidden();
+        $this->actingAs($admin)->withSession([EnsureCredentialVersion::SESSION_KEY => (int) $admin->credential_version])
+            ->putJson($this->confirmationUrl($person), $input)->assertForbidden()->assertJsonPath('error', 'fresh_sign_in_required');
+        $this->confirmed($admin)->putJson($this->confirmationUrl($person), ['confirmed' => true])->assertJsonValidationErrors('expected_revision');
+        $person->forceFill(['email' => 'moved@example.test'])->save();
+        $this->confirmed($admin)->putJson($this->confirmationUrl($person), $input)->assertConflict();
+
+        $this->assertNull($person->refresh()->email_verified_at);
+    }
+
+    private function confirmationUrl(User $user): string
+    {
+        return "/api/admin/users/{$user->id}/email-confirmation";
     }
 }

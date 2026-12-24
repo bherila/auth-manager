@@ -15,6 +15,8 @@ use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
+use BWH\AuthManager\Support\FreshSignIn;
+use BWH\AuthManager\Support\PublicAddresses;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request as HttpRequest;
@@ -731,6 +733,53 @@ class FederatedSignInTest extends TestCase
      * An account that must sign in through its organization can sign in again, upstream, for an
      * access list; for passkeys it cannot, and the status says so, so pages explain rather than link.
      */
+    /** Through the real flow: the only proof is the upstream sign-in itself. */
+    public function test_a_required_account_adds_a_first_passkey_after_signing_in_again_upstream(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider)->forceFill(['mode' => SignInRule::MODE_REQUIRED, 'fallback_mode' => SignInRule::FALLBACK_PROVIDER_DISABLED, 'fallback_methods' => ['passkey']])->save();
+        $person = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+        $this->link($person, $provider);
+        [$state] = $this->startFlow($person->email);
+        $this->upstreamCallback($state)->assertRedirect();
+        $this->postJson('/api/passkeys/register/options')->assertOk()->assertJsonStructure(['challenge']);
+
+        $this->travel(FreshSignIn::seconds() + 1)->seconds();
+        $this->postJson('/api/passkeys/register/options')->assertForbidden()->assertJsonPath('error', FreshSignIn::REQUIRED);
+        $again = $this->get('/sign-in-again?'.http_build_query(['purpose' => 'credentials', 'return' => '/settings']))->assertRedirect();
+        parse_str((string) parse_url((string) $again->headers->get('Location'), PHP_URL_QUERY), $query);
+        $this->assertSame('login', $query['prompt']);
+        $this->fakeUpstream(['auth_time' => now()->timestamp]);
+        $this->upstreamCallback($query['state'])->assertRedirect('/sign-in-again/return');
+        $this->get('/sign-in-again/return')->assertRedirect('/settings')->assertSessionHasNoErrors();
+        $this->postJson('/api/passkeys/register/options')->assertOk();
+        // Linking another identity still needs a sign-in on this site.
+        $this->assertFalse(RequireRecentPasskeyAuthentication::hasRecentLocalAuthentication(request()));
+    }
+
+    public function test_a_provider_that_resolves_to_a_private_address_is_never_contacted_unless_the_deployment_lists_it(): void
+    {
+        $provider = $this->provider();
+        $this->rule($provider);
+        $this->link(User::factory()->create(['email' => 'person@'.self::DOMAIN]), $provider);
+        $this->app->instance(PublicAddresses::class, new class extends PublicAddresses
+        {
+            public function resolve(string $host): array
+            {
+                return [];
+            }
+        });
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->upstreamCallback($state)->assertStatus(503);
+        $this->assertGuest();
+        Http::assertNothingSent();
+
+        config(['auth-manager.federation.allowed_issuers' => [self::ISSUER]]);
+        [$state] = $this->startFlow('person@'.self::DOMAIN);
+        $this->upstreamCallback($state)->assertRedirect();
+        $this->assertAuthenticated();
+    }
+
     public function test_a_required_account_signs_in_again_upstream_for_access_lists_only(): void
     {
         $provider = $this->provider();

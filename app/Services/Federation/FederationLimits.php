@@ -5,7 +5,9 @@ namespace BWH\AuthManager\Services\Federation;
 use BWH\AuthManager\Models\IdentityProvider;
 use BWH\AuthManager\Support\AuthManagerProfile;
 use BWH\AuthManager\Support\Mount;
+use BWH\AuthManager\Support\PublicAddresses;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Http\Client\PendingRequest;
 use InvalidArgumentException;
 
 /**
@@ -17,6 +19,12 @@ use InvalidArgumentException;
 final class FederationLimits
 {
     public const SECRET_REFERENCE_PATTERN = '/\A[a-z][a-z0-9-]{0,62}\z/';
+
+    /** @i18n */
+    public const string PRIVATE_ADDRESS = 'The issuer is not on a public address. To use an instance on a private network, list it in AUTH_MANAGER_FEDERATION_ISSUERS.';
+
+    /** Far more than any identity, token or signing-key document. */
+    private const int MAX_RESPONSE_BYTES = 1_048_576;
 
     public function enabled(): bool
     {
@@ -49,6 +57,33 @@ final class FederationLimits
         return self::comparable($issuer) === self::comparable($this->localIssuer());
     }
 
+    /**
+     * Whether an instance may be on a private network: deployment configuration names it exactly,
+     * or it is a loopback host over plain HTTP, which only a local or testing environment accepts.
+     */
+    public function mayBePrivate(string $issuer): bool
+    {
+        if (in_array($issuer, $this->allowedIssuers(), true)) {
+            return true;
+        }
+        try {
+            return parse_url(AuthManagerProfile::validatedAbsoluteUrl($issuer, 'The issuer'), PHP_URL_SCHEME) === 'http';
+        } catch (InvalidArgumentException) {
+            return false;
+        }
+    }
+
+    /**
+     * A server-side request for this issuer, bound to the public addresses its host has, or null
+     * when it has none and {@see self::mayBePrivate()} doesn't permit that. Every request this
+     * server makes to an address an administrator or another instance supplied goes through here.
+     */
+    public function outbound(PendingRequest $request, string $url, string $issuer): ?PendingRequest
+    {
+        return $this->mayBePrivate($issuer) ? $request
+            : app(PublicAddresses::class)->pin($request, $url, self::MAX_RESPONSE_BYTES);
+    }
+
     /** Why an upstream issuer is refused, or null when it is permitted. */
     public function issuerRefusal(string $issuer): ?string
     {
@@ -66,6 +101,9 @@ final class FederationLimits
         $allowed = $this->allowedIssuers();
         if (($allowed !== [] || $this->allowlistRequired()) && ! in_array($issuer, $allowed, true)) {
             return __('The issuer is not in this deployment\'s permitted issuers (AUTH_MANAGER_FEDERATION_ISSUERS).');
+        }
+        if (! $this->mayBePrivate($issuer) && self::namesPrivateHost($issuer)) {
+            return __(self::PRIVATE_ADDRESS);
         }
 
         return null;
@@ -139,6 +177,15 @@ final class FederationLimits
             'secret_references' => $this->secretReferences(),
             'local_issuer' => $this->localIssuer(),
         ];
+    }
+
+    /** What the address itself shows, without a lookup: localhost, or an IP address that is not public. */
+    private static function namesPrivateHost(string $issuer): bool
+    {
+        $host = strtolower(trim((string) parse_url($issuer, PHP_URL_HOST), '[]'));
+
+        return $host === 'localhost' || str_ends_with($host, '.localhost')
+            || (filter_var($host, FILTER_VALIDATE_IP) !== false && ! PublicAddresses::isPublic($host));
     }
 
     /** Scheme and host are case-insensitive; a trailing slash changes nothing for loop detection. */

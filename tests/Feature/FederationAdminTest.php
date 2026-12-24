@@ -16,6 +16,7 @@ use BWH\AuthManager\Support\FreshSignIn;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
@@ -382,5 +383,34 @@ class FederationAdminTest extends TestCase
             EnsureCredentialVersion::SESSION_KEY => (int) $actor->credential_version,
             RequireRecentPasskeyAuthentication::SESSION_KEY => ['user_id' => (string) $actor->id, 'authenticated_at' => now()->timestamp],
         ]);
+    }
+
+    public function test_an_issuer_on_a_private_address_needs_the_deployment_allowlist(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $private = ['https://localhost', 'https://id.localhost', 'https://127.0.0.1', 'https://10.0.0.5', 'https://192.168.1.4:8443',
+            'https://100.64.0.1', 'https://169.254.169.254', 'https://[::1]', 'https://[fd00::1]', 'https://[::ffff:10.0.0.5]'];
+        foreach ($private as $issuer) {
+            $this->recent($admin)->postJson('/api/admin/federation/providers', $this->provider(['issuer' => $issuer]))
+                ->assertUnprocessable()->assertJsonPath('errors.issuer.0', FederationLimits::PRIVATE_ADDRESS);
+        }
+        $this->assertDatabaseCount('identity_providers', 0);
+
+        config(['auth-manager.federation.allowed_issuers' => ['https://10.0.0.5']]);
+        $this->recent($admin)->postJson('/api/admin/federation/providers', $this->provider(['issuer' => 'https://10.0.0.5']))->assertCreated();
+    }
+
+    public function test_disabling_a_provider_alerts_the_security_recipients(): void
+    {
+        config(['auth-manager.security_alerts.recipients' => ['security@example.test'], 'mail.default' => 'array']);
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $this->recent($admin)->postJson('/api/admin/federation/providers', $this->provider(['key' => 'family', 'enabled' => true]))->assertCreated();
+        $messages = fn (): array => array_map(static fn ($sent): string => $sent->getEnvelope()->getRecipients()[0]->getAddress().' '.$sent->getOriginalMessage()->getSubject(),
+            Mail::mailer('array')->getSymfonyTransport()->messages()->all());
+
+        $this->recent($admin)->patchJson('/api/admin/federation/providers/family', ['enabled' => false])->assertOk();
+        $this->assertSame(['security@example.test Identity provider disabled'], $messages());
+        $this->recent($admin)->patchJson('/api/admin/federation/providers/family', ['enabled' => true])->assertOk();
+        $this->assertCount(1, $messages());
     }
 }

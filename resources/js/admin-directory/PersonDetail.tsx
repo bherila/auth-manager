@@ -108,6 +108,10 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
     void confirm(question).then((answer) => (answer ? run(action, message) : undefined));
   }
 
+  function setEmailConfirmed(confirmed: boolean): Promise<unknown> {
+    return fetchWrapper.put(appPath(`/api/admin/users/${user.id}/email-confirmation`), { confirmed, expected_revision: user.administration_revision });
+  }
+
   async function updateName(event: FormEvent): Promise<void> {
     event.preventDefault();
     await run(() => fetchWrapper.patch(appPath(`/api/admin/users/${user.id}/name`), { name }), t('Provider display name was updated.'));
@@ -310,19 +314,46 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
               {' '}{t('Check the address with :name and correct it above. This clears when the address changes, when they confirm it, or when a later email to it is delivered.', { name: user.name })}
             </p>
           ) : null}
-          {user.email_verified ? (
-            <p className="text-muted-foreground text-xs">{t(':name confirmed they receive mail at this address. Changing it clears the confirmation and signs them out everywhere.', { name: user.name })}</p>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-muted-foreground flex-1 text-xs">
-                {t('Not confirmed yet. Applications that need a confirmed address turn :name away until they open the link mailed to it.', { name: user.name })}
-              </p>
-              <Button type="button" variant="outline" disabled={busy || user.status !== 'active'} data-test="admin-user-send-email-proof"
-                onClick={() => void run(() => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/email-proof`), {}), t('A confirmation link was emailed to :email.', { email: user.email }))}>
-                {t('Email a confirmation link')}
+          <div className="flex flex-wrap items-center gap-2" data-test="admin-user-email-confirmation">
+            <p className="text-muted-foreground flex-1 basis-72 text-xs">
+              {user.email_verified
+                ? t('This address is confirmed. Changing it clears the confirmation and signs them out everywhere.')
+                : t('Not confirmed yet. Applications that need a confirmed address turn :name away until they open the link mailed to it, or you mark it confirmed.', { name: user.name })}
+            </p>
+            {user.email_verified ? (
+              <Button type="button" variant="outline" disabled={busy} data-test="admin-user-require-email-confirmation"
+                onClick={() => confirmThen(
+                  {
+                    title: t('Ask :name to confirm :email again?', { name: user.name, email: user.email }),
+                    description: t('Applications that need a confirmed address turn them away at their next sign-in there until they confirm it. They stay signed in, and links already mailed stop working. Email them a new link next.'),
+                    confirmLabel: t('Require confirmation'),
+                  },
+                  () => setEmailConfirmed(false),
+                  t(':email needs confirmation again. Email a confirmation link when you are ready.', { email: user.email }),
+                )}>
+                {t('Require confirmation again')}
               </Button>
-            </div>
-          )}
+            ) : (
+              <>
+                <Button type="button" variant="outline" disabled={busy || user.status !== 'active'} data-test="admin-user-send-email-proof"
+                  onClick={() => void run(() => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/email-proof`), {}), t('A confirmation link was emailed to :email.', { email: user.email }))}>
+                  {t('Email a confirmation link')}
+                </Button>
+                <Button type="button" variant="outline" disabled={busy} data-test="admin-user-confirm-email"
+                  onClick={() => confirmThen(
+                    {
+                      title: t('Mark :email as confirmed?', { email: user.email }),
+                      description: t('Do this only if you know the mailbox belongs to :name. Applications trust a confirmed address: they can give this account invitations and records that belong to it.', { name: user.name }),
+                      confirmLabel: t('Mark confirmed'),
+                    },
+                    () => setEmailConfirmed(true),
+                    t(':email was marked as confirmed.', { email: user.email }),
+                  )}>
+                  {t('Mark as confirmed')}
+                </Button>
+              </>
+            )}
+          </div>
         </Section>
       </div>
 

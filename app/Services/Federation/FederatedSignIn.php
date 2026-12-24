@@ -162,7 +162,7 @@ final class FederatedSignIn
             'client_secret' => $this->limits->clientSecret($provider),
             'redirect_uri' => self::callbackUrl($provider),
             'authorization_response_iss' => $provider->callback_issuer_policy,
-        ], app(FederationTransport::class));
+        ], new FederationTransport($this->limits, $provider->issuer));
     }
 
     public static function afterLogout(Request $request): void

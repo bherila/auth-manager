@@ -269,6 +269,17 @@ class DirectoryAdminController extends Controller
         return response()->json(['user' => $this->userPayload($updated)]);
     }
 
+    public function updateEmailConfirmation(Request $request, User $user): JsonResponse
+    {
+        $validated = $request->validate([
+            'confirmed' => ['required', 'boolean:strict'],
+            'expected_revision' => ['required'],
+        ]);
+        $updated = $this->directory->setEmailConfirmed($request, $this->actor($request), $user, $validated['confirmed'], (string) $this->expectedRevision($request));
+
+        return response()->json(['user' => $this->userPayload($updated)]);
+    }
+
     public function destroy(Request $request, User $user): JsonResponse
     {
         $tombstone = $this->directory->tombstone($request, $this->actor($request), $user, $this->expectedRevision($request));

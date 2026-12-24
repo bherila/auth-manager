@@ -50,6 +50,10 @@ class DirectoryAdminService
 
     public const EVENT_EMAIL_PROOF_SENT = 'directory_email_proof_sent';
 
+    public const EVENT_EMAIL_CONFIRMED = 'directory_email_confirmed';
+
+    public const EVENT_EMAIL_CONFIRMATION_REQUIRED = 'directory_email_confirmation_required';
+
     public function __construct(
         private readonly OAuthClientGrantService $grants,
         private readonly DirectoryAdminAuditLogger $audit,
@@ -314,8 +318,7 @@ class DirectoryAdminService
      * Mail a link that proves the person receives mail at their current address
      * ({@see EmailProof::link()}). Sent when an administrator creates an account, and again on
      * request while the address is unproven. Only to an active account, and at most once a
-     * minute per person. Proof itself comes only from the mailbox: there is no way to mark an
-     * address proven here.
+     * minute per person.
      */
     public function sendEmailProof(Request $request, User $actor, User $target): User
     {
@@ -344,6 +347,32 @@ class DirectoryAdminService
         $this->audit->record($request, $actor, $locked, self::EVENT_EMAIL_PROOF_SENT);
 
         return $locked;
+    }
+
+    /**
+     * Mark the person's current address confirmed on the administrator's word, or needing
+     * confirmation again. Applications attach invitations and accounts to a confirmed address, so
+     * this can hand them to whoever holds this account: it needs a recent sign-in, applies only to
+     * the address the administrator saw (`$expectedRevision` covers it), and is audited apart from
+     * proof that came from the mailbox. Nobody is signed out.
+     */
+    public function setEmailConfirmed(Request $request, User $actor, User $target, bool $confirmed, string $expectedRevision): User
+    {
+        return DB::transaction(function () use ($request, $actor, $target, $confirmed, $expectedRevision): User {
+            $users = $this->administrators->lockDirectory();
+            $this->administrators->actor($users, $actor, $request, recent: true);
+            $locked = $this->administrators->target($users, $target);
+            $this->administrators->expectRevision($locked, $expectedRevision);
+            if ($confirmed && $locked->isTestLogin()) {
+                throw ValidationException::withMessages(['user' => __('A test login has no mailbox to confirm.')]);
+            }
+
+            if ($confirmed ? $this->emailProof->vouch($locked) : $this->emailProof->requireAgain($locked)) {
+                $this->audit->record($request, $actor, $locked, $confirmed ? self::EVENT_EMAIL_CONFIRMED : self::EVENT_EMAIL_CONFIRMATION_REQUIRED);
+            }
+
+            return $locked->refresh();
+        }, 3);
     }
 
     public function tombstone(Request $request, User $actor, User $target, ?string $expectedRevision = null): IdentityTombstone
