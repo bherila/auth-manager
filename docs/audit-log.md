@@ -42,8 +42,8 @@ Two things stay whatever their age:
 - The newest event, whose id the [recovery high-water guard](recovery.md) compares.
 - With the [off-box audit copy](recovery.md#the-off-box-audit-copy) configured, every event the copy
   does not hold yet, and the last one it does, which the next export checks. The export resumes
-  after the last id it copied, so an event whose transaction stayed open for more than a minute
-  while later ones were copied is missing from the copy and is not kept.
+  after the last id it copied, so an event whose transaction stayed open for more than half
+  an hour while later ones were copied is missing from the copy and is not kept.
 
 If the copy cannot be read, or the database was rolled back and the recovery epoch has not been
 raised, the command fails and deletes nothing.

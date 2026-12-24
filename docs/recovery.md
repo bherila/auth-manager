@@ -158,7 +158,9 @@ Each run writes the rows after the last exported one, oldest first, as gzip-comp
 named `audit/<yyyy>/<mm>/<dd>/e<epoch>-<first id>-<last id>.jsonl.gz` (the date is the run's, in
 UTC; the epoch is `AUTH_MANAGER_RECOVERY_EPOCH`). It never overwrites a name, and refuses if one is
 already taken; it never deletes. A row younger than a minute waits for the next run, so that an id
-still inside an uncommitted transaction is not passed over.
+still inside an uncommitted transaction is not passed over. A row after a missing id waits until it is
+half an hour old: the missing one is either not committed yet, and is then exported in its place, or
+was rolled back and never appears. Only a transaction open for longer than that can still be missed.
 
 Each line holds `id`, `created_at` (as stored: `YYYY-MM-DD HH:MM:SS` in the application's timezone,
 UTC by default), `event`, `succeeded`, `auth_method`, `reason`, `user_id`, `acting_user_id`,
