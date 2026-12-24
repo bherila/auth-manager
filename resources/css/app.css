@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+@import 'bwh-ui/ui.css';
+@import 'bwh-ui/tailwind.css';
 
 /* bwh-auth emits Tailwind utilities from inside its dist bundle, which the
    automatic source scan skips (node_modules). Register it so those classes
@@ -199,6 +201,11 @@
 
 /* ----------------------------- */
 
+
+/* The top bar of signed-in pages stays above the sidebar. */
+[data-provider-shell] {
+  --ui-shell-top: 3.5rem;
+}
 
 /* A shared deployment masthead occupies six rem on full-height auth pages. */
 .provider-branded main.min-h-screen {

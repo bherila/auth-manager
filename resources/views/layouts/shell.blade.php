@@ -23,41 +23,37 @@
     @if ($navigation === null)
         @yield('page')
     @else
-        <div class="min-h-screen lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr]" data-provider-shell>
-            <header class="bg-background/95 border-border sticky top-0 z-40 flex h-14 items-center gap-2 border-b px-3 backdrop-blur lg:col-span-2 lg:px-4">
-                <details class="relative lg:hidden" data-shell-menu>
-                    <summary class="hover:bg-accent flex size-9 cursor-pointer list-none items-center justify-center rounded-md [&::-webkit-details-marker]:hidden" aria-label="Menu">
-                        <x-nav-icon name="menu" class="size-5" />
-                    </summary>
-                    <div class="bg-popover border-border absolute top-full left-0 z-50 mt-2 w-64 rounded-xl border p-2 shadow-lg">
-                        @include('layouts.shell-nav', ['sections' => $navigation['sections'], 'back' => $navigation['back'], 'class' => ''])
-                    </div>
-                </details>
-                <a href="{{ route('auth-manager.applications') }}" class="flex min-w-0 items-center gap-2 rounded-md px-1 font-semibold tracking-tight no-underline">
+        <div class="flex min-h-screen flex-col" data-provider-shell>
+            <header class="ui-bar sticky top-0 z-40 flex h-14 items-center gap-2 px-3 lg:px-6">
+                <a href="{{ route('auth-manager.applications') }}" class="flex min-w-0 items-center gap-2 rounded-md px-1 font-semibold tracking-tight no-underline lg:px-0">
                     <x-deployment-brand :compact="true" />
                 </a>
                 <div class="ml-auto flex shrink-0 items-center gap-1">
                     <div id="provider-app-switcher" class="flex size-9 items-center justify-center"></div>
-                    <a href="{{ route('auth-manager.settings.account') }}" class="hover:bg-accent hidden items-center gap-2 rounded-md px-2 py-1.5 text-sm no-underline sm:flex" title="{{ $navigation['user']['email'] }}">
+                    <a href="{{ route('auth-manager.settings.account') }}" class="hover:bg-ui-tint hidden items-center gap-2 rounded-md px-2 py-1.5 text-sm no-underline sm:flex" title="{{ $navigation['user']['email'] }}">
                         <span class="bg-muted text-muted-foreground flex size-7 items-center justify-center rounded-full text-xs font-semibold" aria-hidden="true">{{ mb_strtoupper(mb_substr($navigation['user']['name'] !== '' ? $navigation['user']['name'] : $navigation['user']['email'], 0, 1)) }}</span>
                         <span class="max-w-40 truncate">{{ $navigation['user']['name'] !== '' ? $navigation['user']['name'] : $navigation['user']['email'] }}</span>
                     </a>
                     <form method="post" action="{{ $navigation['logout'] }}">
                         @csrf
-                        <button type="submit" class="hover:bg-accent text-muted-foreground hover:text-foreground flex size-9 items-center justify-center rounded-md" aria-label="Sign out" title="Sign out">
-                            <x-nav-icon name="logout" class="size-4" />
+                        <button type="submit" class="hover:bg-ui-tint flex size-9 items-center justify-center rounded-md" aria-label="Sign out" title="Sign out">
+                            <x-ui::icon name="log-out" class="size-4" />
                         </button>
                     </form>
                 </div>
             </header>
-            <aside class="border-border hidden border-r lg:block">
-                <div class="sticky top-14 max-h-[calc(100dvh-3.5rem)] overflow-y-auto p-3">
-                    @include('layouts.shell-nav', ['sections' => $navigation['sections'], 'back' => $navigation['back'], 'class' => ''])
-                </div>
-            </aside>
-            <div class="min-w-0">
+            <x-ui::shell class="flex-1" label="Provider" count-label="needing attention" :sections="$navigation['sections']">
+                @if ($navigation['back'] !== null)
+                    <x-slot:before>
+                        {{-- Only a registered application's launch URL (App\Support\ReturnApplication). --}}
+                        <a href="{{ $navigation['back']['url'] }}" data-nav="back" class="ui-nav-link">
+                            <x-ui::icon name="arrow-left" />
+                            <span class="ui-nav-label">Back to {{ $navigation['back']['name'] }}</span>
+                        </a>
+                    </x-slot:before>
+                @endif
                 @yield('page')
-            </div>
+            </x-ui::shell>
         </div>
     @endif
 @endsection

@@ -20,7 +20,7 @@
     @endphp
     <main class="mx-auto max-w-2xl space-y-6 px-4 py-10">
         <header class="space-y-4">
-            <h1 class="text-2xl font-semibold tracking-tight">Account and security</h1>
+            <h1 class="ui-page-title">Account and security</h1>
             <div class="flex items-center gap-3" data-test="account-profile">
                 <span class="bg-muted text-muted-foreground flex size-11 shrink-0 items-center justify-center rounded-full text-sm font-semibold" aria-hidden="true">{{ $initial }}</span>
                 <div class="min-w-0">

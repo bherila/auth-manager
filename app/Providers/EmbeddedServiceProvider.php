@@ -23,6 +23,7 @@ use BWH\AuthManager\Http\Middleware\PreventEmbeddedRequestForgery;
 use BWH\AuthManager\Routing\ProviderRoutes;
 use BWH\AuthManager\Services\ApiAuthorization\AgentAccess;
 use BWH\AuthManager\Support\Mount;
+use BWH\Ui\UiServiceProvider;
 use Illuminate\Console\Events\CommandFinished;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Console\Scheduling\Schedule;
@@ -73,6 +74,7 @@ final class EmbeddedServiceProvider extends ServiceProvider
         // of theirs) whether or not the host's package discovery has reached them yet.
         $this->app->register(AuthLaravelServiceProvider::class);
         $this->app->register(PassportServiceProvider::class);
+        $this->app->register(UiServiceProvider::class);
         $this->app->register(AppServiceProvider::class);
     }
 

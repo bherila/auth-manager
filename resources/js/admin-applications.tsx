@@ -264,8 +264,7 @@ function ApplicationsPage() {
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8">
       <header>
-        <p className="text-primary text-sm font-semibold">Administration</p>
-        <h1 className="text-2xl font-bold tracking-tight">Applications</h1>
+        <h1 className="ui-page-title">Applications</h1>
         <p className="text-muted-foreground mt-1 max-w-3xl text-sm">
           Who may sign in to each application, and how it appears in launchers. What people can do inside an application stays with the application.
         </p>

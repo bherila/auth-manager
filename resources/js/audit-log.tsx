@@ -239,8 +239,7 @@ function AuditLogPage({ maxDays, exportRows }: { maxDays: number; exportRows: nu
     <main className="mx-auto max-w-7xl space-y-5 px-4 py-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-primary text-sm font-semibold">Administration</p>
-          <h1 className="text-2xl font-bold tracking-tight">Audit log</h1>
+          <h1 className="ui-page-title">Audit log</h1>
           <p className="text-muted-foreground mt-1 max-w-3xl text-sm">
             Sign-ins, access changes, invitations and administration, newest first. Search covers up to {maxDays} days at a time.
           </p>

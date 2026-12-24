@@ -12,7 +12,7 @@
     <main class="mx-auto max-w-4xl space-y-6 px-6 py-10">
         <div>
             <a class="text-sm underline" href="{{ route('auth-manager.admin.api-clients') }}">All API clients</a>
-            <h1 class="mt-2 text-2xl font-semibold break-words"><bdi>{{ Str::limit($client['name'], 100) }}</bdi></h1>
+            <h1 class="ui-page-title mt-2 break-words"><bdi>{{ Str::limit($client['name'], 100) }}</bdi></h1>
             @if ($client['other_names'] > 0)
                 <p class="text-muted-foreground mt-2 text-sm">Also registered under {{ $client['other_names'] }} other {{ Str::plural('name', $client['other_names']) }}.</p>
             @endif

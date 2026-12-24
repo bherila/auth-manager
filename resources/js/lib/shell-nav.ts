@@ -6,6 +6,10 @@ export function markNav(id: string): void {
   document.querySelectorAll<HTMLAnchorElement>('[data-provider-shell] a[data-nav]').forEach((link) => {
     if (link.dataset.nav === id) {
       link.setAttribute('aria-current', 'page');
+      // The bar that opens the links on a phone names the current page.
+      const bar = link.closest('details')?.querySelector('.ui-nav-menu-current');
+      const label = link.querySelector('.ui-nav-label')?.textContent;
+      if (bar && label) bar.textContent = label;
     } else if (['people', 'groups'].includes(link.dataset.nav ?? '')) {
       link.removeAttribute('aria-current');
     }

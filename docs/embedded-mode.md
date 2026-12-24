@@ -420,6 +420,7 @@ the zip's `shasum` (SHA-1, which Composer verifies) and the exact version:
                 "require": {
                     "php": "^8.5",
                     "bherila/auth-laravel": "^0.35.1",
+                    "bherila/ui": "^0.1",
                     "firebase/php-jwt": "^7.3",
                     "laravel/framework": "^13.46.0",
                     "laravel/passport": "^13.13",
