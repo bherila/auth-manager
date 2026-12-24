@@ -69,13 +69,13 @@ class InviteAuthority
      *
      * Record the answer on what it paid for, so {@see settle()} gives it back to the right person.
      *
-     * @return array{allowance_subject: ?int, allowance_expires_at: ?CarbonImmutable} who paid, null when nothing was spent
+     * @return array{allowance_subject: ?int, allowance_expires_at: ?CarbonImmutable, allowance_settled_at: ?CarbonImmutable} who paid; settled at once when nothing was spent
      *
      * @throws InviteRefused
      */
     public function spend(User $inviter, RegisteredApplication $application, bool $administrator, bool $replacement = false): array
     {
-        $nothing = ['allowance_subject' => null, 'allowance_expires_at' => null];
+        $nothing = ['allowance_subject' => null, 'allowance_expires_at' => null, 'allowance_settled_at' => CarbonImmutable::now()];
         if ($administrator || ! $this->inForce($application)) {
             return $nothing;
         }
@@ -98,7 +98,7 @@ class InviteAuthority
         }
         $allowance->forceFill(['remaining' => $allowance->remaining - 1])->save();
 
-        return ['allowance_subject' => (int) $inviter->getKey(), 'allowance_expires_at' => $allowance->expires_at];
+        return ['allowance_subject' => (int) $inviter->getKey(), 'allowance_expires_at' => $allowance->expires_at, 'allowance_settled_at' => null];
     }
 
     /**
@@ -130,25 +130,41 @@ class InviteAuthority
      * whoever paid: not when nothing was spent, nor when what they spent would have expired by now.
      * Call it with the row locked, in the transaction that ends it.
      *
+     * An invitation with neither a payer nor a settled time was sent by a release that did not
+     * record them: it is given back as that release did, to its inviter if they have an allowance.
+     *
      * @return bool whether an invitation was given back
      */
     public function settle(AccessInvitation|ApplicationInviteCode $spentOn, RegisteredApplication $application): bool
     {
-        if ($spentOn->allowance_subject === null || $spentOn->allowance_settled_at !== null) {
+        $payer = $spentOn->allowance_subject ?? ($spentOn instanceof AccessInvitation ? $this->unrecordedPayer($spentOn, $application) : null);
+        if ($payer === null || $spentOn->allowance_settled_at !== null) {
             return false;
         }
-        $spentOn->forceFill(['allowance_settled_at' => now()])->save();
+        $spentOn->forceFill(['allowance_subject' => $payer, 'allowance_settled_at' => now()])->save();
         if ($spentOn->allowance_expires_at?->isPast() === true) {
             return false;
         }
         $allowance = ApplicationInviteAllowance::query()
             ->where('registered_application_id', $application->getKey())
-            ->where('subject', $spentOn->allowance_subject)
+            ->where('subject', $payer)
             ->lockForUpdate()
             ->first();
         $allowance?->increment('remaining');
 
         return $allowance !== null;
+    }
+
+    private function unrecordedPayer(AccessInvitation $invitation, RegisteredApplication $application): ?int
+    {
+        $inviter = User::withTrashed()->find($invitation->inviter_id);
+        // A code's invitation spends the code, and an administrator's own pages spend nothing.
+        if ($invitation->fromCode() || ! $inviter instanceof User || ! $this->inForce($application)
+            || ($invitation->requesting_client_id === null && $inviter->hasRole('admin'))) {
+            return null;
+        }
+
+        return (int) $inviter->getKey();
     }
 
     private function allowance(User $inviter, RegisteredApplication $application, bool $lock, bool $create = false): ?ApplicationInviteAllowance

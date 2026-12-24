@@ -42,13 +42,31 @@ Two things stay whatever their age:
 - The newest event, whose id the [recovery high-water guard](recovery.md) compares.
 - With the [off-box audit copy](recovery.md#the-off-box-audit-copy) configured, every event the copy
   does not hold yet, and the last one it does, which the next export checks. The export resumes
-  after the last id it copied, so an event whose transaction stayed open for more than a minute
-  while later ones were copied is missing from the copy and is not kept.
+  after the last id it copied, so an event whose transaction stayed open for more than half
+  an hour while later ones were copied is missing from the copy and is not kept.
 
 If the copy cannot be read, or the database was rolled back and the recovery epoch has not been
 raised, the command fails and deletes nothing.
 
 Use this command rather than the package's `bherila-auth:prune-audit-log`, which knows about neither.
+
+## Anonymization
+
+Set `BHERILA_AUTH_AUDIT_ANONYMIZE_AFTER_DAYS` to a whole number of days, below the retention period,
+to strip personal details from older events and keep the events. `auth-manager:anonymize-audit-log`,
+scheduled daily, clears the email address, IP address, browser and session, plus the IP address of the
+attempt on a suspicious sign-in report. It is off by default, and a blank value, `0` or anything else
+strips nothing. It cannot be undone.
+
+What stays: the event, its time, outcome and reason, the account ids, and its other details. The page
+therefore still names a person whose account exists. A name change keeps both names, so it can be
+reverted. An event stripped of its address, IP address or session is no longer found by searching for
+that.
+
+With the off-box audit copy configured, an event is stripped only once a later one has been copied,
+because the copy records hashes of the address and session. The command refuses, changing nothing,
+whenever the retention command would. Use it rather than the package's
+`bherila-auth:anonymize-audit-log`, which does not check the copy.
 
 ## API
 

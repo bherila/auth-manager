@@ -137,6 +137,34 @@ class OffboxAuditExportTest extends TestCase
         $this->assertSame($after, $this->snapshot());
     }
 
+    public function test_a_row_that_commits_late_is_still_exported_in_order(): void
+    {
+        $this->audit();
+        // Id 2 is still in an open transaction while id 3, ten minutes old, is committed.
+        $this->audit(['id' => 3]);
+        $this->artisan(self::COMMAND)->expectsOutputToContain('Exported 1 audit rows in 1 objects')->assertExitCode(0);
+        $this->assertSame(['audit/2026/11/25/e1-1-1.jsonl.gz'], $this->objectNames());
+
+        $this->audit(['id' => 2]);
+        $this->artisan(self::COMMAND)->expectsOutputToContain('Exported 2 audit rows in 1 objects')->assertExitCode(0);
+        $this->assertSame([2, 3], array_column($this->rows('audit/2026/11/25/e1-2-3.jsonl.gz'), 'id'));
+    }
+
+    public function test_an_id_that_never_appears_only_delays_the_rows_after_it(): void
+    {
+        $this->audit();
+        $this->audit(['id' => 3]);
+        $this->audit(['id' => 4]);
+        $this->artisan(self::COMMAND)->expectsOutputToContain('Exported 1 audit rows in 1 objects')->assertExitCode(0);
+        $this->artisan(self::COMMAND)->expectsOutputToContain('No new audit rows to export.')->assertExitCode(0);
+
+        // The rows were ten minutes old: the wait ends when they are half an hour old.
+        $this->travel(21)->minutes();
+        $this->artisan(self::COMMAND)->expectsOutputToContain('Exported 2 audit rows in 1 objects')->assertExitCode(0);
+        $this->assertContains('audit/2026/11/25/e1-3-4.jsonl.gz', $this->objectNames());
+        $this->artisan(self::COMMAND, ['--status' => true])->expectsOutputToContain('The export is current.')->assertExitCode(0);
+    }
+
     public function test_a_restored_database_is_never_exported_again_and_never_changes_an_object(): void
     {
         foreach (range(1, 5) as $ignored) {

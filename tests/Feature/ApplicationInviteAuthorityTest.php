@@ -232,6 +232,21 @@ class ApplicationInviteAuthorityTest extends TestCase
         $this->assertTrue($invitation->fresh()->isPending());
     }
 
+    public function test_sending_an_expired_invitation_from_the_previous_release_again_still_costs_one_in_total(): void
+    {
+        $this->returnExpired();
+        $this->allow($this->member, 1);
+        $invitation = $this->invite($this->member, 'guest@example.test', via: true);
+        // As that release left it: spent, with nothing recorded.
+        $invitation->forceFill(['allowance_subject' => null, 'allowance_expires_at' => null, 'allowance_settled_at' => null])->save();
+        $this->travel(15)->days();
+
+        $this->resend($invitation);
+        $this->assertSame(0, $this->remaining($this->member));
+        $this->revoke($invitation);
+        $this->assertSame(1, $this->remaining($this->member));
+    }
+
     public function test_an_invitation_whose_allowance_has_expired_is_not_given_back(): void
     {
         $this->returnExpired();

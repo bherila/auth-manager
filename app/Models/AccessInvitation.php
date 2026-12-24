@@ -21,8 +21,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * The token is never stored: {@see hashToken()} is what `token_hash` holds. Status is derived, so an
  * expired invitation needs no job to mark it.
  *
- * `allowance_subject` is who paid for it from their invite allowance, null when nobody did;
- * `allowance_settled_at` is set once that has been given back, or no longer can be.
+ * `allowance_subject` is who paid for it from their invite allowance; `allowance_settled_at` is set
+ * once that has been given back or no longer can be, and at once when nobody paid. Neither is set on
+ * an invitation from a release that did not record them.
  *
  * @property int|null $allowance_subject
  * @property CarbonImmutable|null $allowance_expires_at

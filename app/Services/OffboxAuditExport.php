@@ -33,6 +33,12 @@ final class OffboxAuditExport
     /** Rows younger than this are left for the next run: an earlier id may still be uncommitted. */
     public const SETTLE_SECONDS = 60;
 
+    /**
+     * Rows after a missing id are left this long instead. A missing id is a row not committed yet,
+     * which an export past it would never copy, or one rolled back, which never appears.
+     */
+    public const MISSING_ID_SECONDS = 1800;
+
     private const NAME = '/^e([1-9]\d*)-([1-9]\d*)-([1-9]\d*)\.jsonl\.gz$/';
 
     private const SENSITIVE_KEY = '/password|secret|token|cookie|assertion|private|passcode|otp|(^|_)code$/i';
@@ -226,18 +232,23 @@ final class OffboxAuditExport
 
     /**
      * Rows after the given id, oldest first, up to the batch size, stopping at the first one too
-     * recent to be sure every earlier id is committed.
+     * recent to be sure every earlier id is committed: SETTLE_SECONDS, or MISSING_ID_SECONDS when
+     * the id before it is missing.
      *
      * @return list<array<string, mixed>>
      */
     private function settledRowsAfter(int $id): array
     {
-        $cutoff = Carbon::now()->subSeconds(self::SETTLE_SECONDS);
+        $settled = Carbon::now()->subSeconds(self::SETTLE_SECONDS);
+        $abandoned = Carbon::now()->subSeconds(self::MISSING_ID_SECONDS);
+        $previous = $id;
         $rows = [];
         foreach ($this->table()->where('id', '>', $id)->orderBy('id')->limit($this->batchSize())->get() as $row) {
+            $cutoff = (int) $row->id === $previous + 1 ? $settled : $abandoned;
             if ($row->created_at !== null && Carbon::parse((string) $row->created_at)->greaterThan($cutoff)) {
                 break;
             }
+            $previous = (int) $row->id;
             $rows[] = $this->row($row);
         }
 
