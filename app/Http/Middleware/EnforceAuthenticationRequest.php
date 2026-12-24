@@ -4,10 +4,14 @@ namespace BWH\AuthManager\Http\Middleware;
 
 use BWH\Auth\Models\PasskeyCredential;
 use BWH\Auth\OAuth\AuthenticationRequirement;
+use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\ApiAuthorization\AgentAccess;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
+use BWH\AuthManager\Services\MinimumSignIn;
+use BWH\AuthManager\Services\OAuthClientGrantService;
 use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,18 +20,28 @@ use Laravel\Passport\Passport;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Honours `prompt=login`, `max_age` and `acr_values` on the authorization endpoint.
+ * Honours `prompt=login`, `max_age` and `acr_values` on the authorization endpoint, and there the
+ * application's own minimum sign-in (docs/minimum-sign-in.md), whether or not the client asked.
  *
  * The person keeps their session while re-authenticating, so a link carrying `prompt=login`
  * can't sign anyone out. It must reach the same subject, and a different person signing in
- * cancels the flow. Relying applications check what comes back themselves, so this is a
- * convenience rather than their enforcement.
+ * cancels the flow. Relying applications check what comes back themselves, so honouring the
+ * client's request is a convenience rather than their enforcement. The minimum is checked again
+ * where a code is issued.
  */
 final class EnforceAuthenticationRequest
 {
     public const string SESSION_KEY = 'auth_manager_reauthentication';
 
-    public function handle(Request $request, Closure $next): Response
+    /** What the authorized client is, for the application's minimum: a sign-in client, or an API's agent. */
+    public const string CLIENT = 'client';
+
+    public const string AGENT = 'agent';
+
+    public function __construct(private readonly MinimumSignIn $minimum) {}
+
+    /** @param  string|null  $authorizes  self::CLIENT or self::AGENT, or null for a page that authorizes nothing */
+    public function handle(Request $request, Closure $next, ?string $authorizes = null): Response
     {
         $prompts = array_filter(explode(' ', (string) $request->query('prompt', '')));
         $pendingKey = (string) config('bherila-auth.two_factor.session_user_key', 'bherila_auth_2fa_user_id');
@@ -51,7 +65,9 @@ final class EnforceAuthenticationRequest
         }
 
         $requirement = new AuthenticationRequirement(in_array('login', $prompts, true), $maxAge === null ? null : (int) $maxAge, $values);
-        if ($requirement->isEmpty()) {
+        $application = $this->application($request, $authorizes);
+        $level = $application?->minimum_sign_in;
+        if ($requirement->isEmpty() && $level === null) {
             $request->session()->forget(self::SESSION_KEY);
 
             return $next($request);
@@ -64,7 +80,7 @@ final class EnforceAuthenticationRequest
 
         if ($pending !== null && $pending['subject'] !== null && (! $user instanceof User || (string) $user->getKey() !== $pending['subject'])) {
             if ($user === null) {
-                return $this->requestAuthentication($request, $requirement, $fingerprint, $pending);
+                return $this->requestAuthentication($request, $requirement, $fingerprint, $pending, $application);
             }
 
             // Someone else signed in. Their session must not continue this flow.
@@ -82,7 +98,8 @@ final class EnforceAuthenticationRequest
             $presentedSince = $context !== null && $pending !== null && $context['presentation'] !== $pending['presentation'];
             $fresh = $context !== null && (! $forced || $presentedSince);
 
-            if ($fresh && $requirement->satisfiedBy($context['auth_time'], $context['amr'], $context['acr'], now()->getTimestamp(), $pending['requested_at'] ?? null)) {
+            $honoured = $fresh && $requirement->satisfiedBy($context['auth_time'], $context['amr'], $context['acr'], now()->getTimestamp(), $pending['requested_at'] ?? null);
+            if ($honoured && MinimumSignIn::reached($level, $context['acr'])) {
                 $request->session()->forget(self::SESSION_KEY);
                 // Passport would otherwise sign them out and ask a second time.
                 if ($requirement->forceLogin) {
@@ -95,6 +112,9 @@ final class EnforceAuthenticationRequest
             // They authenticated for this request, and it still didn't meet it. Asking again would loop.
             if ($presentedSince) {
                 $request->session()->forget(self::SESSION_KEY);
+                if ($honoured) {
+                    return $this->explain($request, $application, $this->minimum->obstacle($user, $level));
+                }
 
                 return $this->refuse($request, 'unmet_authentication_requirements', 'The sign-in did not meet the requirement.');
             }
@@ -102,9 +122,65 @@ final class EnforceAuthenticationRequest
             if (! self::hasMethodFor($user, $values)) {
                 return $this->refuse($request, 'unmet_authentication_requirements', 'This account has no sign-in method that meets the requirement.');
             }
+            if ($level !== null && ! MinimumSignIn::reached($level, $context['acr'] ?? null)
+                && ($obstacle = $this->minimum->obstacle($user, $level)) !== null) {
+                $request->session()->forget(self::SESSION_KEY);
+
+                return $this->explain($request, $application, $obstacle);
+            }
+        }
+        if (self::methods($values, $level) === []) {
+            return $this->refuse($request, 'unmet_authentication_requirements', 'The application accepts none of the requested sign-in methods.');
         }
 
-        return $this->requestAuthentication($request, $requirement, $fingerprint, $pending);
+        return $this->requestAuthentication($request, $requirement, $fingerprint, $pending, $application);
+    }
+
+    /** The registered application being authorized, when it has a minimum. */
+    private function application(Request $request, ?string $authorizes): ?RegisteredApplication
+    {
+        $application = match ($authorizes) {
+            self::CLIENT => is_string($request->query('client_id')) && $this->mayUse($request, $request->query('client_id'))
+                ? $this->minimum->forClient($request->query('client_id')) : null,
+            self::AGENT => ($target = app(AgentAccess::class)->target($request)) === null ? null : $this->minimum->forApi($target['definition']),
+            default => null,
+        };
+
+        return $application?->minimum_sign_in === null ? null : $application;
+    }
+
+    /** Someone without access is told so by RequireOAuthClientGrant, not asked for a passkey first. */
+    private function mayUse(Request $request, string $clientId): bool
+    {
+        $user = $request->user();
+
+        return ! $user instanceof User || app(OAuthClientGrantService::class)->allows((string) $user->getKey(), $clientId);
+    }
+
+    /**
+     * The sign-in methods that can meet both the client's values and the application's level.
+     *
+     * @param  list<string>  $values
+     * @return list<'password'|'code'|'passkey'>|null
+     */
+    private static function methods(array $values, ?string $level): ?array
+    {
+        $asked = self::offeredMethods($values);
+        $required = $level === null ? null : self::offeredMethods([MinimumSignIn::LEVELS[$level]]);
+
+        return $asked === null || $required === null ? $asked ?? $required : array_values(array_intersect($asked, $required));
+    }
+
+    /** The client never asked for this level, so the person is told here what the application needs. */
+    private function explain(Request $request, RegisteredApplication $application, ?string $obstacle): Response
+    {
+        return response()->view('oauth.minimum-sign-in', [
+            'application' => $application->name,
+            'level' => $application->minimum_sign_in,
+            'obstacle' => $obstacle,
+            'retry' => $request->fullUrl(),
+            'back' => $this->errorRedirect($request, 'unmet_authentication_requirements', 'The sign-in did not meet the application\'s minimum.'),
+        ], 403, ['Cache-Control' => 'private, no-store', 'Referrer-Policy' => 'no-referrer', 'X-Frame-Options' => 'DENY']);
     }
 
     /** The `acr_values` this instance can satisfy. @return list<string> */
@@ -176,7 +252,7 @@ final class EnforceAuthenticationRequest
     }
 
     /** @param  array<string, mixed>|null  $pending */
-    private function requestAuthentication(Request $request, AuthenticationRequirement $requirement, string $fingerprint, ?array $pending): RedirectResponse
+    private function requestAuthentication(Request $request, AuthenticationRequirement $requirement, string $fingerprint, ?array $pending, ?RegisteredApplication $application = null): RedirectResponse
     {
         $user = $request->user();
         $request->session()->put(self::SESSION_KEY, [
@@ -186,11 +262,16 @@ final class EnforceAuthenticationRequest
             'presentation' => array_key_exists('presentation', $pending ?? [])
                 ? $pending['presentation']
                 : ($user instanceof User ? AuthenticationContext::for($request, $user)['presentation'] ?? null : null),
-            'methods' => self::offeredMethods($requirement->acrValues),
+            'methods' => self::methods($requirement->acrValues, $application?->minimum_sign_in),
+            // Why the sign-in page asks, when it is the application's own minimum.
+            'minimum' => $application === null ? null : ['application' => $application->name, 'level' => $application->minimum_sign_in],
         ]);
         $request->session()->put('url.intended', $request->fullUrl());
 
-        if ($user instanceof User && ($rule = app(FederationPolicy::class)->required($user))) {
+        // An organization's sign-in never reaches a minimum. The recovery passkey this account has does.
+        $locally = $user instanceof User && $application !== null
+            && ! MinimumSignIn::reached($application->minimum_sign_in, AuthenticationContext::for($request, $user)['acr'] ?? null);
+        if ($user instanceof User && ! $locally && ($rule = app(FederationPolicy::class)->required($user))) {
             $signIn = app(FederatedSignIn::class);
             abort_unless($signIn->usable($rule->provider), 503, 'The required identity provider is unavailable.', ['Retry-After' => '60']);
 
@@ -203,16 +284,22 @@ final class EnforceAuthenticationRequest
     /** Back to the client when its redirect URI is registered, and otherwise a plain error. */
     private function refuse(Request $request, string $error, string $description): Response
     {
+        $redirect = $this->errorRedirect($request, $error, $description);
+        abort_if($redirect === null, 400, $description);
+
+        return redirect()->away($redirect);
+    }
+
+    private function errorRedirect(Request $request, string $error, string $description): ?string
+    {
         $client = Passport::client()->newQuery()->find((string) $request->query('client_id'));
         $uri = $request->query('redirect_uri');
         $registered = $client === null ? [] : (array) $client->getAttribute('redirect_uris');
 
-        abort_unless(is_string($uri) && in_array($uri, $registered, true), 400, $description);
-
-        return redirect()->away($uri.(str_contains($uri, '?') ? '&' : '?').http_build_query(array_filter([
+        return ! is_string($uri) || ! in_array($uri, $registered, true) ? null : $uri.(str_contains($uri, '?') ? '&' : '?').http_build_query(array_filter([
             'error' => $error,
             'error_description' => $description,
             'state' => is_string($request->query('state')) ? $request->query('state') : null,
-        ])));
+        ]));
     }
 }

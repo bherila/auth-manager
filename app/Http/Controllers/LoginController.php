@@ -55,6 +55,12 @@ class LoginController extends Controller
             $request->session()->forget(EnforceAuthenticationRequest::SESSION_KEY);
             $reauthentication = null;
         }
+        // An application wants a passkey they don't have yet: any sign-in will do to go and add one.
+        if ($request->boolean('add_passkey')) {
+            $request->session()->forget(EnforceAuthenticationRequest::SESSION_KEY);
+            $request->session()->put('url.intended', route('auth-manager.settings.passkeys'));
+            $reauthentication = null;
+        }
 
         $step = $attempt !== null || ($request->boolean('emergency') && config('auth-manager.federation.enabled'))
             || (is_array($reauthentication) && $request->user() instanceof User && ! app(FederationPolicy::class)->required($request->user())) ? null : $this->federationStep($request);
@@ -66,6 +72,7 @@ class LoginController extends Controller
         return view('login', [
             'federation' => $step,
             'reauthenticating' => is_array($reauthentication),
+            'minimumSignIn' => is_array($reauthentication) ? ($reauthentication['minimum'] ?? null) : null,
             // Not while signing in again or finishing a password's emailed code: those are one person's sign-in.
             'signUpApplications' => is_array($reauthentication) || $attempt !== null
                 ? []

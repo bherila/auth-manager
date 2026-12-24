@@ -8,6 +8,7 @@ use BWH\Auth\Support\ClientIp;
 use BWH\AuthManager\Models\ApiConsent;
 use BWH\AuthManager\Models\ApiGrant;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\MinimumSignIn;
 use BWH\AuthManager\Services\RecoveryHighWater;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
@@ -36,6 +37,7 @@ final readonly class AgentCredentials
         private RecoveryHighWater $recovery,
         private ApiConsents $consents,
         private ApplicationEligibility $eligibility,
+        private MinimumSignIn $minimum,
     ) {}
 
     /**
@@ -48,6 +50,9 @@ final readonly class AgentCredentials
         if ($decision->scopes === [] || ! $decision->concerns($user, $pending)) {
             throw new LogicException('A grant needs a decision that allows it.');
         }
+        // Checked before the consent screen; raised since, or reached another way, it still holds.
+        $application = $this->minimum->forApi(config('auth-manager.api_catalog.apis')[$pending['api']] ?? []);
+        abort_unless(MinimumSignIn::reached($application?->minimum_sign_in, $pending['authentication']['acr'] ?? null), 403, 'The application needs a stronger sign-in.');
         $code = Str::random(64);
         $input = $pending['input'];
         $grant = new ApiGrant;
@@ -90,11 +95,13 @@ final readonly class AgentCredentials
             $client = DB::table('api_agents')->where('id', $candidate->client_id)->lockForUpdate()->first();
             $grant = ApiGrant::whereKey($candidate->id)->lockForUpdate()->first();
             [$state, $target, $unrecorded] = $this->assess($request, $input, $digest, $scopes, $user, $client, $grant);
-            if ($state === 'reused' || $state === 'ended') {
+            if (in_array($state, ['reused', 'ended', 'weak'], true)) {
                 // Return normally so the deletion commits.
                 $grant->delete();
                 if ($state === 'reused') {
                     $this->audit($request, $user, $grant, self::REUSE_EVENT, $refresh ? 'refresh_token' : 'authorization_code');
+                } elseif ($state === 'weak') {
+                    $this->minimum->auditStopped($request, $user, $grant->client_id, $target['definition']['application'], $grant->api);
                 }
 
                 return null;
@@ -155,7 +162,7 @@ final readonly class AgentCredentials
     /**
      * What this request may do with this grant, by the provider's own records. Changes nothing.
      *
-     * @return array{0: 'refused'|'invalid_scope'|'reused'|'ended'|'valid', 1: array<string, mixed>|null, 2: bool}
+     * @return array{0: 'refused'|'invalid_scope'|'reused'|'ended'|'weak'|'valid', 1: array<string, mixed>|null, 2: bool}
      */
     private function assess(Request $request, array $input, string $digest, ?array $scopes, ?User $user, ?object $client, ?ApiGrant $grant): array
     {
@@ -203,6 +210,13 @@ final readonly class AgentCredentials
             || array_diff($grant->grantedScopes(), $target['scopes'])
             || ! ($unrecorded || $this->consents->covers($user, $client->id, $grant->api, $target['definition'], $grant->grantedScopes()))) {
             return ['ended', $target, $unrecorded];
+        }
+
+        // A code needs the application's level as it is now; a refresh only what was set for
+        // connections that already existed. Either way the grant keeps the sign-in it came from.
+        $application = $this->minimum->forApi($target['definition']);
+        if (! MinimumSignIn::reached($refresh ? $application?->minimum_sign_in_on_refresh : $application?->minimum_sign_in, $grant->authentication['acr'] ?? null)) {
+            return ['weak', $target, $unrecorded];
         }
 
         // Refused without consuming the token: a suspended account, an expired federation

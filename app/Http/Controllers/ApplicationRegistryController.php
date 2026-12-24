@@ -50,6 +50,7 @@ class ApplicationRegistryController extends Controller
                 'icon_url' => $application->icon_url,
                 'icon_source' => $icons->source($application),
                 'enabled' => $application->enabled,
+                'minimum_sign_in' => $application->minimum_sign_in,
                 'client_ids' => $application->clients->modelKeys(),
                 'sign_up_enabled' => in_array($application->key, $signUp, true),
                 'icon_publisher' => in_array($application->key, (array) config('application-registry.icon_publishers', []), true),

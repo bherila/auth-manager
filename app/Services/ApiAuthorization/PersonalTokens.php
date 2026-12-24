@@ -7,6 +7,8 @@ use BWH\Auth\Support\ClientIp;
 use BWH\AuthManager\Models\ApiPersonalToken;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AuthenticationContext;
+use BWH\AuthManager\Services\MinimumSignIn;
 use BWH\AuthManager\Services\RecoveryHighWater;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -34,6 +36,7 @@ final readonly class PersonalTokens
         private AgentAccess $access,
         private RecoveryHighWater $recovery,
         private ApplicationEligibility $eligibility,
+        private MinimumSignIn $minimum,
     ) {}
 
     /** Whether any API offers personal tokens, by the catalog alone: whom it offers them to is not asked. */
@@ -52,15 +55,19 @@ final readonly class PersonalTokens
      * The APIs this person may create a token for, with their scopes and lifetimes. An application
      * that decides for itself is asked at creation, not here.
      *
-     * @return array<string, array{name: string, resource: string, scopes: array<string, array<string, mixed>>, requires: list<string>, lifetimes: array<string, int>}>
+     * With the session's sign-in, `needs` names the level the API's application asks for and the
+     * sign-in did not reach; no token is created until it does.
+     *
+     * @return array<string, array{name: string, resource: string, scopes: array<string, array<string, mixed>>, requires: list<string>, lifetimes: array<string, int>, needs: string|null}>
      */
-    public function available(User $user): array
+    public function available(User $user, ?string $acr): array
     {
         $available = [];
         foreach (config('auth-manager.api_catalog.apis') as $key => $api) {
             $offer = self::offer($key, $api);
             if ($offer && $this->access->eligible($user, $this->target($key, $api, $offer))) {
-                $available[$key] = $offer;
+                $level = $this->minimum->forApi($api)?->minimum_sign_in;
+                $available[$key] = [...$offer, 'needs' => MinimumSignIn::reached($level, $acr) ? null : $level];
             }
         }
 
@@ -73,12 +80,15 @@ final readonly class PersonalTokens
      */
     public function create(User $user, string $api, string $name, array $scopes, string $lifetime, Request $request): array
     {
-        $offer = $this->available($user)[$api] ?? null;
+        $offer = $this->available($user, AuthenticationContext::for($request, $user)['acr'] ?? null)[$api] ?? null;
         $scopes = array_values(array_unique($scopes));
         sort($scopes);
         if (! $offer || $scopes === [] || array_diff($scopes, array_keys($offer['scopes']))
             || ! isset($offer['lifetimes'][$lifetime])) {
             throw new InvalidArgumentException('Choose an API, at least one of its scopes and one of its lifetimes.');
+        }
+        if ($offer['needs'] !== null) {
+            throw new InvalidArgumentException("{$offer['name']} needs a stronger sign-in before you can create a token for it.");
         }
         if (array_diff($offer['requires'], $scopes)) {
             throw new InvalidArgumentException('Include every scope the API requires: '.implode(', ', $offer['requires']).'.');

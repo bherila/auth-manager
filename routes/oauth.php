@@ -56,7 +56,7 @@ Route::prefix(config('passport.path', 'oauth'))
             config('auth-manager.identity_response_issuer') ? IdentityResponseIssuer::class : AppendOAuthAuthorizationResponseIssuer::class,
             ...$oauthServerMiddleware,
             Mount::webMiddleware(),
-            EnforceAuthenticationRequest::class,
+            EnforceAuthenticationRequest::class.':'.EnforceAuthenticationRequest::CLIENT,
             EnsureOAuthSessionIsFullyAuthenticated::class,
             RequireActiveUser::class,
             PreserveOAuthConsent::class,
@@ -91,9 +91,11 @@ if (AgentAccess::enabled()) {
         Route::post('token', 'token')->middleware('throttle:90,1,agent-token')->name('token');
         Route::post('revoke', 'revoke')->middleware('throttle:30,1,agent-revoke')->name('revoke');
         Route::post('introspect', ApiIntrospectionController::class)->middleware('throttle:auth-manager.api-introspection')->name('introspect');
+        Route::get('authorize', 'authorize')->middleware([Mount::webMiddleware(),
+            EnforceAuthenticationRequest::class.':'.EnforceAuthenticationRequest::AGENT,
+            EnsureOAuthSessionIsFullyAuthenticated::class, RequireActiveUser::class, 'throttle:30,1,agent-authorize'])->name('authorize');
         Route::middleware([Mount::webMiddleware(), EnforceAuthenticationRequest::class,
             EnsureOAuthSessionIsFullyAuthenticated::class, RequireActiveUser::class])->group(function (): void {
-                Route::get('authorize', 'authorize')->middleware('throttle:30,1,agent-authorize')->name('authorize');
                 Route::post('authorize', 'decide')->middleware(['throttle:15,1,agent-decide', AuditOAuthAuthorization::class])->name('decide');
                 Route::get('connections', 'connections')->name('connections');
                 Route::post('registrations/{id}/forget', 'forget')->whereUuid('id')->middleware('throttle:30,1,agent-disconnect')->name('forget');

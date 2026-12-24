@@ -11,7 +11,8 @@ instance. The configured shared-package dynamic-registration marker is checked o
 both save and launch discovery; invalid marker configuration or a missing marker field fails closed. A client
 maps to at most one application, while an application may map several static clients.
 Saving a mapping does not change client metadata, first-party status, consent rules,
-user grants or application permissions. Registration changes are audited.
+user grants or application permissions. Registration changes are audited. How strongly people
+must sign in is a separate setting: see [minimum sign-in](minimum-sign-in.md).
 
 `RelyingApplications` preserves the `{key, name, url}` identity-payload contract.
 Launch destinations always come from enabled registrations. Register the application's

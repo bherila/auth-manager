@@ -65,7 +65,8 @@ Each registered application has an [access list](docs/application-access-lists.m
 that allows or denies Everyone, Authenticated Users, Administrators, [access groups](docs/access-groups.md)
 and individual people; a deny wins. It decides sign-in only, never what a person can do
 inside the application. A group can also be [default access](docs/default-access.md):
-every new account joins it automatically, and taking someone out of it is remembered.
+every new account joins it automatically, and taking someone out of it is remembered. An application
+can also require a [minimum sign-in](docs/minimum-sign-in.md), such as a passkey.
 
 Every email the provider sends, the sign-in codes the shared sign-in library mails included, is
 recorded by its Message-ID. On an instance sending

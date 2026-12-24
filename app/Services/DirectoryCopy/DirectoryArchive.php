@@ -21,9 +21,9 @@ final class DirectoryArchive
      * 8: federation configuration, linked identities and emergency-access designations.
      * 9: `identity_providers.type_settings`, and no `optional` rule mode. 10: who paid for
      * invitations and codes, `application_invite_codes.personal`, and each application's
-     * `invitation_days` and `return_expired_invites`.
+     * `invitation_days` and `return_expired_invites`. 11: each application's minimum sign-in.
      */
-    public const VERSION = 10;
+    public const VERSION = 11;
 
     /**
      * Versions still read. A version 2 archive's subjects were its account ids; an archive
@@ -31,9 +31,10 @@ final class DirectoryArchive
      * one older than 6 had no sign-up links; one older than 7 had no nested groups.
      * Before version 8, archives carried no federation tables. One older than 9 had no provider
      * type settings, and its `optional` rules are `preferred`. One older than 10 did not record
-     * who paid for an invitation, so its invitations are given back as that release did.
+     * who paid for an invitation, so its invitations are given back as that release did. One older
+     * than 11 had no minimum sign-in.
      */
-    public const READABLE = [2, 3, 4, 5, 6, 7, 8, 9, 10];
+    public const READABLE = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
     public const MAX_BYTES = 67108864;
 
@@ -105,6 +106,9 @@ final class DirectoryArchive
         }
         if ($envelope['version'] < 10) {
             $payload = self::fromVersion9($payload);
+        }
+        if ($envelope['version'] < 11) {
+            $payload = self::fromVersion10($payload);
         }
 
         return ['checksum' => $envelope['sha256'], 'payload' => $payload];
@@ -329,6 +333,24 @@ final class DirectoryArchive
 
                 return $row;
             }, $payload['tables'][$table]);
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Version 10 predates the minimum sign-in: every application accepted any. Anything malformed
+     * is left for the import's validation to refuse.
+     *
+     * @param  array<mixed>  $payload
+     * @return array<mixed>
+     */
+    private static function fromVersion10(array $payload): array
+    {
+        if (isset($payload['tables']['registered_applications']) && is_array($payload['tables']['registered_applications'])) {
+            $payload['tables']['registered_applications'] = array_map(static fn (mixed $row): mixed => is_array($row)
+                ? self::insertAfter(self::insertAfter($row, 'return_expired_invites', 'minimum_sign_in', null), 'minimum_sign_in', 'minimum_sign_in_on_refresh', null)
+                : $row, $payload['tables']['registered_applications']);
         }
 
         return $payload;

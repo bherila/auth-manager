@@ -18,10 +18,10 @@ final class AuditLogBrowser
     /** Event name prefixes, by the category the page filters on. */
     public const CATEGORIES = [
         'sign_in' => ['login_', 'logged_out', 'two_factor_', 'passkey_', 'password_', 'self_password_', 'sign_in_link', 'oauth_', 'suspicious_sign_in', 'linked_identity_', 'test_login_'],
-        'access' => ['access_list_', 'access_group_', 'directory_client_', 'application_sign_up', 'api_', 'dynamic_client_'],
+        'access' => ['access_list_', 'access_group_', 'directory_client_', 'application_sign_up', 'api_', 'dynamic_client_', 'minimum_sign_in_stopped'],
         'invitations' => ['invite_', 'invitation_', 'access_invitation'],
         'directory' => ['directory_user_', 'directory_name_', 'directory_email_', 'directory_password_', 'directory_passkeys_', 'directory_recovery_', 'identity_', 'local_identity_', 'emergency_access_'],
-        'administration' => ['provider_administrator_', 'user_roles_', 'impersonation_', 'application_icon_', 'application_registered', 'application_registration_', 'sign_in_rule_', 'federation_connection_'],
+        'administration' => ['provider_administrator_', 'user_roles_', 'impersonation_', 'application_icon_', 'application_registered', 'application_registration_', 'minimum_sign_in_set', 'sign_in_rule_', 'federation_connection_'],
         'mail' => ['outbound_mail_'],
     ];
 

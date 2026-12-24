@@ -1084,11 +1084,10 @@ MCP access, including for first-party clients that skip consent. This check appl
 issuing the code. Future consent records must preserve it. Future personal tokens must
 report inactive outside the federation window and cannot be created during email recovery.
 
-When per-application minimum assurance ships, show the affected connection count and
-audit the administrator's choice and count. Count missing context, a lower assurance
-level (`single`, `mfa`, `phishing-resistant` in ascending order), or no overlap with
-the required methods. Apply the minimum at next consent. Keep existing connections by
-default or offer to stop affected connections at their next refresh.
+Each application can have a [minimum sign-in](minimum-sign-in.md). It applies at the next
+authorization. The administrator sees how many existing connections are below it (a lower
+rung, or no recorded sign-in) and keeps them, the default, or stops each at its next refresh;
+the choice and count are audited. A minimum names a rung, not a set of methods.
 
 The questions this proposal left open are decided; the sections above reflect them.
 

@@ -9,6 +9,7 @@ use BWH\AuthManager\Services\AccessGroupHierarchy;
 use BWH\AuthManager\Services\AccessLists\DelegatedRolesUpgrade;
 use BWH\AuthManager\Services\AccessLists\LegacyAccessUpgrade;
 use BWH\AuthManager\Services\IdentityCopy\TableSequence;
+use BWH\AuthManager\Services\MinimumSignIn;
 use BWH\AuthManager\Support\Mount;
 use BWH\AuthManager\Support\ProviderSubjects;
 use Illuminate\Database\Connection;
@@ -31,7 +32,7 @@ final class DirectoryTransfer
         'access_group_clients' => ['id', 'access_group_id', 'oauth_client_id', 'created_at', 'updated_at'],
         'access_group_opt_outs' => ['id', 'access_group_id', 'subject', 'created_at', 'updated_at'],
         'access_group_nestings' => ['id', 'access_group_id', 'member_group_id', 'created_at', 'updated_at'],
-        'registered_applications' => ['id', 'key', 'name', 'launch_url', 'icon_url', 'enabled', 'access_list_enabled_at', 'default_invite_allowance', 'invitation_days', 'return_expired_invites', 'created_at', 'updated_at'],
+        'registered_applications' => ['id', 'key', 'name', 'launch_url', 'icon_url', 'enabled', 'access_list_enabled_at', 'default_invite_allowance', 'invitation_days', 'return_expired_invites', 'minimum_sign_in', 'minimum_sign_in_on_refresh', 'created_at', 'updated_at'],
         'registered_application_clients' => ['id', 'registered_application_id', 'oauth_client_id'],
         'application_access_entries' => ['id', 'registered_application_id', 'verb', 'principal', 'principal_key', 'access_group_id', 'subject', 'effect', 'source', 'source_id', 'created_by', 'created_at', 'updated_at'],
         'application_admissions' => ['id', 'registered_application_id', 'subject', 'source', 'source_id', 'invited_by', 'admitted_at', 'created_at', 'updated_at'],
@@ -301,6 +302,10 @@ final class DirectoryTransfer
                 }
                 if (isset(self::FLAGS[$name]) && ! in_array($row[self::FLAGS[$name]], ['0', '1'], true)) {
                     throw new InvalidArgumentException("Directory archive has an invalid {$name} flag.");
+                }
+                if ($name === 'registered_applications'
+                    && array_diff([$row['minimum_sign_in'], $row['minimum_sign_in_on_refresh']], [null, ...array_keys(MinimumSignIn::LEVELS)]) !== []) {
+                    throw new InvalidArgumentException('Directory archive has an invalid minimum sign-in.');
                 }
                 if ($name === 'application_access_entries') {
                     $this->assertAccessEntry($row);

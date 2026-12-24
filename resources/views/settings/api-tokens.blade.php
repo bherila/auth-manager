@@ -20,7 +20,7 @@
         <form method="POST" action="{{ route('auth-manager.api-tokens.destroy', $token->id) }}" class="space-y-2 rounded-xl border border-border bg-card p-5">
             @csrf
             <h2 class="font-semibold"><bdi>{{ $token->name }}</bdi></h2>
-            <p class="break-all text-sm">{{ $apis[$token->api]['name'] ?? $token->api }} · {{ implode(', ', $token->scopes) }}</p>
+            <p class="break-all text-sm">{{ $names[$token->api] ?? $token->api }} · {{ implode(', ', $token->scopes) }}</p>
             <p class="text-sm text-muted-foreground">Expires {{ $token->expires_at->toFormattedDateString() }} ·
                 {{ $token->last_used_at ? 'Last used '.$token->last_used_at->diffForHumans() : 'Not used yet' }}</p>
             <x-ui.button type="submit" variant="outline">Revoke</x-ui.button>
@@ -29,7 +29,20 @@
         <p>No API tokens.</p>
     @endforelse
 
-    @if($apis === [])
+    @foreach($stronger as $api)
+        <p>
+            @if($api['obstacle'] === 'no_passkey')
+                To create a token for {{ $api['name'] }}, first <a class="underline" href="{{ route('auth-manager.settings.passkeys') }}">add a passkey</a> and sign in with it.
+            @elseif($api['obstacle'] !== null)
+                {{ $api['name'] }} needs a stronger sign-in than your account can use, so you can’t create a token for it.
+            @else
+                To create a token for {{ $api['name'] }}, <a class="underline" href="{{ route('auth-manager.api-tokens.index', ['acr_values' => $api['acr'], 'max_age' => \BWH\AuthManager\Support\FreshSignIn::seconds()]) }}">sign in with {{ $api['acr'] === \BWH\Auth\OAuth\AuthenticationRequirement::ACR_MFA ? 'two steps or a passkey' : 'your passkey' }}</a>.
+            @endif
+        </p>
+    @endforeach
+
+    @if($apis === [] && $stronger !== [])
+    @elseif($apis === [])
         <p>No API you can use offers personal tokens.</p>
     @elseif(! $recent)
         <p>To create a token, <a class="underline" href="{{ route('auth-manager.api-tokens.index', ['max_age' => \BWH\AuthManager\Support\FreshSignIn::seconds()]) }}">sign in again</a>.</p>

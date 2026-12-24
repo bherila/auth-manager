@@ -243,6 +243,15 @@ final class ImpersonationTest extends TestCase
         $this->assertSame(0, AuthAuditLog::query()->where('event', AuthAuditLog::EVENT_LOGIN_SUCCEEDED)->where('user_id', $this->actor->id)->count());
     }
 
+    public function test_the_application_s_minimum_sign_in_is_met_by_the_administrator_s_own(): void
+    {
+        RegisteredApplication::query()->update(['minimum_sign_in' => 'phishing-resistant']);
+
+        $code = $this->callbackQuery($this->authorize($this->handle($this->start()->json('redirect'))))['code'];
+
+        $this->exchange($code)->assertOk();
+    }
+
     public function test_an_ordinary_sign_in_carries_no_act(): void
     {
         $query = $this->callbackQuery($this->actingAs($this->target)->withSession([EnsureCredentialVersion::SESSION_KEY => 0])->get($this->authorizeUrl(['scope' => 'identity:read'])));
