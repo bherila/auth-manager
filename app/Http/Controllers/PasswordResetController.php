@@ -41,8 +41,10 @@ use Throwable;
  */
 final class PasswordResetController
 {
+    /** @i18n */
     private const LINK_SENT = 'If an account exists with this email, a password reset link has been sent.';
 
+    /** @i18n */
     private const INVALID_LINK = 'This password reset link is invalid or has expired. Request a new one.';
 
     /** Long enough to cover sending the mail, so a known address takes no longer to answer. */
@@ -94,7 +96,7 @@ final class PasswordResetController
         }, self::REQUEST_MINIMUM_MICROSECONDS);
 
         // The same answer for a sent link, an unknown address and a throttled request.
-        return back()->with('status', self::LINK_SENT);
+        return back()->with('status', __(self::LINK_SENT));
     }
 
     public function edit(Request $request, string $token): View
@@ -115,7 +117,7 @@ final class PasswordResetController
             'password' => ['required', 'confirmed', 'max:72', PasswordRule::min((int) config('auth-manager.password_min_length')), static function (string $attribute, mixed $value, Closure $fail): void {
                 // bcrypt reads only the first 72 bytes, so a longer password is refused rather than cut short.
                 if (is_string($value) && strlen($value) > 72) {
-                    $fail('The password must use at most 72 UTF-8 bytes.');
+                    $fail(__('The password must use at most 72 UTF-8 bytes.'));
                 }
             }],
         ]);
@@ -156,7 +158,7 @@ final class PasswordResetController
 
         if ($status !== Password::PASSWORD_RESET || ! $resetUser instanceof User) {
             return back()
-                ->withErrors(['email' => self::INVALID_LINK])
+                ->withErrors(['email' => __(self::INVALID_LINK)])
                 ->withInput($request->only('email'));
         }
 
@@ -173,7 +175,7 @@ final class PasswordResetController
         }
 
         return redirect()->route('auth-manager.login')
-            ->with('status', 'Your password has been reset. Sign in with your new password.');
+            ->with('status', __('Your password has been reset. Sign in with your new password.'));
     }
 
     private function broker(): PasswordBroker
@@ -197,7 +199,7 @@ final class PasswordResetController
             if ($kind !== null) {
                 $this->mail->send($kind, (string) $user->email, $mail, user: $user);
             } else {
-                Mail::to($user->email)->send($mail);
+                Mail::to($user)->send($mail);
             }
         } catch (Throwable $exception) {
             report($exception);

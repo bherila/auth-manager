@@ -35,12 +35,18 @@ class WarnFederationSecretExpiry extends Command
             if (! in_array($days, self::DAYS, true)) {
                 continue;
             }
-            $when = $days === 0 ? 'today' : 'in '.$days.' '.($days === 1 ? 'day' : 'days');
+            // A command runs in the installation's language, which is what operators read.
+            $values = ['provider' => $provider->key, 'date' => CarbonImmutable::parse($date, 'UTC')->locale(app()->getLocale())->isoFormat('ll')];
+            $subject = $days === 0
+                ? __('Identity provider secret expires today')
+                : trans_choice('Identity provider secret expires in :count day|Identity provider secret expires in :count days', $days);
+            $body = ($days === 0
+                ? __('The client secret of identity provider :provider expires today (:date). After that nobody can sign in through it.', $values)
+                : trans_choice('The client secret of identity provider :provider expires in :count day (:date). After that nobody can sign in through it.|The client secret of identity provider :provider expires in :count days (:date). After that nobody can sign in through it.', $days, $values))
+                .' '.__('Create a new secret at the provider, update the deployment, then set the new date on the federation page.');
             foreach (config('auth-manager.security_alerts.recipients', []) as $recipient) {
                 try {
-                    Mail::raw("The client secret of identity provider {$provider->key} expires {$when} ({$date}). After that nobody can sign in through it. "
-                        .'Create a new secret at the provider, update the deployment, then set the new date on the federation page.',
-                        static fn ($message) => $message->to($recipient)->subject('Identity provider secret expires '.$when));
+                    Mail::raw($body, static fn ($message) => $message->to($recipient)->subject($subject));
                 } catch (Throwable $exception) {
                     report($exception);
                 }

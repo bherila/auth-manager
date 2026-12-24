@@ -148,27 +148,27 @@ final class LinkedIdentities
             $locked = $this->administrators->target($users, $owner);
             abort_unless($locked->canLogin(), 403);
             abort_if(app(FederationPolicy::class)->websiteOnly($request), 403);
-            abort_unless((int) $owner->credential_version === (int) $locked->credential_version, 409, 'Your account changed. Sign in again.');
+            abort_unless((int) $owner->credential_version === (int) $locked->credential_version, 409, __('Your account changed. Sign in again.'));
             $lockedProvider = IdentityProvider::query()->whereKey($provider->getKey())->lockForUpdate()->first();
             if (! $lockedProvider instanceof IdentityProvider || ! $lockedProvider->enabled || ! hash_equals($lockedProvider->issuer, $issuer)) {
-                throw ValidationException::withMessages(['link' => 'This identity provider is no longer available.']);
+                throw ValidationException::withMessages(['link' => __('This identity provider is no longer available.')]);
             }
             if (! self::validSubject($lockedProvider->type, $subject)) {
-                throw ValidationException::withMessages(['link' => 'This is not a subject the provider can issue.']);
+                throw ValidationException::withMessages(['link' => __('This is not a subject the provider can issue.')]);
             }
             if ($locked->isTestLogin()) {
-                throw ValidationException::withMessages(['link' => 'Test logins cannot be linked to an upstream identity.']);
+                throw ValidationException::withMessages(['link' => __('Test logins cannot be linked to an upstream identity.')]);
             }
             if ($this->emergencyAccess->isDesignated($locked)) {
-                throw ValidationException::withMessages(['link' => 'An emergency-access administrator stays local-only and cannot be linked.']);
+                throw ValidationException::withMessages(['link' => __('An emergency-access administrator stays local-only and cannot be linked.')]);
             }
             if (LinkedIdentity::query()->active()->where('user_id', $locked->getKey())->where('identity_provider_id', $lockedProvider->getKey())->exists()) {
-                throw ValidationException::withMessages(['link' => 'Your account is already linked to an account at this provider.']);
+                throw ValidationException::withMessages(['link' => __('Your account is already linked to an account at this provider.')]);
             }
             $claimed = LinkedIdentity::query()->where('issuer', $issuer)->where('upstream_subject', $subject)->lockForUpdate()->get()
                 ->contains(static fn (LinkedIdentity $link): bool => $link->issuer === $issuer && $link->upstream_subject === $subject);
             if ($claimed) {
-                throw ValidationException::withMessages(['link' => 'This account at the provider cannot be linked here. Ask an administrator.']);
+                throw ValidationException::withMessages(['link' => __('This account at the provider cannot be linked here. Ask an administrator.')]);
             }
 
             $link = new LinkedIdentity;
@@ -191,7 +191,7 @@ final class LinkedIdentities
             try {
                 $link->save();
             } catch (UniqueConstraintViolationException) {
-                throw ValidationException::withMessages(['link' => 'This account at the provider is already linked.']);
+                throw ValidationException::withMessages(['link' => __('This account at the provider is already linked.')]);
             }
             $this->audit->link($request, $locked, $locked, FederationAudit::EVENT_IDENTITY_LINKED, $link, [
                 'rebound_retired_pair' => false,
@@ -214,22 +214,22 @@ final class LinkedIdentities
             $locked = $this->administrators->target($users, $target);
             $lockedProvider = IdentityProvider::query()->whereKey($provider->getKey())->lockForUpdate()->firstOrFail();
             if (! self::validSubject($lockedProvider->type, $subject)) {
-                throw ValidationException::withMessages(['upstream_subject' => 'This is not a subject the provider can issue.']);
+                throw ValidationException::withMessages(['upstream_subject' => __('This is not a subject the provider can issue.')]);
             }
             if ($locked->isTestLogin()) {
-                throw ValidationException::withMessages(['user' => 'Test logins cannot be linked to an upstream identity.']);
+                throw ValidationException::withMessages(['user' => __('Test logins cannot be linked to an upstream identity.')]);
             }
             if ($this->emergencyAccess->isDesignated($locked)) {
-                throw ValidationException::withMessages(['user' => 'An emergency-access administrator stays local-only and cannot be linked.']);
+                throw ValidationException::withMessages(['user' => __('An emergency-access administrator stays local-only and cannot be linked.')]);
             }
             if (LinkedIdentity::query()->active()->where('user_id', $locked->getKey())->where('identity_provider_id', $lockedProvider->getKey())->exists()) {
-                throw ValidationException::withMessages(['user' => 'This account is already linked to an identity at this provider. Unlink it first.']);
+                throw ValidationException::withMessages(['user' => __('This account is already linked to an identity at this provider. Unlink it first.')]);
             }
             $existing = LinkedIdentity::query()->where('issuer', $lockedProvider->issuer)->where('upstream_subject', $subject)
                 ->lockForUpdate()->get()
                 ->first(static fn (LinkedIdentity $link): bool => $link->issuer === $lockedProvider->issuer && $link->upstream_subject === $subject);
             if ($existing instanceof LinkedIdentity && $existing->retired_at === null && $existing->user_id !== null) {
-                throw ValidationException::withMessages(['upstream_subject' => 'This upstream identity is already linked to another account.']);
+                throw ValidationException::withMessages(['upstream_subject' => __('This upstream identity is already linked to another account.')]);
             }
 
             $link = $existing ?? new LinkedIdentity;
@@ -252,7 +252,7 @@ final class LinkedIdentities
             try {
                 $link->save();
             } catch (UniqueConstraintViolationException) {
-                throw ValidationException::withMessages(['upstream_subject' => 'This upstream identity or provider is already linked.']);
+                throw ValidationException::withMessages(['upstream_subject' => __('This upstream identity or provider is already linked.')]);
             }
             $this->audit->link($request, $actor, $locked, FederationAudit::EVENT_IDENTITY_LINKED, $link, [
                 'rebound_retired_pair' => $existing instanceof LinkedIdentity,
@@ -277,7 +277,7 @@ final class LinkedIdentities
             abort_unless($lockedLink instanceof LinkedIdentity && $lockedLink->retired_at === null
                 && $lockedLink->user_id === (int) $locked->getKey(), 404);
             if (app(FederationPolicy::class)->required($locked)?->identity_provider_id === $lockedLink->identity_provider_id) {
-                throw ValidationException::withMessages(['link' => 'Change the required sign-in rule before removing its only identity.']);
+                throw ValidationException::withMessages(['link' => __('Change the required sign-in rule before removing its only identity.')]);
             }
             $this->retire($lockedLink, LinkedIdentity::RETIRED_UNLINKED);
             $this->administrators->invalidateAuthority($locked);
@@ -366,7 +366,7 @@ final class LinkedIdentities
     private function requireCurrentDirectory(): void
     {
         if (app(FederationLimits::class)->enabled()) {
-            abort_unless(app(RecoveryHighWater::class)->current(), 503, 'Directory recovery is required.', ['Retry-After' => '60']);
+            abort_unless(app(RecoveryHighWater::class)->current(), 503, __('Directory recovery is required.'), ['Retry-After' => '60']);
         }
     }
 

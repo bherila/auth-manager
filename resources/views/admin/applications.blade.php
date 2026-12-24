@@ -1,6 +1,6 @@
 @extends('layouts.shell')
 
-@section('title', 'Applications')
+@section('title', __('Applications'))
 
 @push('head')
     <meta name="robots" content="noindex, nofollow, noarchive" />
@@ -14,7 +14,7 @@
     @if ($errors->any())
         <div class="mx-auto max-w-7xl px-4 pt-6" role="alert">
             <div class="border-destructive rounded border p-3 text-sm">
-                <p class="font-medium">The registration was not saved.</p>
+                <p class="font-medium">{{ __('The registration was not saved.') }}</p>
                 <ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
             </div>
         </div>
@@ -23,9 +23,9 @@
     <div id="applications-admin-mount">
         <main class="mx-auto max-w-4xl space-y-6 px-6 py-10">
             <div>
-                <h1 class="ui-page-title">Applications</h1>
-                <p class="text-muted-foreground mt-2 text-sm">Register trusted applications for this identity provider. Registration does not create OAuth clients, grant sign-in, or change application permissions.</p>
-                <p class="text-muted-foreground mt-2 text-sm">Launch destinations always use the enabled registrations below. The identity response uses {{ $launchEnabled ? 'registry application keys and names' : 'legacy static-client keys and names' }}.</p>
+                <h1 class="ui-page-title">{{ __('Applications') }}</h1>
+                <p class="text-muted-foreground mt-2 text-sm">{{ __('Register trusted applications for this identity provider. Registration does not create OAuth clients, grant sign-in, or change application permissions.') }}</p>
+                <p class="text-muted-foreground mt-2 text-sm">{{ __('Launch destinations always use the enabled registrations below.') }} {{ $launchEnabled ? __('The identity response uses registry application keys and names.') : __('The identity response uses legacy static-client keys and names.') }}</p>
             </div>
             @include('admin.application-form', ['application' => null])
             @foreach ($applications as $application)

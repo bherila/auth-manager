@@ -391,7 +391,7 @@ final class MailDeliveryTest extends TestCase
         $this->actingAs($admin)->get('/')->assertOk()->assertSee('2 emails bounced and need attention.');
         $page = $this->actingAs($admin)->get('/admin/mail-delivery')->assertOk()
             ->assertSee('Bounced Person')->assertSee('/admin/users?subject='.$person->fresh()->providerSubject(), false)
-            ->assertSee('Example Application')->assertSee("invitation {$invitation->id}, sent by Example Inviter")
+            ->assertSee('Example Application')->assertSee("Invitation {$invitation->id}, sent by Example Inviter")
             ->assertSee('Soft bounce')->assertSee('&lt;b&gt;mailbox full&lt;/b&gt;', false)
             ->assertSee('/applications/example-app/access', false);
         $page->assertDontSee('invited@example.test')->assertDontSee('<b>mailbox full</b>', false);

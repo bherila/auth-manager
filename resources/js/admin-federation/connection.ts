@@ -1,3 +1,5 @@
+import { t, tn } from '../lib/i18n.ts';
+
 /** Another instance this one has asked to sign people in (docs/federation.md, "Connecting two instances"). */
 export interface Connection {
   /** Sent back with every action, so an outdated tab can't act on a newer connection. */
@@ -52,5 +54,5 @@ export function approvalInput(code: string, access: string, renew?: string) {
 /** How long a waiting code still works. */
 export function timeLeft(expiresAt: number, now = Date.now()): string {
   const minutes = Math.ceil((expiresAt * 1000 - now) / 60_000);
-  return minutes <= 0 ? 'expired' : `expires in ${minutes} minute${minutes === 1 ? '' : 's'}`;
+  return minutes <= 0 ? t('expired') : tn(minutes, 'expires in :count minute|expires in :count minutes');
 }

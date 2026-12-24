@@ -253,8 +253,8 @@ final class ApiClientAdminTest extends TestCase
         $kept = $this->token($this->owner);
         $url = "/admin/users/{$this->owner->id}/api-access";
         $page = $this->admin()->get($url)->assertOk()->assertHeader('Cache-Control', 'no-store, private')
-            ->assertSee('My agent')->assertSee('Records')->assertSee('mcp:use')->assertSee('last used')
-            ->assertSee('<bdi>'.e('<b>Nightly</b>').'</bdi>', false)->assertSee('records:read')->assertSee('not used yet')
+            ->assertSee('My agent')->assertSee('Records')->assertSee('mcp:use')->assertSee('Last used')
+            ->assertSee('<bdi>'.e('<b>Nightly</b>').'</bdi>', false)->assertSee('records:read')->assertSee('Not used yet')
             ->assertSee('/admin/api-clients/'.$this->fingerprint());
         foreach ([$token->token_hash, ApiGrant::sole()->refresh_hash, $tokens['refresh_token']] as $secret) {
             $this->assertStringNotContainsString($secret, (string) $page->getContent());

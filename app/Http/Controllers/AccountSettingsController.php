@@ -72,7 +72,7 @@ final class AccountSettingsController extends Controller
         $trustedDevices->revoke($request, $request->user(), $device);
 
         return redirect()->route('auth-manager.settings.account')
-            ->with('trusted-devices-status', 'That browser will be asked for a code at its next sign-in.');
+            ->with('trusted-devices-status', __('That browser will be asked for a code at its next sign-in.'));
     }
 
     public function revokeTrustedDevices(Request $request, TrustedDevices $trustedDevices): RedirectResponse
@@ -80,7 +80,7 @@ final class AccountSettingsController extends Controller
         $trustedDevices->revokeAll($request, $request->user());
 
         return redirect()->route('auth-manager.settings.account')
-            ->with('trusted-devices-status', 'Every browser will be asked for a code at its next sign-in.');
+            ->with('trusted-devices-status', __('Every browser will be asked for a code at its next sign-in.'));
     }
 
     public function verifyPasswordChange(Request $request): RedirectResponse
@@ -99,7 +99,7 @@ final class AccountSettingsController extends Controller
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return redirect()->route('auth-manager.login')->with('status', 'Password removed. Sign in with a passkey or an emailed code.');
+        return redirect()->route('auth-manager.login')->with('status', __('Password removed. Sign in with a passkey or an emailed code.'));
     }
 
     public function changePassword(Request $request, AccountSettingsService $settings): JsonResponse
@@ -108,7 +108,7 @@ final class AccountSettingsController extends Controller
             'current_password' => ['sometimes', 'required', 'string', 'max:1024'],
             'password' => ['required', 'string', 'min:'.config('auth-manager.password_min_length'), 'max:72', static function (string $attribute, mixed $value, Closure $fail): void {
                 if (is_string($value) && strlen($value) > 72) {
-                    $fail('The password must use at most 72 UTF-8 bytes.');
+                    $fail(__('The password must use at most 72 UTF-8 bytes.'));
                 }
             }, 'confirmed', 'different:current_password'],
         ]);
@@ -117,7 +117,7 @@ final class AccountSettingsController extends Controller
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return response()->json(['success' => true, 'message' => 'Password changed. Sign in again with your new password.'])
+        return response()->json(['success' => true, 'message' => __('Password changed. Sign in again with your new password.')])
             ->header('Cache-Control', 'no-store');
     }
 }

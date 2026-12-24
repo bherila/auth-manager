@@ -37,7 +37,7 @@ final class TestLoginTickets
             $user = User::query()->whereProviderSubject($subject)->lockForUpdate()->first();
             abort_unless($client instanceof PassportClient && $user instanceof User
                 && $user->providerSubject() === $subject && $this->eligible($client, $user)
-                && Hash::check($password, $user->password), 403, 'Synthetic sign-in is unavailable.');
+                && Hash::check($password, $user->password), 403, __('Synthetic sign-in is unavailable.'));
             $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
             $expires = now('UTC')->addSeconds(60)->min($user->test_login_expires_at);
             TestLoginTicket::create([
@@ -52,15 +52,15 @@ final class TestLoginTickets
     /** @return array{ticket: TestLoginTicket, user: User, client: PassportClient} */
     public function inspect(#[SensitiveParameter] string $token, bool $consume = false): array
     {
-        abort_unless(preg_match('/\A[A-Za-z0-9_-]{43}\z/D', $token) === 1, 403, 'Synthetic sign-in has expired.');
+        abort_unless(preg_match('/\A[A-Za-z0-9_-]{43}\z/D', $token) === 1, 403, __('Synthetic sign-in has expired.'));
 
         return DB::transaction(function () use ($token, $consume): array {
             $ticket = TestLoginTicket::query()->where('token_hash', hash('sha256', $token))->lockForUpdate()->first();
-            abort_unless($ticket instanceof TestLoginTicket && $ticket->used_at === null && $ticket->expires_at->isFuture(), 403, 'Synthetic sign-in has expired.');
+            abort_unless($ticket instanceof TestLoginTicket && $ticket->used_at === null && $ticket->expires_at->isFuture(), 403, __('Synthetic sign-in has expired.'));
             $client = PassportClient::query()->lockForUpdate()->find($ticket->client_id);
             $user = User::query()->lockForUpdate()->find($ticket->user_id);
             abort_unless($client instanceof PassportClient && $user instanceof User && $this->eligible($client, $user)
-                && (int) $user->credential_version === $ticket->credential_version, 403, 'Synthetic sign-in is unavailable.');
+                && (int) $user->credential_version === $ticket->credential_version, 403, __('Synthetic sign-in is unavailable.'));
             // Recheck the callback after issuance, including operator changes to client metadata.
             parse_str((string) parse_url($ticket->authorization_uri, PHP_URL_QUERY), $authorization);
             abort_unless($this->authorizationUri($client, $authorization) === $ticket->authorization_uri, 403);

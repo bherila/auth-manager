@@ -35,7 +35,7 @@ final class LinkedIdentityAdminController extends Controller
         ]);
         $provider = IdentityProvider::query()->where('key', $input['provider'])->first();
         if (! $provider instanceof IdentityProvider || $provider->key !== $input['provider']) {
-            throw ValidationException::withMessages(['provider' => 'No identity provider has this key.']);
+            throw ValidationException::withMessages(['provider' => __('No identity provider has this key.')]);
         }
         /** @var User $actor */
         $actor = $request->user();

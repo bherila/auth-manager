@@ -411,10 +411,10 @@ class ApplicationAccessV3UiTest extends TestCase
         ];
 
         $this->get('/applications/example-app/access')->assertOk()
-            ->assertSeeInOrder(['<th scope="col" class="p-2">Account</th>', '<th scope="col" class="p-2">Added</th>', '<th scope="col" class="p-2">Last seen</th>'], false)
+            ->assertSeeInOrder(['<th scope="col" class="p-2 text-start">Account</th>', '<th scope="col" class="p-2 text-start">Added</th>', '<th scope="col" class="p-2 text-start">Last seen</th>'], false)
             ->assertDontSee('First sign-in')
-            ->assertSee('<time datetime="2026-10-01T09:30:00Z">2026-10-01 09:30 UTC</time>', false)
-            ->assertSee('<time datetime="2026-10-09T18:05:00+02:00">2026-10-09 16:05 UTC</time>', false)
+            ->assertSee('<time datetime="2026-10-01T09:30:00Z">Oct 1, 2026 9:30 AM UTC</time>', false)
+            ->assertSee('<time datetime="2026-10-09T18:05:00+02:00">Oct 9, 2026 4:05 PM UTC</time>', false)
             ->assertSee('Not recorded');
 
         // No observations reported: no columns for them.
@@ -427,7 +427,7 @@ class ApplicationAccessV3UiTest extends TestCase
         $this->v3StateMetadata = ['provisioned_at' => '2026-10-01T09:30:00Z', 'first_sign_in_at' => null, 'last_seen_at' => '2026-10-09T16:05:00.250Z'];
 
         $this->get('/applications/example-app/access?subject=subject-example')->assertOk()
-            ->assertSeeInOrder(['Added', '2026-10-01 09:30 UTC', 'First sign-in', 'Not recorded', 'Last seen', '2026-10-09 16:05 UTC'])
+            ->assertSeeInOrder(['Added', 'Oct 1, 2026 9:30 AM UTC', 'First sign-in', 'Not recorded', 'Last seen', 'Oct 9, 2026 4:05 PM UTC'])
             ->assertSee('they do not affect access');
 
         $this->v3StateMetadata = [];

@@ -157,11 +157,11 @@ final class SignInRules
             throw ValidationException::withMessages(['domain' => $invalid->getMessage()]);
         }
         if (count($claims) > SignInRule::MAX_DOMAINS) {
-            throw ValidationException::withMessages(['aliases' => 'A rule may claim at most '.SignInRule::MAX_DOMAINS.' domains.']);
+            throw ValidationException::withMessages(['aliases' => __('A rule may claim at most :count domains.', ['count' => SignInRule::MAX_DOMAINS])]);
         }
         $conflicts = DomainRouting::conflicts($claims, $this->table(array_keys($claims)), $own);
         if ($conflicts !== []) {
-            throw ValidationException::withMessages(['domain' => 'Another sign-in rule already claims '.implode(', ', $conflicts).'.']);
+            throw ValidationException::withMessages(['domain' => __('Another sign-in rule already claims :domains.', ['domains' => implode(', ', $conflicts)])]);
         }
 
         return $claims;
@@ -190,7 +190,7 @@ final class SignInRules
                 SignInRuleDomain::query()->create(['sign_in_rule_id' => $rule->getKey(), 'domain' => $domain, 'alias' => $alias]);
             }
         } catch (UniqueConstraintViolationException) {
-            throw ValidationException::withMessages(['domain' => 'Another sign-in rule already claims one of these domains.']);
+            throw ValidationException::withMessages(['domain' => __('Another sign-in rule already claims one of these domains.')]);
         }
     }
 
@@ -220,27 +220,27 @@ final class SignInRules
     private function assertPolicy(Collection $users, array $settings, int $providerId, bool $needsTest = true): void
     {
         if ($settings['refresh_window_days'] < 1 || $settings['refresh_window_days'] > SignInRule::REFRESH_WINDOW_MAX_DAYS) {
-            throw ValidationException::withMessages(['refresh_window_days' => 'The refresh window is 1 to '.SignInRule::REFRESH_WINDOW_MAX_DAYS.' days.']);
+            throw ValidationException::withMessages(['refresh_window_days' => __('The refresh window is 1 to :max days.', ['max' => SignInRule::REFRESH_WINDOW_MAX_DAYS])]);
         }
         if ($settings['fallback_mode'] === SignInRule::FALLBACK_NEVER && $settings['fallback_methods'] !== []) {
-            throw ValidationException::withMessages(['fallback_methods' => 'A rule without fallback lists no fallback methods.']);
+            throw ValidationException::withMessages(['fallback_methods' => __('A rule without fallback lists no fallback methods.')]);
         }
         if ($settings['fallback_mode'] !== SignInRule::FALLBACK_NEVER && $settings['fallback_methods'] === []) {
-            throw ValidationException::withMessages(['fallback_methods' => 'List the fallback methods this rule offers.']);
+            throw ValidationException::withMessages(['fallback_methods' => __('List the fallback methods this rule offers.')]);
         }
         if ($settings['mode'] !== SignInRule::MODE_REQUIRED) {
             return;
         }
         if ($settings['fallback_mode'] === SignInRule::FALLBACK_ALWAYS && $settings['fallback_methods'] !== [SignInRule::FALLBACK_PASSKEY]) {
-            throw ValidationException::withMessages(['fallback_methods' => 'Under a required rule, an always-available fallback may list passkeys only.']);
+            throw ValidationException::withMessages(['fallback_methods' => __('Under a required rule, an always-available fallback may list passkeys only.')]);
         }
         if ($this->emergencyAccess->localAdministrators($users)->isEmpty()) {
-            throw ValidationException::withMessages(['mode' => 'A required rule needs at least one designated emergency-access administrator who can sign in locally.']);
+            throw ValidationException::withMessages(['mode' => __('A required rule needs at least one designated emergency-access administrator who can sign in locally.')]);
         }
         if ($needsTest) {
             $provider = IdentityProvider::query()->whereKey($providerId)->lockForUpdate()->firstOrFail();
             if (! $provider->tested_at || ! app(FederatedSignIn::class)->usable($provider)) {
-                throw ValidationException::withMessages(['mode' => 'A required rule needs a successful test sign-in on this provider since its last change.']);
+                throw ValidationException::withMessages(['mode' => __('A required rule needs a successful test sign-in on this provider since its last change.')]);
             }
         }
     }

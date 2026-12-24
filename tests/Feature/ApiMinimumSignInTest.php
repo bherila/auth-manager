@@ -125,6 +125,8 @@ final class ApiMinimumSignInTest extends TestCase
         $this->introspect($match[1])->assertJsonPath('active', true);
         $this->browser()->get('/settings/api-tokens')->assertOk()->assertSee('Records ·')->assertSee('add a passkey')->assertDontSee('name="api"', false);
         $this->browser()->post('/settings/api-tokens', $input)->assertStatus(422)->assertSee('needs a stronger sign-in');
+        $this->browser()->get('/settings/api-tokens', ['Accept-Language' => 'fr'])
+            ->assertSeeText('Pour créer un jeton pour Records, commencez par ajouter une clé d’accès, puis connectez-vous avec.');
         $this->assertDatabaseCount('api_personal_tokens', 1);
 
         $this->passkey();
@@ -142,7 +144,7 @@ final class ApiMinimumSignInTest extends TestCase
         $this->offerPersonalTokens();
         $upstream = ['method' => 'upstream', 'user' => (int) $this->owner->id, 'provider' => (int) $provider->id];
         $page = $this->browser()->withSession([FederationPolicy::SESSION => $upstream])->get('/settings/api-tokens')->assertOk()->getContent();
-        $this->assertSame(1, preg_match('/href="([^"]+)">sign in with your passkey</', $page, $link));
+        $this->assertSame(1, preg_match('/href="([^"]+)"[^>]*>sign in with your passkey</', $page, $link));
 
         // The organization's sign-in is one factor, so going there again could never be enough.
         $stepUp = html_entity_decode($link[1]);

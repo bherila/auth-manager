@@ -2,6 +2,8 @@ import { useState } from 'react';
 
 import { Input } from '@/components/ui/input';
 import { type DraftValues, draftChecked, draftValue } from '@/lib/form-draft';
+import { t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-nodes';
 
 import { type Configuration, type Provider, type ProviderField, fixedIssuer, redirectUri, type Rule, secretMissing, typeSettingName } from './configuration';
 
@@ -32,36 +34,38 @@ export function ProviderFields({ config, provider, draft }: { config: Configurat
     <>
       {!provider && types.length === 1 && <input type="hidden" name="type" value={typeKey} />}
       {!provider && types.length > 1 && (
-        <label>Provider type
+        <label>{t('Provider type')}
           <select className={selectStyle} name="type" value={typeKey} onChange={(event) => setTypeKey(event.target.value)}>
             {types.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
           </select>
-          <span className="text-muted-foreground text-xs">Permanent. To change it later, add a new provider.</span>
+          <span className="text-muted-foreground text-xs">{t('Permanent. To change it later, add a new provider.')}</span>
         </label>
       )}
-      <label>Provider key
-        <Input name="key" required pattern="[a-z][a-z0-9\-]*" maxLength={64} placeholder="partner" value={key} onChange={(event) => setKey(event.target.value)} readOnly={!!provider} />
-        <span className="text-muted-foreground text-xs">Permanent · lowercase letters, numbers and hyphens. Start with a letter.</span>
+      <label>{t('Provider key')}
+        <Input name="key" required pattern="[a-z][a-z0-9\-]*" maxLength={64} placeholder={t('partner')} value={key} onChange={(event) => setKey(event.target.value)} readOnly={!!provider} />
+        <span className="text-muted-foreground text-xs">{t('Permanent · lowercase letters, numbers and hyphens. Start with a letter.')}</span>
       </label>
-      <label>Display name<Input name="display_name" required maxLength={120} defaultValue={value('display_name', provider?.display_name)} /></label>
-      {!type?.issuer_template && <label>Expected issuer
+      <label>{t('Display name')}<Input name="display_name" required maxLength={120} defaultValue={value('display_name', provider?.display_name)} /></label>
+      {!type?.issuer_template && <label>{t('Expected issuer')}
         {limited ? (
           <select className={selectStyle} name="issuer" required value={issuer} onChange={(event) => setIssuer(event.target.value)}>
-            <option value="">Choose a permitted issuer</option>
+            <option value="">{t('Choose a permitted issuer')}</option>
             {deployment.allowed_issuers.map((issuer) => <option key={issuer}>{issuer}</option>)}
           </select>
         ) : (
           <Input type="url" name="issuer" required maxLength={255} placeholder="https://partner.example.test" value={issuer} onChange={(event) => setIssuer(event.target.value)} />
         )}
       </label>}
-      <label>Client ID
+      <label>{t('Client ID')}
         <Input name="client_id" required maxLength={191} value={clientId} onChange={(event) => setClientId(event.target.value)} />
-        <span className="text-muted-foreground text-xs">Copy the client ID issued by the upstream provider when you register this site{provider ? '' : ' with the redirect URI below'}. Use the ID paired with the client secret, not the secret itself.</span>
+        <span className="text-muted-foreground text-xs">{provider
+          ? t('Copy the client ID issued by the upstream provider when you register this site. Use the ID paired with the client secret, not the secret itself.')
+          : t('Copy the client ID issued by the upstream provider when you register this site with the redirect URI below. Use the ID paired with the client secret, not the secret itself.')}</span>
       </label>
-      <label>Client secret reference
+      <label>{t('Client secret reference')}
         <select className={selectStyle} name="client_secret_reference" value={secret} onChange={(event) => setSecret(event.target.value)}>
-          <option value="">{keepsStored ? 'The one from connecting' : 'No secret'}</option>
-          {reference && !deployment.secret_references.includes(reference) && <option value={reference}>{reference} (missing)</option>}
+          <option value="">{keepsStored ? t('The one from connecting') : t('No secret')}</option>
+          {reference && !deployment.secret_references.includes(reference) && <option value={reference}>{t(':reference (missing)', { reference })}</option>}
           {deployment.secret_references.map((name) => <option key={name}>{name}</option>)}
         </select>
       </label>
@@ -73,19 +77,20 @@ export function ProviderFields({ config, provider, draft }: { config: Configurat
           {field.help && <span className="text-muted-foreground text-xs">{field.help}</span>}
         </label>
       ))}
-      {!type?.callback_issuer_policy && <label>Callback issuer verification
+      {!type?.callback_issuer_policy && <label>{t('Callback issuer verification')}
         <select className={selectStyle} name="callback_issuer_policy" defaultValue={value('callback_issuer_policy', provider?.callback_issuer_policy) ?? 'required'}>
-          <option value="required">Always require issuer</option>
-          <option value="advertised">Require if advertised</option>
-          <option value="when_present">Verify when present</option>
+          <option value="required">{t('Always require issuer')}</option>
+          <option value="advertised">{t('Require if advertised')}</option>
+          <option value="when_present">{t('Verify when present')}</option>
         </select>
       </label>}
-      <label><input type="checkbox" name="enabled" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /> Enable provider</label>
+      <label><input type="checkbox" name="enabled" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /> {t('Enable provider')}</label>
       {missing && <p role="status" className="text-destructive text-sm sm:col-span-2">{missing}</p>}
-      {type?.issuer_template && <p className="text-muted-foreground text-xs sm:col-span-2">Issuer <code className="select-all break-all">{fixedIssuer(type.issuer_template,
-        Object.fromEntries(type.fields.map((field) => [field.name, setting(field)])))}</code></p>}
-      <p className="text-muted-foreground text-xs sm:col-span-2">Redirect URI <code className="select-all break-all">{provider?.redirect_uri ?? redirectUri(config.redirect_uri_template, key)}</code></p>
-      <p className="text-muted-foreground text-xs sm:col-span-2">Type · {type?.label ?? typeKey}. Changing connection settings may require a new test sign-in.</p>
+      {type?.issuer_template && <p className="text-muted-foreground text-xs sm:col-span-2">{tx('Issuer :issuer', {
+        issuer: <code className="select-all break-all">{fixedIssuer(type.issuer_template, Object.fromEntries(type.fields.map((field) => [field.name, setting(field)])))}</code>,
+      })}</p>}
+      <p className="text-muted-foreground text-xs sm:col-span-2">{tx('Redirect URI :uri', { uri: <code className="select-all break-all">{provider?.redirect_uri ?? redirectUri(config.redirect_uri_template, key)}</code> })}</p>
+      <p className="text-muted-foreground text-xs sm:col-span-2">{t('Type: :type. Changing connection settings may require a new test sign-in.', { type: type?.label ?? typeKey ?? '' })}</p>
     </>
   );
 }
@@ -102,53 +107,53 @@ export function RuleFields({ config, rule, hasEmergency, draft }: { config: Conf
 
   return (
     <>
-      <label>Exact email domain<Input name="domain" required maxLength={253} placeholder="example.test" defaultValue={value('domain', rule?.domain)} /></label>
-      <label>Aliases (comma separated)<Input name="aliases" defaultValue={value('aliases', rule?.aliases.join(', '))} /></label>
-      <label>Identity provider
+      <label>{t('Exact email domain')}<Input name="domain" required maxLength={253} placeholder="example.test" defaultValue={value('domain', rule?.domain)} /></label>
+      <label>{t('Aliases (comma separated)')}<Input name="aliases" defaultValue={value('aliases', rule?.aliases.join(', '))} /></label>
+      <label>{t('Identity provider')}
         <select name="provider" className={selectStyle} required value={provider} onChange={(event) => setProvider(event.target.value)}>
           {config.providers.map((item) => <option key={item.key} value={item.key}>{item.display_name} ({item.key})</option>)}
         </select>
       </label>
-      <label>Sign-in mode
+      <label>{t('Sign-in mode')}
         <select name="mode" className={selectStyle} value={mode} onChange={(event) => setMode(event.target.value as Rule['mode'])}>
-          <option value="preferred">Preferred</option>
-          <option value="required" disabled={!ready && rule?.mode !== 'required'}>Required</option>
+          <option value="preferred">{t('Preferred')}</option>
+          <option value="required" disabled={!ready && rule?.mode !== 'required'}>{t('Required')}</option>
         </select>
-        {!ready && <span className="text-muted-foreground text-xs">Required needs an enabled, tested provider and a local emergency administrator.</span>}
+        {!ready && <span className="text-muted-foreground text-xs">{t('Required needs an enabled, tested provider and a local emergency administrator.')}</span>}
       </label>
-      <label>Upstream prompt
+      <label>{t('Upstream prompt')}
         <select name="upstream_prompt" className={selectStyle} defaultValue={value('upstream_prompt', rule?.upstream_prompt) ?? 'confirm'}>
-          <option value="confirm">Ask before continuing</option>
-          <option value="redirect">Redirect immediately</option>
+          <option value="confirm">{t('Ask before continuing')}</option>
+          <option value="redirect">{t('Redirect immediately')}</option>
         </select>
       </label>
-      <label>Refresh window in days
+      <label>{t('Refresh window in days')}
         <Input name="refresh_window_days" type="number" min={1} max={90} required defaultValue={value('refresh_window_days', rule?.refresh_window_days) ?? 7} />
       </label>
-      <label>Local fallback
+      <label>{t('Local fallback')}
         <select name="fallback_mode" className={selectStyle} value={fallback} onChange={(event) => setFallback(event.target.value as Rule['fallback_mode'])}>
-          <option value="never">Never</option>
-          <option value="provider_disabled">During a declared outage</option>
-          <option value="always">Always allow a passkey</option>
+          <option value="never">{t('Never')}</option>
+          <option value="provider_disabled">{t('During a declared outage')}</option>
+          <option value="always">{t('Always allow a passkey')}</option>
         </select>
       </label>
       {fallback !== 'never' && (
         <div className="space-y-1 self-end">
           <label className="block"><input name="fallback_methods" value="passkey" type="checkbox" required={fallback === 'always'}
-            defaultChecked={savedMethods?.includes('passkey') ?? true} /> Passkey</label>
+            defaultChecked={savedMethods?.includes('passkey') ?? true} /> {t('Passkey')}</label>
           {fallback === 'always' ? (
-            <p className="text-muted-foreground text-xs">Passkeys work even when the provider is online. This sign-in never renews the refresh window.</p>
+            <p className="text-muted-foreground text-xs">{t('Passkeys work even when the provider is online. This sign-in never renews the refresh window.')}</p>
           ) : (
             <>
               <label className="block"><input name="fallback_methods" value="email_code" type="checkbox" disabled={!email}
-                defaultChecked={savedMethods?.includes('email_code')} /> Email code · single factor</label>
+                defaultChecked={savedMethods?.includes('email_code')} /> {t('Email code · single factor')}</label>
               {!email && savedMethods?.includes('email_code') && <input type="hidden" name="fallback_methods" value="email_code" />}
-              {!email && <p className="text-muted-foreground text-xs">Email codes require both website recovery and code-only sign-in.</p>}
+              {!email && <p className="text-muted-foreground text-xs">{t('Email codes require both website recovery and code-only sign-in.')}</p>}
             </>
           )}
         </div>
       )}
-      <label><input name="enabled" type="checkbox" defaultChecked={draftChecked(draft, 'enabled') ?? rule?.enabled ?? true} /> Enable rule</label>
+      <label><input name="enabled" type="checkbox" defaultChecked={draftChecked(draft, 'enabled') ?? rule?.enabled ?? true} /> {t('Enable rule')}</label>
     </>
   );
 }

@@ -19,8 +19,8 @@ use Illuminate\View\FileViewFinder;
  * Entering switches, for one provider request or command, everything the host and the
  * provider would otherwise share: the overlaid configuration files, the default
  * database connection (the prefixed `auth-manager` one), the default guard, the session
- * store and its cookie, the cookie jar's path, view lookup, the mail theme and the Vite
- * manifest. Leaving restores the host's values. Entries nest; only the outermost one
+ * store and its cookie, the cookie jar's path, view lookup, the mail theme, the language and
+ * the Vite manifest. Leaving restores the host's values. Entries nest; only the outermost one
  * switches.
  */
 final class EmbeddedContext
@@ -102,6 +102,7 @@ final class EmbeddedContext
         $this->switchSession($session, $hostSession);
         $this->switchViews();
         $this->switchVite();
+        $this->keepLocale();
     }
 
     /**
@@ -254,6 +255,17 @@ final class EmbeddedContext
             $finder->setPaths($paths);
             $finder->flush();
             $this->app->forgetInstance(Markdown::class);
+        };
+    }
+
+    /** A request picks its own language (Http\Middleware\SetLocale); the host's comes back after it. */
+    private function keepLocale(): void
+    {
+        $previous = $this->app->getLocale();
+        $this->restore[] = function () use ($previous): void {
+            if ($this->app->getLocale() !== $previous) {
+                $this->app->setLocale($previous);
+            }
         };
     }
 

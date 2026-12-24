@@ -5,8 +5,10 @@ namespace BWH\AuthManager\Services\Mail;
 use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Support\Locales;
 use Illuminate\Contracts\Mail\Mailable;
 use Illuminate\Mail\SentMessage;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use SensitiveParameter;
@@ -35,7 +37,12 @@ final class OutboundMail
      */
     public function send(string $kind, #[SensitiveParameter] string $address, Mailable $mail, ?AccessInvitation $invitation = null, ?User $user = null): void
     {
-        $sent = Mail::to($address)->send($mail);
+        // The person's own language; else this page's when it is theirs, the installation's when it is
+        // an administrator's or nobody's. An address without an account gets the sender's.
+        $viewer = Auth::id();
+        $locale = $user?->preferredLocale()
+            ?? ($user !== null && $viewer !== null && (string) $viewer !== (string) $user->getKey() ? Locales::installation() : null);
+        $sent = Mail::to($address)->locale($locale)->send($mail);
         if (! $sent instanceof SentMessage) {
             // A mailer that returns nothing (a fake, or a listener that cancelled the send)
             // accepted nothing that feedback could ever be about.

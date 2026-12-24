@@ -149,6 +149,9 @@ final class MinimumSignInTest extends TestCase
         $this->signedIn(self::SINGLE)->get($this->url())->assertForbidden()->assertSee('Your account has no passkey yet.')
             ->assertSee(route('auth-manager.settings.passkeys'));
 
+        $this->signedIn(self::SINGLE)->get($this->url(), ['Accept-Language' => 'es'])->assertForbidden()
+            ->assertSeeText('Tu cuenta aún no tiene una llave de acceso. Añade una, vuelve a abrir')->assertSee('requiere un inicio de sesión más seguro');
+
         // Also when the client asks for the same, which alone would send them back to it with an error.
         $this->signedIn(self::SINGLE)->get($this->url(['acr_values' => self::PASSKEY]))->assertForbidden()->assertSee('Your account has no passkey yet.');
 

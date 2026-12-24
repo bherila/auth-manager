@@ -66,10 +66,10 @@ class InviteCodes
         $plaintext = $chosen ?? ApplicationInviteCode::generate();
         $normalized = ApplicationInviteCode::normalize($plaintext);
         if (preg_match(ApplicationInviteCode::PATTERN, $normalized) !== 1) {
-            throw ValidationException::withMessages(['code' => 'A code is 6 to 32 letters and digits; dashes and spaces are ignored.']);
+            throw ValidationException::withMessages(['code' => __('A code is 6 to 32 letters and digits; dashes and spaces are ignored.')]);
         }
         if ($payload !== null && strlen((string) json_encode($payload)) > self::MAX_PAYLOAD_BYTES) {
-            throw ValidationException::withMessages(['payload' => 'The payload is too large.']);
+            throw ValidationException::withMessages(['payload' => __('The payload is too large.')]);
         }
 
         try {
@@ -97,7 +97,7 @@ class InviteCodes
                 return $code;
             }, 3);
         } catch (UniqueConstraintViolationException) {
-            throw ValidationException::withMessages(['code' => 'That code is taken. Choose another.']);
+            throw ValidationException::withMessages(['code' => __('That code is taken. Choose another.')]);
         }
 
         return ['code' => $code, 'plaintext' => $plaintext];
@@ -319,7 +319,7 @@ class InviteCodes
             $this->reject($request, null);
         }
         if (! AccessInvitationService::mailDelivers()) {
-            throw ValidationException::withMessages(['code' => 'Email is not available right now, so this code cannot be used. Try again later.']);
+            throw ValidationException::withMessages(['code' => __('Email is not available right now, so this code cannot be used. Try again later.')]);
         }
         $this->invitations->createFromCode($request, $code, $application, $email);
 
@@ -345,7 +345,7 @@ class InviteCodes
             'metadata' => $this->viaMetadata($via),
         ]);
 
-        throw ValidationException::withMessages(['code' => 'That code is not valid. Check it and try again.']);
+        throw ValidationException::withMessages(['code' => __('That code is not valid. Check it and try again.')]);
     }
 
     /** @param array<string, mixed> $metadata */

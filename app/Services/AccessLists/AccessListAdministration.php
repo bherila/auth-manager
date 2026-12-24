@@ -112,7 +112,7 @@ class AccessListAdministration
             $digest = hash('sha256', json_encode([$application->getKey(), $actor->getKey(), $entries->map($this->describe(...)), $candidates->modelKeys(), $people], JSON_THROW_ON_ERROR));
             $removed = 0;
             if ($revision !== null) {
-                abort_unless(hash_equals($digest, $revision), 409, 'Sign-in rules changed. Preview cleanup again.');
+                abort_unless(hash_equals($digest, $revision), 409, __('Sign-in rules changed. Preview cleanup again.'));
                 // The universal allow and every deny stay in place. Only direct
                 // markers change. Never repair unrelated grant drift in cleanup.
                 foreach ($candidates->chunk(400) as $batch) {
@@ -147,7 +147,7 @@ class AccessListAdministration
             $users = $this->administrators->lockDirectory();
             $application = RegisteredApplication::query()->where('key', $key)->lockForUpdate()->first();
             if (! $application || $application->key !== $key) {
-                throw ValidationException::withMessages(['application' => 'No registered application has that key.']);
+                throw ValidationException::withMessages(['application' => __('No registered application has that key.')]);
             }
 
             $groupId = $subject = null;
@@ -156,7 +156,7 @@ class AccessListAdministration
                 $people = $users->filter(static fn (User $user): bool => ! $user->trashed()
                     && ((string) $user->getKey() === $value || mb_strtolower((string) $user->email) === mb_strtolower($value)));
                 if ($people->count() !== 1) {
-                    throw ValidationException::withMessages(['person' => 'Specify one existing person by ID or exact email.']);
+                    throw ValidationException::withMessages(['person' => __('Specify one existing person by ID or exact email.')]);
                 }
                 $subject = (int) $people->sole()->getKey();
             } elseif ($selector === 'group') {
@@ -167,13 +167,13 @@ class AccessListAdministration
                 }
                 $matches = $groups->lockForUpdate()->get();
                 if ($matches->count() !== 1) {
-                    throw ValidationException::withMessages(['group' => 'Specify one unambiguous group by ID or name.']);
+                    throw ValidationException::withMessages(['group' => __('Specify one unambiguous group by ID or name.')]);
                 }
                 $groupId = (int) $matches->sole()->getKey();
             } elseif ($selector === 'builtin' && in_array($value, ApplicationAccessEntry::BUILT_IN_PRINCIPALS, true)) {
                 $principal = $value;
             } else {
-                throw ValidationException::withMessages(['builtin' => 'Use everyone, all_users or administrators.']);
+                throw ValidationException::withMessages(['builtin' => __('Use everyone, all_users or administrators.')]);
             }
 
             $this->lists->validateEntry($principal, $verb, $effect, $groupId, $subject);

@@ -5,12 +5,15 @@ use BWH\AuthManager\Http\Middleware\AddSecurityHeaders;
 use BWH\AuthManager\Http\Middleware\ApplicationAccessResponse;
 use BWH\AuthManager\Http\Middleware\AuthenticateBrowserSession;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
+use BWH\AuthManager\Http\Middleware\SetLocale;
 use BWH\AuthManager\Routing\ProviderRoutes;
+use BWH\AuthManager\Support\Locales;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Bootstrap\LoadConfiguration;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 /** @return list<string>|string|null */
 $resolveTrustedProxies = static function (mixed $setting, array $cloudflare): array|string|null {
@@ -57,7 +60,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trimStrings(except: [fn (Request $request): bool => $request->is('api/reconciliation/identity-status', 'api/reconciliation/identity-profile')]);
         $middleware->alias(['auth.session' => AuthenticateBrowserSession::class]);
         $middleware->authenticateSessions();
-        $middleware->appendToGroup('web', EnsureCredentialVersion::class);
+        $middleware->encryptCookies(except: [Locales::COOKIE]);
+        $middleware->appendToGroup('web', [SetLocale::class, EnsureCredentialVersion::class]);
+        // Before sign-in checks and rate limits, whose answers people read too.
+        $middleware->appendToPriorityList(ShareErrorsFromSession::class, SetLocale::class);
         $middleware->redirectGuestsTo(static fn (): string => route('auth-manager.login'));
     })
     ->withExceptions(function (Exceptions $exceptions): void {

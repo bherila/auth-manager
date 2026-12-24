@@ -268,7 +268,7 @@ class FederatedSignInTest extends TestCase
         $this->assertGuest();
         $this->assertSame(0, LinkedIdentity::query()->count());
         $this->get('/login')->assertOk()
-            ->assertSee("isn't linked to an account here yet", false)
+            ->assertSee("isn't linked to an account here yet")
             ->assertSee('id="password-login-form"', false);
 
         $this->post('/login', ['email' => $person->email, 'password' => 'password'])
@@ -357,7 +357,7 @@ class FederatedSignInTest extends TestCase
         [$state] = $this->startFlow('person@'.self::DOMAIN);
         $this->upstreamCallback($state)->assertRedirect('/login');
         $this->post('/login/federation/link/cancel')->assertRedirect('/login');
-        $this->get('/login')->assertDontSee("isn't linked to an account here yet", false);
+        $this->get('/login')->assertDontSee("isn't linked to an account here yet");
 
         $this->post('/login', ['email' => $person->email, 'password' => 'password'])->assertRedirect($consent);
         $this->assertSame(0, LinkedIdentity::query()->count());
@@ -674,7 +674,7 @@ class FederatedSignInTest extends TestCase
         config(['auth-manager.federation.allowed_issuers' => ['https://other-id.example.test']]);
 
         $this->post('/login/continue', ['email' => 'person@'.self::DOMAIN])->assertRedirect('/login');
-        $this->get('/login')->assertSee("Kinship Directory isn't available right now.", false)->assertDontSee('id="federation-start-form"', false);
+        $this->get('/login')->assertSee("Kinship Directory isn't available right now.")->assertDontSee('id="federation-start-form"', false);
         $this->post('/login/federation/start')->assertRedirect('/login')->assertSessionHasErrors('email');
 
         // A provider naming this instance's own issuer is refused as a second hop.

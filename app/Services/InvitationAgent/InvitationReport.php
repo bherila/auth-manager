@@ -13,7 +13,7 @@ final class InvitationReport
     {
         $admissions = ApplicationAdmission::query()->where('registered_application_id', $application->getKey())
             ->orderBy('id')->limit(5001)->get();
-        abort_if($admissions->count() > 5000, 422, 'This directory is too large for the interactive tree.');
+        abort_if($admissions->count() > 5000, 422, __('This directory is too large for the interactive tree.'));
         $ids = $admissions->pluck('subject')->merge($admissions->pluck('invited_by'))->filter()->unique();
         $people = User::query()->whereIntegerInRaw('id', $ids->all())->orderBy('id')->get(['id', 'name']);
         $byId = $people->keyBy('id');

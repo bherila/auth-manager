@@ -60,7 +60,7 @@ class ApplicationSignUpTest extends TestCase
         config(['app.name' => '  synthetic APPLICATION ']);
 
         $this->get(self::PAGE)->assertOk()
-            ->assertSee("Enter your email address and we'll send you a link to finish signing up.", false)
+            ->assertSee("Enter your email address and we'll send you a link to finish signing up.")
             ->assertDontSee('for sign-in.');
         foreach ([true, false] as $registration) {
             $this->assertStringNotContainsString('for sign-in.', (new AccessInvitationMail('Synthetic Application', 'https://example.test/l', 3, $registration))->render());

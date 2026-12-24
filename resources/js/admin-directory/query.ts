@@ -1,3 +1,5 @@
+import { t, tn } from '../lib/i18n.ts';
+
 /**
  * The directory page's address state: which people the list shows and who is open. It lives
  * in the query string so a relying application can link to one person, and a reload or a
@@ -74,11 +76,10 @@ export function listQueryString(query: DirectoryQuery, perPage: number): string 
 /** "1–50 of 1,234 people", or "No people match" for an empty page. */
 export function rangeLabel(pagination: Pagination, shown: number): string {
   if (pagination.total === 0 || shown === 0) {
-    return 'No people match';
+    return t('No people match');
   }
   const first = (pagination.page - 1) * pagination.per_page + 1;
   const last = first + shown - 1;
-  const total = pagination.total.toLocaleString('en-US');
 
-  return `${first.toLocaleString('en-US')}–${last.toLocaleString('en-US')} of ${total} ${pagination.total === 1 ? 'person' : 'people'}`;
+  return tn(pagination.total, ':first–:last of :count person|:first–:last of :count people', { first, last });
 }

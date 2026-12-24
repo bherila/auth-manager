@@ -1,9 +1,9 @@
-An administrator at {!! $serviceName !!} started viewing {!! $applicationName !!} as you on {!! $startedAt !!}.
+{!! __('An administrator at :service started viewing :application as you on :time.', ['service' => $serviceName, 'application' => $applicationName, 'time' => \BWH\AuthManager\Support\Locales::dateTime($startedAt)]) !!}
 
-The reason they gave:
+{!! __('The reason they gave:') !!}
 
 {!! $reason !!}
 
-While it lasted they could see the application as you see it. It ends by itself within an hour. Nothing about your password, passkeys or sign-in was changed.
+{!! __('While it lasted they could see the application as you see it. It ends by itself within an hour. Nothing about your password, passkeys or sign-in was changed.') !!}
 
-If this was unexpected, contact your administrator.
+{!! __('If this was unexpected, contact your administrator.') !!}

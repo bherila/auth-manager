@@ -1,11 +1,11 @@
 <x-mail::message>
-# Confirm your email address
+# {{ __('Confirm your email address') }}
 
-An account at {{ $serviceName }} uses this email address. Some applications that sign you in with {{ $serviceName }} need to know the address is yours before they let you in.
+{{ __('An account at :service uses this email address. Some applications that sign you in with :service need to know the address is yours before they let you in.', ['service' => $serviceName]) }}
 
 <x-mail::button :url="$link">
-Confirm my email address
+{{ __('Confirm my email address') }}
 </x-mail::button>
 
-The link expires in {{ $expiresInDays }} days. If you weren't expecting this, you can ignore this email.
+{{ __("The link expires in :duration. If you weren't expecting this, you can ignore this email.", ['duration' => \BWH\AuthManager\Support\Duration::days($expiresInDays)]) }}
 </x-mail::message>

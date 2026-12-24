@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-accent="{{ app(\BWH\AuthManager\Support\DeploymentBranding::class)->accent()->value }}">
+<html lang="{{ \BWH\AuthManager\Support\Locales::tag() }}" dir="{{ \BWH\AuthManager\Support\Locales::direction() }}" data-accent="{{ app(\BWH\AuthManager\Support\DeploymentBranding::class)->accent()->value }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -14,7 +14,8 @@
     <title>{!! $pageTitle !!}{{ $branding->enabled() && $pageTitle !== e(config('app.name')) ? ' — '.config('app.name') : '' }}</title>
     @include('layouts.theme-init')
     @stack('head')
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    {{-- The page's sentences for its scripts, ahead of them (resources/js/lib/i18n.ts). English needs none. --}}
+    @vite(array_values(array_filter(['resources/css/app.css', app()->getLocale() === 'en' ? null : 'resources/js/messages/'.app()->getLocale().'.js', 'resources/js/app.js'])))
     @if ($favicon = $branding->asset('favicon'))
         <link rel="icon" href="{{ $favicon }}" />
     @endif
@@ -26,13 +27,16 @@
         <link rel="stylesheet" href="{{ $stylesheet }}" />
     @endif
 </head>
-<body class="bg-background text-foreground min-h-screen antialiased {{ $branding->enabled() ? 'provider-branded' : '' }}">
+<body class="bg-background text-foreground flex min-h-screen flex-col antialiased {{ $branding->enabled() ? 'provider-branded' : '' }}">
     @if ($branding->enabled() && ! $__env->hasSection('navigation-brand'))
         <header class="provider-brand flex min-h-24 items-center justify-center gap-3 px-4 py-5">
             <x-deployment-brand />
         </header>
     @endif
     @yield('content')
+    @unless ($__env->hasSection('navigation-brand'))
+        <footer class="mt-auto px-4 pt-2 pb-6"><x-language-picker /></footer>
+    @endunless
     @stack('scripts')
 </body>
 </html>

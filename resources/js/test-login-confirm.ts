@@ -1,3 +1,5 @@
+import { t, tn } from '@/lib/i18n';
+
 // Fragment credentials never enter query strings, referrers, storage or DOM attributes.
 const ticket = new URLSearchParams(location.hash.slice(1)).get('ticket');
 history.replaceState(null, '', location.pathname);
@@ -12,20 +14,20 @@ async function post(url: string): Promise<Record<string, unknown>> {
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf ?? '' },
         body: JSON.stringify({ ticket }),
     });
-    if (!response.ok) throw new Error('Synthetic sign-in expired. Return to the application to start again.');
+    if (!response.ok) throw new Error('Synthetic sign-in expired');
     return await response.json() as Record<string, unknown>;
 }
 
 if (root && status && button && csrf) {
     const fail = (): void => {
-        status.textContent = 'Synthetic sign-in expired. Return to the application to start again.';
+        status.textContent = t('Synthetic sign-in expired. Return to the application to start again.');
         button.disabled = true;
     };
     if (!ticket || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) fail();
     else void post(root.dataset.preview ?? '').then((data) => {
         if (typeof data.name !== 'string' || typeof data.application !== 'string'
             || typeof data.expires_in !== 'number' || data.expires_in < 1) throw new Error('Invalid preview');
-        const question = `Sign in as ${data.name} to ${data.application}?`;
+        const question = t('Sign in as :name to :application?', { name: data.name, application: data.application });
         // Counted from the server's answer, not the browser clock; the server still decides.
         const deadline = performance.now() + data.expires_in * 1000;
         const tick = (): void => {
@@ -35,7 +37,7 @@ if (root && status && button && csrf) {
                 fail();
                 return;
             }
-            status.textContent = `${question} This link expires in ${left} second${left === 1 ? '' : 's'}.`;
+            status.textContent = `${question} ${tn(left, 'This link expires in :count second.|This link expires in :count seconds.')}`;
         };
         const timer = window.setInterval(tick, 1000);
         tick();
@@ -50,5 +52,3 @@ if (root && status && button && csrf) {
         }, { once: true });
     }).catch(fail);
 }
-
-export {};

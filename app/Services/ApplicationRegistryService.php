@@ -36,7 +36,7 @@ class ApplicationRegistryService
                 $clients = PassportClient::query()->whereKey($clientIds)->orderBy('id')->lockForUpdate()->get();
                 if ($clients->count() !== count($clientIds)
                     || $clients->contains(fn (PassportClient $client): bool => ! $this->staticClients->eligible($client))) {
-                    throw ValidationException::withMessages(['client_ids' => 'Select only active static authorization-code clients registered in this provider.']);
+                    throw ValidationException::withMessages(['client_ids' => __('Select only active static authorization-code clients registered in this provider.')]);
                 }
 
                 $record = $application === null
@@ -72,7 +72,7 @@ class ApplicationRegistryService
                 return $record->load('clients');
             });
         } catch (UniqueConstraintViolationException) {
-            throw ValidationException::withMessages(['application' => 'The application key or OAuth client mapping is already registered.']);
+            throw ValidationException::withMessages(['application' => __('The application key or OAuth client mapping is already registered.')]);
         }
     }
 }

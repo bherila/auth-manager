@@ -123,7 +123,7 @@ class FederatedSignInController extends Controller
             $this->signIn->reset($request);
 
             return redirect()->route('auth-manager.login')
-                ->withErrors(['email' => 'Enter your email address again to continue.']);
+                ->withErrors(['email' => __('Enter your email address again to continue.')]);
         }
 
         return $this->startFor($request, $rule);
@@ -142,7 +142,7 @@ class FederatedSignInController extends Controller
         if ($flow === null || ! $this->signIn->usable($provider) || ($flow['reauthenticate'] && $request->user() === null)) {
             $this->auditLoginFailed($request, null, null, 'Federated sign-in has no pending flow', 'federated');
 
-            return $this->failed('That sign-in expired or was already used. Start again.');
+            return $this->failed(__('That sign-in expired or was already used. Start again.'));
         }
         $this->restoreIntended($request, $flow['intended']);
         $request->session()->put(EnforceAuthenticationRequest::SESSION_KEY, $flow['pending']);
@@ -157,24 +157,24 @@ class FederatedSignInController extends Controller
             $this->auditLoginFailed($request, null, null, 'Federated sign-in refused: '.$rejected->reason->value, 'federated');
 
             return $this->failed(match ($rejected->reason) {
-                OAuthCallbackFailure::AuthorizationDenied => "Sign-in with {$provider->display_name} was cancelled.",
-                OAuthCallbackFailure::AuthenticationRequirementUnmet => "{$provider->display_name} didn't confirm that you just signed in there. Sign out of it, then start again. If that doesn't help, ask an administrator.",
-                default => "We couldn't complete sign-in with {$provider->display_name}. Start again.",
+                OAuthCallbackFailure::AuthorizationDenied => __('Sign-in with :provider was cancelled.', ['provider' => $provider->display_name]),
+                OAuthCallbackFailure::AuthenticationRequirementUnmet => __(":provider didn't confirm that you just signed in there. Sign out of it, then start again. If that doesn't help, ask an administrator.", ['provider' => $provider->display_name]),
+                default => __("We couldn't complete sign-in with :provider. Start again.", ['provider' => $provider->display_name]),
             });
         } catch (ConnectionException|HttpExceptionInterface $failure) {
             if ($failure instanceof ConnectionException || $failure->getStatusCode() === 503
                 || ($failure instanceof OAuthTokenRequestFailed && ! $failure->definitive)) {
                 $this->auditLoginFailed($request, null, null, 'Federated sign-in failed: upstream unavailable', 'federated');
-                throw new ServiceUnavailableHttpException(60, 'The identity provider is temporarily unavailable.');
+                throw new ServiceUnavailableHttpException(60, __('The identity provider is temporarily unavailable.'));
             }
             if ($failure->getStatusCode() === 502 && ! $failure instanceof OAuthTokenRequestFailed) {
                 $this->auditLoginFailed($request, null, null, 'Federated sign-in failed: upstream returned no usable account', 'federated');
 
-                return $this->failed("{$provider->display_name} didn't return a usable account. It may have no email address. Ask an administrator.");
+                return $this->failed(__(":provider didn't return a usable account. It may have no email address. Ask an administrator.", ['provider' => $provider->display_name]));
             }
             $this->auditLoginFailed($request, null, null, 'Federated sign-in failed: upstream refused', 'federated');
 
-            return $this->failed("We couldn't complete sign-in with {$provider->display_name}. Start again.");
+            return $this->failed(__("We couldn't complete sign-in with :provider. Start again.", ['provider' => $provider->display_name]));
         }
 
         return $this->complete($request, $provider, $result, $flow['intended'], $flow['rule_id']);
@@ -201,10 +201,10 @@ class FederatedSignInController extends Controller
 
     private function startFor(Request $request, SignInRule $rule): RedirectResponse
     {
-        $name = $rule->provider?->display_name ?? 'The identity provider';
+        $name = $rule->provider?->display_name ?? __('The identity provider');
         if (! $this->signIn->usable($rule->provider)) {
             return redirect()->route('auth-manager.login')
-                ->withErrors(['email' => "{$name} isn't available right now. Use another way to sign in."]);
+                ->withErrors(['email' => __(":provider isn't available right now. Use another way to sign in.", ['provider' => $name])]);
         }
         try {
             return $this->signIn->start($request, $rule);
@@ -214,8 +214,8 @@ class FederatedSignInController extends Controller
             }
 
             return redirect()->route('auth-manager.login')->withErrors(['email' => $refused->getStatusCode() === 429
-                ? 'Too many sign-in attempts. Please try again in a minute.'
-                : "{$name} isn't available right now. Use another way to sign in."]);
+                ? __('Too many sign-in attempts. Please try again in a minute.')
+                : __(":provider isn't available right now. Use another way to sign in.", ['provider' => $name])]);
         }
     }
 
@@ -231,14 +231,14 @@ class FederatedSignInController extends Controller
         if ($refused !== null) {
             $this->auditLoginFailed($request, null, null, $refused->audit, 'federated');
 
-            return $this->failed($refused->message ?? "We couldn't complete sign-in with {$provider->display_name}. Start again.");
+            return $this->failed($refused->message ?? __("We couldn't complete sign-in with :provider. Start again.", ['provider' => $provider->display_name]));
         }
 
         $link = $this->links->activeLink($provider, $issuer, $subject);
         $current = $request->user();
         if ($current instanceof User && (! $link instanceof LinkedIdentity || (string) $link->user_id !== (string) $current->getKey())) {
             $this->auditLoginFailed($request, $current, null, 'Federated reauthentication returned a different account', 'federated');
-            abort(403, 'Sign in again with the same account.');
+            abort(403, __('Sign in again with the same account.'));
         }
         if ($link instanceof LinkedIdentity) {
             // Checked again under the locks unlinking takes: a link retired in between signs nobody in.
@@ -246,12 +246,12 @@ class FederatedSignInController extends Controller
             if (! $user instanceof User || ($current instanceof User && ! $current->is($user))) {
                 $this->auditLoginFailed($request, null, null, 'Federated sign-in through a retired link', 'federated');
 
-                return $this->failed("This {$provider->display_name} account can't sign in here. Ask an administrator.");
+                return $this->failed(__("This :provider account can't sign in here. Ask an administrator.", ['provider' => $provider->display_name]));
             }
             if (! $user->canLogin()) {
                 $this->auditLoginFailed($request, $user, null, 'Account disabled', 'federated');
 
-                return $this->failed('Your account is disabled. Please contact an administrator.');
+                return $this->failed(__('Your account is disabled. Please contact an administrator.'));
             }
 
             return $this->signInAs($request, $user, $provider);
@@ -261,7 +261,7 @@ class FederatedSignInController extends Controller
         if ($this->links->claimed($issuer, $subject)) {
             $this->auditLoginFailed($request, null, null, 'Federated sign-in through a retired link', 'federated');
 
-            return $this->failed("This {$provider->display_name} account can't sign in here. Ask an administrator.");
+            return $this->failed(__("This :provider account can't sign in here. Ask an administrator.", ['provider' => $provider->display_name]));
         }
 
         // Never linked automatically: the person may sign in here and link it themselves.

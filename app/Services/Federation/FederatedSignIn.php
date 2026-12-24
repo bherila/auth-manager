@@ -195,7 +195,7 @@ final class FederatedSignIn
         abort_unless($provider instanceof IdentityProvider, 404);
         $intended = $request->session()->get('url.intended');
         $intended = is_string($intended) && $intended !== '' ? $intended : null;
-        abort_if($this->upstreamHop($intended), 403, 'Only one upstream sign-in is supported.');
+        abort_if($this->upstreamHop($intended), 403, __('Only one upstream sign-in is supported.'));
 
         $pending = $request->session()->get(EnforceAuthenticationRequest::SESSION_KEY);
         $user = $request->user();
@@ -214,7 +214,7 @@ final class FederatedSignIn
                 : $client->redirectForSignIn($request, $requirement);
         } catch (HttpExceptionInterface $failure) {
             if ($failure->getStatusCode() === 503) {
-                throw new ServiceUnavailableHttpException(60, 'The identity provider is temporarily unavailable.');
+                throw new ServiceUnavailableHttpException(60, __('The identity provider is temporarily unavailable.'));
             }
             throw $failure;
         }

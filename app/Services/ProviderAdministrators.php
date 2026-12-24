@@ -42,15 +42,15 @@ final class ProviderAdministrators
     public function actor(Collection $users, User $actor, Request $request, bool $recent = false): User
     {
         $locked = $users->first(static fn (User $user): bool => $user->getKey() === $actor->getKey());
-        abort_unless($locked instanceof User && $locked->canLogin() && $locked->hasRole('admin'), 403, 'Active provider-administrator authority is required.');
-        abort_unless((int) $actor->credential_version === (int) $locked->credential_version, 409, 'Your provider authority changed. Reload and sign in again.');
+        abort_unless($locked instanceof User && $locked->canLogin() && $locked->hasRole('admin'), 403, __('Active provider-administrator authority is required.'));
+        abort_unless((int) $actor->credential_version === (int) $locked->credential_version, 409, __('Your provider authority changed. Reload and sign in again.'));
         if ($request->hasSession()) {
             $version = $request->session()->get(EnsureCredentialVersion::SESSION_KEY);
-            abort_unless($version === (int) $locked->credential_version, 409, 'Your session changed. Reload and sign in again.');
+            abort_unless($version === (int) $locked->credential_version, 409, __('Your session changed. Reload and sign in again.'));
         }
         if ($recent) {
             if ($this->freshUntil($request, $locked) === null) {
-                FreshSignIn::refuse(FreshSignIn::ADMIN, 'Sign in again before changing provider-administrator authority.');
+                FreshSignIn::refuse(FreshSignIn::ADMIN, __('Sign in again before changing provider-administrator authority.'));
             }
         }
 
@@ -104,7 +104,10 @@ final class ProviderAdministrators
         return $locked;
     }
 
-    /** @param Collection<int, User> $users */
+    /**
+     * @param  Collection<int, User>  $users
+     * @param  'demoted'|'disabled'|'deleted'  $action
+     */
     public function preserveRecoveryAdministrator(Collection $users, User $target, string $action): void
     {
         // While a required sign-in rule exists, one designated emergency-access administrator must
@@ -112,7 +115,11 @@ final class ProviderAdministrators
         app(EmergencyAccessGuard::class)->preserve($users, $target, $action);
         if ($target->canLogin() && $target->hasRole('admin')
             && $users->filter(static fn (User $user): bool => $user->canLogin() && $user->hasRole('admin'))->count() <= 1) {
-            throw ValidationException::withMessages(['user' => "The last active provider administrator cannot be {$action}."]);
+            throw ValidationException::withMessages(['user' => match ($action) {
+                'demoted' => __('The last active provider administrator cannot be demoted.'),
+                'disabled' => __('The last active provider administrator cannot be disabled.'),
+                default => __('The last active provider administrator cannot be deleted.'),
+            }]);
         }
     }
 
@@ -126,7 +133,7 @@ final class ProviderAdministrators
 
     public function expectRevision(User $user, ?string $expected): void
     {
-        abort_unless($expected === null || hash_equals($this->revision($user), $expected), 409, 'This directory account changed. Reload its current state before trying again.');
+        abort_unless($expected === null || hash_equals($this->revision($user), $expected), 409, __('This directory account changed. Reload its current state before trying again.'));
     }
 
     /** Call while the target row is locked, after applying its new role list. */

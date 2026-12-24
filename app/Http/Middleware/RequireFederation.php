@@ -19,7 +19,7 @@ class RequireFederation
 
         // Check before a sign-in can append new events to a restored audit log.
         if ($request->routeIs('*login.continue', '*login.federation.start', '*login.federation.callback')) {
-            abort_unless(app(RecoveryHighWater::class)->current(), 503, 'Directory recovery is required.', ['Retry-After' => '60']);
+            abort_unless(app(RecoveryHighWater::class)->current(), 503, __('Directory recovery is required.'), ['Retry-After' => '60']);
         }
 
         return $next($request);

@@ -83,13 +83,13 @@ final class InstanceConnections
         }
         // Everything it signs says it comes from the issuer it names, so that is the address to use.
         if ($instance['issuer'] !== $issuer) {
-            throw ValidationException::withMessages(['issuer' => 'That instance calls itself '.mb_substr($instance['issuer'], 0, 255).'. Enter that address instead.']);
+            throw ValidationException::withMessages(['issuer' => __('That instance calls itself :issuer. Enter that address instead.', ['issuer' => mb_substr($instance['issuer'], 0, 255)])]);
         }
 
         $key = $existing->key ?? $this->newProviderKey($issuer);
         $callback = str_replace('{key}', $key, FederatedSignIn::callbackTemplate());
         if (! str_starts_with($callback, $this->limits->localIssuer().'/')) {
-            throw ValidationException::withMessages(['issuer' => 'This site is open at an address other than its issuer, '.$this->limits->localIssuer().'. Open it there and try again.']);
+            throw ValidationException::withMessages(['issuer' => __('This site is open at an address other than its issuer, :issuer. Open it there and try again.', ['issuer' => $this->limits->localIssuer()])]);
         }
         $opened = $this->ask($issuer, 'connections', [
             'issuer' => $this->limits->localIssuer(),
@@ -148,10 +148,10 @@ final class InstanceConnections
                     $connection = $this->pending($actor, $id);
                     $existing = $this->provider($connection['issuer']);
                     if ($connection['reconnect'] ? $existing?->key !== $connection['key'] : $existing !== null) {
-                        throw ValidationException::withMessages(['issuer' => 'The identity providers here changed since this connection started. Start again.']);
+                        throw ValidationException::withMessages(['issuer' => __('The identity providers here changed since this connection started. Start again.')]);
                     }
                     if ($existing === null && $rule === null) {
-                        throw ValidationException::withMessages(['domain' => 'Enter the domain whose people sign in there.']);
+                        throw ValidationException::withMessages(['domain' => __('Enter the domain whose people sign in there.')]);
                     }
                     $created = $this->collect($http, $actor, $connection, $existing, $rule);
                     $this->cancel($actor, $id);
@@ -159,7 +159,7 @@ final class InstanceConnections
                     return $created;
                 });
         } catch (LockTimeoutException) {
-            throw ValidationException::withMessages(['issuer' => 'This instance is being connected in another window. Wait a minute, then try again.']);
+            throw ValidationException::withMessages(['issuer' => __('This instance is being connected in another window. Wait a minute, then try again.')]);
         }
     }
 
@@ -243,18 +243,18 @@ final class InstanceConnections
         $url = $issuer.'/api/federation/'.$path;
         $request = $this->limits->outbound(Http::acceptJson()->withoutRedirecting()->connectTimeout(5)->timeout(10), $url, $issuer);
         if ($request === null) {
-            throw ValidationException::withMessages(['issuer' => 'That address was not found on the public internet. Check it. For an instance on a private network, list it in AUTH_MANAGER_FEDERATION_ISSUERS on this server.']);
+            throw ValidationException::withMessages(['issuer' => __('That address was not found on the public internet. Check it. For an instance on a private network, list it in AUTH_MANAGER_FEDERATION_ISSUERS on this server.')]);
         }
         try {
             $response = $body === null ? $request->get($url) : $request->asJson()->post($url, $body);
         } catch (ConnectionException) {
-            throw ValidationException::withMessages(['issuer' => 'That address did not answer. Check it, then try again.']);
+            throw ValidationException::withMessages(['issuer' => __('That address did not answer. Check it, then try again.')]);
         }
         if ($response->status() === 429 || $response->serverError()) {
-            throw ValidationException::withMessages(['issuer' => 'The other instance is busy or unavailable. Wait a minute, then try again.']);
+            throw ValidationException::withMessages(['issuer' => __('The other instance is busy or unavailable. Wait a minute, then try again.')]);
         }
         if ($response->status() === 409) {
-            throw ValidationException::withMessages(['issuer' => 'The other side has not approved this connection, or the approval expired. Start again.']);
+            throw ValidationException::withMessages(['issuer' => __('The other side has not approved this connection, or the approval expired. Start again.')]);
         }
 
         return $response->successful() ? $response : $this->unanswered();
@@ -268,7 +268,7 @@ final class InstanceConnections
 
     private function unanswered(): never
     {
-        throw ValidationException::withMessages(['issuer' => 'That address did not answer as an Auth Manager that takes connections. Check it, and that federation is on there (AUTH_MANAGER_FEDERATION_ENABLED).']);
+        throw ValidationException::withMessages(['issuer' => __('That address did not answer as an Auth Manager that takes connections. Check it, and that federation is on there (AUTH_MANAGER_FEDERATION_ENABLED).')]);
     }
 
     private function newProviderKey(string $issuer): string
@@ -289,9 +289,9 @@ final class InstanceConnections
     /** @return Connection */
     private function pending(User $actor, string $id): array
     {
-        $connection = $this->read($actor->getKey()) ?? throw ValidationException::withMessages(['issuer' => 'No connection is in progress. Start again.']);
+        $connection = $this->read($actor->getKey()) ?? throw ValidationException::withMessages(['issuer' => __('No connection is in progress. Start again.')]);
         if ($connection['id'] !== $id) {
-            throw ValidationException::withMessages(['issuer' => 'You started another connection since, in another tab or window. Reload this page to see it.']);
+            throw ValidationException::withMessages(['issuer' => __('You started another connection since, in another tab or window. Reload this page to see it.')]);
         }
 
         return $connection;

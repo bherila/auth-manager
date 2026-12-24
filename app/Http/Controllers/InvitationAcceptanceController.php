@@ -84,9 +84,9 @@ class InvitationAcceptanceController extends Controller
 
         return match ($outcome) {
             InvitationAddressVerification::SENT => $back->with('invitation_code_sent', true),
-            'mail_unavailable', 'delivery_failed' => $back->with('invitation_error', 'The code could not be sent, so the account cannot be created right now. Try again later, or contact the person who invited you.'),
-            'rate_limited', 'send_limit' => $back->with('invitation_error', 'Too many codes have been sent for this invitation. Try again later, or ask the person who invited you to send it again.'),
-            default => $back->with('invitation_error', 'The invitation could not be accepted as it was. Review it and try again.'),
+            'mail_unavailable', 'delivery_failed' => $back->with('invitation_error', __('The code could not be sent, so the account cannot be created right now. Try again later, or contact the person who invited you.')),
+            'rate_limited', 'send_limit' => $back->with('invitation_error', __('Too many codes have been sent for this invitation. Try again later, or ask the person who invited you to send it again.')),
+            default => $back->with('invitation_error', __('The invitation could not be accepted as it was. Review it and try again.')),
         };
     }
 
@@ -105,7 +105,7 @@ class InvitationAcceptanceController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'password' => ['required', 'string', 'min:'.config('auth-manager.password_min_length'), 'max:72', static function (string $attribute, mixed $value, Closure $fail): void {
                 if (is_string($value) && strlen($value) > 72) {
-                    $fail('The password must use at most 72 UTF-8 bytes.');
+                    $fail(__('The password must use at most 72 UTF-8 bytes.'));
                 }
             }, 'confirmed'],
             // Any string: a malformed code is a wrong one, and counts as an attempt.
@@ -117,14 +117,14 @@ class InvitationAcceptanceController extends Controller
                 $newAccount === null ? null : ['name' => $newAccount['name'], 'password' => $newAccount['password'], 'code' => $newAccount['code'] ?? null]);
         } catch (InvitationCodeRejected $rejected) {
             return redirect()->route('auth-manager.invitations.show', ['token' => $token])->withInput($request->only('name'))->withErrors(['code' => match ($rejected->reason) {
-                'incorrect' => 'That code is not right. Check the most recent email and try again.',
-                'expired' => 'That code has expired. Send a new one.',
-                'exhausted' => 'Too many incorrect codes. Send a new one.',
-                default => 'Send a code to your email address first, then enter it here.',
+                'incorrect' => __('That code is not right. Check the most recent email and try again.'),
+                'expired' => __('That code has expired. Send a new one.'),
+                'exhausted' => __('Too many incorrect codes. Send a new one.'),
+                default => __('Send a code to your email address first, then enter it here.'),
             }]);
         } catch (InvitationUnavailable) {
             return redirect()->route('auth-manager.invitations.show', ['token' => $token])
-                ->with('invitation_error', 'The invitation could not be accepted as it was. Review it and try again.');
+                ->with('invitation_error', __('The invitation could not be accepted as it was. Review it and try again.'));
         }
         if ($created) {
             Auth::login($person);

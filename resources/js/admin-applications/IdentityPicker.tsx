@@ -5,6 +5,7 @@ import type { AccessGroup, DirectoryResponse } from '@/admin-directory/types';
 import { Input } from '@/components/ui/input';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
+import { t } from '@/lib/i18n';
 
 import { PrincipalIcon } from './PrincipalIcon';
 import type { Principal } from './types';
@@ -26,9 +27,9 @@ interface IdentityPickerProps {
 }
 
 const BUILT_IN_HINTS: Record<string, string> = {
-  everyone: 'Every account, and people without one',
-  all_users: 'Every account except test logins',
-  administrators: 'Provider administrators',
+  everyone: t('Every account, and people without one'),
+  all_users: t('Every account except test logins'),
+  administrators: t('Provider administrators'),
 };
 
 /**
@@ -111,30 +112,30 @@ export function IdentityPicker({ groups, builtIns = [], exclude = [], unavailabl
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label htmlFor={`${id}-input`} className="text-sm font-medium">{label}</label>
-        <div role="radiogroup" aria-label="Find" className="bg-muted flex rounded-md p-0.5 text-xs">
+        <div role="group" aria-label={t('Find')} className="bg-muted flex rounded-md p-0.5 text-xs">
           {(['all', 'people', 'groups'] as Scope[]).map((value) => (
-            <button key={value} type="button" role="radio" aria-checked={scope === value} onClick={() => setScope(value)}
+            <button key={value} type="button" aria-pressed={scope === value} onClick={() => setScope(value)}
               className={`rounded px-2 py-1 font-medium ${scope === value ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
-              {value === 'all' ? 'People and groups' : value === 'people' ? 'People' : 'Groups'}
+              {value === 'all' ? t('People and groups') : value === 'people' ? t('People') : t('Groups')}
             </button>
           ))}
         </div>
       </div>
       <div className="relative">
-        <Search className="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4" aria-hidden="true" />
-        <Input id={`${id}-input`} className="pl-8" role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list"
+        <Search className="text-muted-foreground pointer-events-none absolute top-2.5 start-2.5 size-4" aria-hidden="true" />
+        <Input id={`${id}-input`} className="ps-8" role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list"
           aria-activedescendant={open && results[active] !== undefined ? `${id}-option-${active}` : undefined}
           autoComplete="off" autoFocus={autoFocus} value={text}
-          placeholder={scope === 'groups' ? 'Group name' : scope === 'people' ? 'Name or email' : 'Name, email or group'}
+          placeholder={scope === 'groups' ? t('Group name') : scope === 'people' ? t('Name or email') : t('Name, email or group')}
           onChange={(event) => { setText(event.target.value); setOpen(true); }}
           onFocus={() => setOpen(true)}
           onBlur={() => window.setTimeout(() => setOpen(false), 150)}
           onKeyDown={onKey} />
         {open ? (
           <ul id={listId} role="listbox" aria-label={label}
-            className="bg-popover border-border absolute top-full right-0 left-0 z-30 mt-1 max-h-80 overflow-y-auto rounded-md border p-1 shadow-lg">
+            className="bg-popover border-border absolute top-full inset-x-0 z-30 mt-1 max-h-80 overflow-y-auto rounded-md border p-1 shadow-lg">
             {results.map((principal, index) => {
-              const reason = exclude.includes(principalKey(principal)) ? 'already listed' : unavailable[principalKey(principal)];
+              const reason = exclude.includes(principalKey(principal)) ? t('already listed') : unavailable[principalKey(principal)];
               const taken = reason !== undefined;
 
               return (
@@ -145,7 +146,7 @@ export function IdentityPicker({ groups, builtIns = [], exclude = [], unavailabl
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{principalName(principal)}</span>
                     <span className="text-muted-foreground block truncate text-xs">
-                      {principal.kind === 'person' ? principal.email : principal.kind === 'group' ? 'Group' : BUILT_IN_HINTS[principal.kind]}
+                      {principal.kind === 'person' ? principal.email : principal.kind === 'group' ? t('Group') : BUILT_IN_HINTS[principal.kind]}
                       {taken ? ` · ${reason}` : ''}
                     </span>
                   </span>
@@ -153,8 +154,8 @@ export function IdentityPicker({ groups, builtIns = [], exclude = [], unavailabl
               );
             })}
             {results.length === 0 ? (
-              <li className="text-muted-foreground px-2 py-2 text-sm">
-                {searching ? 'Searching…' : scope !== 'groups' && text.trim().length < 2 ? 'Type two letters to find people.' : 'Nothing matches.'}
+              <li role="option" aria-selected={false} aria-disabled="true" className="text-muted-foreground px-2 py-2 text-sm">
+                {searching ? t('Searching…') : scope !== 'groups' && text.trim().length < 2 ? t('Type two letters to find people.') : t('Nothing matches.')}
               </li>
             ) : null}
           </ul>

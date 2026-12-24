@@ -194,6 +194,8 @@ the duration of the request, and restores them afterwards:
   `auth_manager_session`, its path is `/<prefix>`, and it is host-only. The cookie
   jar's default path matches, so remember-me cookies are scoped too. Sessions on the
   database driver live in the prefixed `sessions` table.
+- **Language:** the provider reads the host's plain-text `locale` cookie and writes the same one
+  ([languages](localization.md)). The rest of the host's configuration is untouched.
 - **CSRF:** the group runs its own `ValidateCsrfToken` against Auth Manager's session.
   It doesn't set an `XSRF-TOKEN` cookie, so it never shadows the host's. Pages send
   the token from the `csrf-token` meta tag.

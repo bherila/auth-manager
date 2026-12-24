@@ -1,3 +1,5 @@
+import { formatDate, t } from '../lib/i18n.ts';
+
 /** One value a provider type asks for, as the server declares and validates it. */
 export interface ProviderField {
   name: string;
@@ -93,18 +95,22 @@ export function secretExpiresSoon(date: string, now = Date.now()): boolean {
 
 /** When a client secret stops working and what to do about it. Its last day is counted in UTC. */
 export function secretExpiry(date: string, now = Date.now()): string {
+  const shown = { date: formatDate(date + 'T00:00:00Z', { dateStyle: 'medium', timeZone: 'UTC' }) };
   if (date < new Date(now).toISOString().slice(0, 10)) {
-    return `Client secret expired on ${date}. People can't sign in until it is replaced. Then set the new date here.`;
+    return t("Client secret expired on :date. People can't sign in until it is replaced. Then set the new date here.", shown);
   }
-  return `Client secret expires on ${date}` + (secretExpiresSoon(date, now) ? ". Create a new one at the provider before then, or people can't sign in." : '');
+  return secretExpiresSoon(date, now)
+    ? t("Client secret expires on :date. Create a new one at the provider before then, or people can't sign in.", shown)
+    : t('Client secret expires on :date', shown);
 }
 
 /** Why an enabled provider can't sign anyone in for want of its client secret, or null when it has one. */
 export function secretMissing(reference: string | null, configured: boolean, stored = false): string | null {
   if (configured) return null;
-  if (stored) return "The secret from connecting can't be read, probably because the application key changed. Reconnect it, or choose a secret reference.";
-  return (reference ? `This deployment has no secret named ${reference}` : 'No client secret is chosen')
-    + ", so people can't sign in through this provider.";
+  if (stored) return t("The secret from connecting can't be read, probably because the application key changed. Reconnect it, or choose a secret reference.");
+  return reference
+    ? t("This deployment has no secret named :reference, so people can't sign in through this provider.", { reference })
+    : t("No client secret is chosen, so people can't sign in through this provider.");
 }
 
 export function providerInput(data: FormData, creating: boolean) {

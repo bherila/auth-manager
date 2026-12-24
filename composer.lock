@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "9c4f4a7fb0422482db18bed9d877c703",
+    "content-hash": "6e12c95f6cc4dca8540a905cd2d617ea",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -220,21 +220,20 @@
                 "issues": "https://github.com/bherila/auth-laravel/issues",
                 "source": "https://github.com/bherila/auth-laravel"
             },
-            "time": "2026-12-23T02:19:48+00:00",
-            "published-time": "2026-12-23T04:58:19+00:00"
+            "time": "2026-12-23T02:19:48+00:00"
         },
         {
             "name": "bherila/ui",
-            "version": "v0.1.0",
+            "version": "v0.2.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/ui.git",
-                "reference": "82df495c2800583911347228ad1729d69d34e570"
+                "reference": "72c4c1dbe55687287e1bf12dadb695e4c1346a73"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bherila/ui/zipball/82df495c2800583911347228ad1729d69d34e570",
-                "reference": "82df495c2800583911347228ad1729d69d34e570",
+                "url": "https://api.github.com/repos/bherila/ui/zipball/72c4c1dbe55687287e1bf12dadb695e4c1346a73",
+                "reference": "72c4c1dbe55687287e1bf12dadb695e4c1346a73",
                 "shasum": ""
             },
             "require": {
@@ -269,8 +268,7 @@
                 "issues": "https://github.com/bherila/ui/issues",
                 "source": "https://github.com/bherila/ui"
             },
-            "time": "2026-12-24T07:22:57+00:00",
-            "published-time": "2026-12-24T07:24:22+00:00"
+            "time": "2026-12-24T20:00:26+00:00"
         },
         {
             "name": "brick/math",
@@ -12180,5 +12178,5 @@
         "php": "^8.5"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.11.0"
+    "plugin-api-version": "2.6.0"
 }

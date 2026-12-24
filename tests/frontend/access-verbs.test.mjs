@@ -34,7 +34,7 @@ test('only the finer administration verbs are advanced', () => {
 test('the summary counts browsing and inviting only with Administer', () => {
   assert.equal(administrationSummary([]), null);
   assert.equal(administrationSummary(['directory', 'invite_roles']), null);
-  assert.equal(administrationSummary(['view', 'directory']), 'Views its access pages');
-  assert.equal(administrationSummary(['manage']), 'Administers it');
-  assert.equal(administrationSummary(['manage', 'directory', 'invite_roles']), 'Administers it and browses people and invites with roles');
+  assert.equal(administrationSummary(['view', 'directory']), 'Views its access pages.');
+  assert.equal(administrationSummary(['manage']), 'Administers it from its access pages.');
+  assert.equal(administrationSummary(['manage', 'directory', 'invite_roles']), 'Administers it, browses people and invites with roles from its access pages.');
 });

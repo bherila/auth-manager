@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Mail;
 
+use Carbon\CarbonInterface;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -17,14 +18,14 @@ class SuspiciousSignInNoticeMail extends Mailable
     use Queueable;
 
     public function __construct(
-        public readonly string $attemptedAt,
+        public readonly CarbonInterface $attemptedAt,
         public readonly ?string $ipAddress,
         public readonly ?string $passwordResetUrl,
     ) {}
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Someone tried to sign in to your '.config('app.name').' account');
+        return new Envelope(subject: __('Someone tried to sign in to your :service account', ['service' => (string) config('app.name')]));
     }
 
     public function content(): Content

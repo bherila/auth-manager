@@ -183,7 +183,7 @@ class LoginController extends Controller
             $seconds = $throttleState->availableInSeconds();
 
             return back()
-                ->withErrors(['email' => "Too many sign-in attempts. Please try again in {$seconds} seconds."])
+                ->withErrors(['email' => trans_choice('Too many sign-in attempts. Please try again in :count second.|Too many sign-in attempts. Please try again in :count seconds.', $seconds)])
                 ->withInput($request->only('email', 'remember'));
         }
 
@@ -208,7 +208,7 @@ class LoginController extends Controller
             $this->auditLoginFailed($request, $user, $email, 'Account disabled', 'password');
 
             return back()
-                ->withErrors(['email' => 'Your account is disabled. Please contact an administrator.'])
+                ->withErrors(['email' => __('Your account is disabled. Please contact an administrator.')])
                 ->withInput($request->only('email', 'remember'));
         }
 
@@ -245,6 +245,7 @@ class LoginController extends Controller
         if (! $attempt instanceof TwoFactorAttempt || ! $user instanceof User || ! $user->canLogin() || app(FederationPolicy::class)->required($user)) {
             $this->clearPasswordChallenge($request);
 
+            // English, here and below: login-errors.ts reads it and shows its own translated sentence.
             return response()->json(['success' => false, 'message' => 'That sign-in expired. Start again.'], 422);
         }
 
@@ -279,7 +280,7 @@ class LoginController extends Controller
 
         if (! $this->mayMailPasswordChallenge($user)) {
             return back()
-                ->withErrors(['email' => 'Too many sign-in code requests. Please try again later.'])
+                ->withErrors(['email' => __('Too many sign-in code requests. Please try again later.')])
                 ->withInput($request->only('email', 'remember'));
         }
 
@@ -378,8 +379,8 @@ class LoginController extends Controller
         $request->attributes->set(self::PASSWORD_REJECTED, true);
         $this->auditLoginFailed($request, null, (string) $request->input('email', ''), 'Invalid credentials', 'password');
         $message = config('auth-manager.sign_in.code_only')
-            ? "That email and password don't match. Try again, or email yourself a sign-in code."
-            : "That email and password don't match. Try again.";
+            ? __("That email and password don't match. Try again, or email yourself a sign-in code.")
+            : __("That email and password don't match. Try again.");
 
         // Only the email and remember flag are flashed back; the password never is.
         return back()
@@ -439,7 +440,7 @@ class LoginController extends Controller
     {
         // Only allow on localhost
         if (! $this->isLocalDevRequest($request)) {
-            abort(403, 'Dev login is only available on localhost');
+            abort(403, __('Dev login is only available on localhost'));
         }
 
         $request->validate([
@@ -452,14 +453,14 @@ class LoginController extends Controller
         if (! $user) {
             $this->auditLoginFailed($request, null, $email, 'User not found', 'dev');
 
-            return back()->withErrors(['email' => 'User not found']);
+            return back()->withErrors(['email' => __('User not found')]);
         }
 
         // Check if user has valid role to login
         if (! $user->canLogin() || app(FederationPolicy::class)->required($user)) {
             $this->auditLoginFailed($request, $user, $email, 'Account disabled', 'dev');
 
-            return back()->withErrors(['email' => 'Your account is disabled. Please contact an administrator.']);
+            return back()->withErrors(['email' => __('Your account is disabled. Please contact an administrator.')]);
         }
 
         Auth::login($user);
@@ -479,7 +480,7 @@ class LoginController extends Controller
     public function devLoginById(Request $request): RedirectResponse
     {
         if (! $this->isLocalDevRequest($request)) {
-            abort(403, 'Dev login is only available on localhost');
+            abort(403, __('Dev login is only available on localhost'));
         }
 
         $request->validate([
@@ -489,11 +490,11 @@ class LoginController extends Controller
         $user = User::find($request->input('user_id'));
 
         if (! $user) {
-            return back()->withErrors(['email' => 'User not found']);
+            return back()->withErrors(['email' => __('User not found')]);
         }
 
         if (! $user->canLogin() || app(FederationPolicy::class)->required($user)) {
-            return back()->withErrors(['email' => 'Your account is disabled. Please contact an administrator.']);
+            return back()->withErrors(['email' => __('Your account is disabled. Please contact an administrator.')]);
         }
 
         Auth::login($user);

@@ -99,7 +99,7 @@ class DirectoryAdminController extends Controller
         return ['required', 'string', 'confirmed', 'max:72', Password::min((int) config('auth-manager.password_min_length')), static function (string $attribute, mixed $value, Closure $fail): void {
             // The bcrypt input limit counts bytes even for multibyte passwords.
             if (is_string($value) && strlen($value) > 72) {
-                $fail('The password must use at most 72 UTF-8 bytes.');
+                $fail(__('The password must use at most 72 UTF-8 bytes.'));
             }
         }];
     }
@@ -118,7 +118,7 @@ class DirectoryAdminController extends Controller
                 ->when($except !== null, static fn ($query) => $query->whereKeyNot($except->getKey()))
                 ->exists();
             if ($taken) {
-                $fail('The email has already been taken.');
+                $fail(__('The email has already been taken.'));
             }
         };
     }

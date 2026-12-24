@@ -1,13 +1,13 @@
 <x-mail::message>
-# You're invited to {{ $applicationName }}
+# {{ __("You're invited to :application", ['application' => $applicationName]) }}
 
-Someone who manages {{ $applicationName }} invited this email address to use it.@if($showsServiceName) {{ $applicationName }} uses {{ $serviceName }} for sign-in.@endif
+{{ __('Someone who manages :application invited this email address to use it.', ['application' => $applicationName]) }}@if($showsServiceName) {{ __(':application uses :service for sign-in.', ['application' => $applicationName, 'service' => $serviceName]) }}@endif
 
-Open the link to accept. If you already have an account with this address, sign in to it; otherwise you can create one.
+{{ __('Open the link to accept. If you already have an account with this address, sign in to it; otherwise you can create one.') }}
 
 <x-mail::button :url="$link">
-Accept the invitation
+{{ __('Accept the invitation') }}
 </x-mail::button>
 
-The link works once and expires in {{ $expiresInDays }} days. If you weren't expecting this, you can ignore this email.
+{{ __("The link works once and expires in :duration. If you weren't expecting this, you can ignore this email.", ['duration' => \BWH\AuthManager\Support\Duration::days($expiresInDays)]) }}
 </x-mail::message>

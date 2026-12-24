@@ -1,3 +1,5 @@
+import { t } from '@/lib/i18n';
+
 import { setEmailCodeOffered } from './email-code-offer';
 import { LOGIN_DOM, loginEl } from './login-dom';
 import { mayCollapse, mayEmailCode, type RouteAnswer, routableDomain } from './login-route-rules';
@@ -26,7 +28,7 @@ export function enhanceLoginRouting(): void {
   const submit = loginEl<HTMLButtonElement>(LOGIN_DOM.submit);
   if (!form || !routeUrl || !continueUrl || !email || !password || !row || !notice || !usePassword || !submit) return;
 
-  const signInLabel = submit.textContent ?? 'Sign in';
+  const signInLabel = submit.textContent ?? '';
   const token = (form.querySelector<HTMLInputElement>('input[name="_token"]'))?.value ?? '';
   const answers = new Map<string, Promise<RouteAnswer | null>>();
   let shown: string | null = null;
@@ -65,6 +67,7 @@ export function enhanceLoginRouting(): void {
   }
 
   function routed(domain: string, answer: RouteAnswer): void {
+    const provider = answer.provider ?? '';
     shown = domain;
     password!.value = '';
     password!.disabled = true;
@@ -72,11 +75,11 @@ export function enhanceLoginRouting(): void {
     // An upstream sign-in doesn't use it, and hidden it leaves Tab to go from the email to the button.
     if (remember) remember.hidden = true;
     notice!.textContent = answer.required
-      ? `${domain} signs in only with ${answer.provider}.`
-      : `${domain} signs in with ${answer.provider}. You'll come back here signed in.`;
+      ? t(':domain signs in only with :provider.', { domain, provider })
+      : t(":domain signs in with :provider. You'll come back here signed in.", { domain, provider });
     notice!.hidden = false;
     usePassword!.hidden = answer.required;
-    submit!.textContent = `Continue with ${answer.provider}`;
+    submit!.textContent = t('Continue with :provider', { provider });
     submit!.setAttribute('formaction', continueUrl as string);
     submit!.name = 'start';
     submit!.value = '1';

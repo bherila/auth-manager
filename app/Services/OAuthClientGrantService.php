@@ -66,7 +66,7 @@ class OAuthClientGrantService
         if (User::query()->find($subject)?->isTestLogin()) {
             $client = PassportClient::query()->find($clientId);
             if (! $client instanceof PassportClient || ! $this->lists->eligibleTestClient($client)) {
-                throw ValidationException::withMessages(['client' => 'Test logins require an active static authorization-code client.']);
+                throw ValidationException::withMessages(['client' => __('Test logins require an active static authorization-code client.')]);
             }
         }
 

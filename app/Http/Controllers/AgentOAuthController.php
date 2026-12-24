@@ -149,11 +149,11 @@ final class AgentOAuthController
         abort_if(app(FederationPolicy::class)->websiteOnly($request) || ! $access->eligible($user, $target), 403);
         if ($client->user_id !== null && (string) $client->user_id !== (string) $user->id) {
             return $this->refuse($request, $input, $target, $client->name,
-                'This connection belongs to another account. Connect again from the client so that it registers for yours.');
+                __('This connection belongs to another account. Connect again from the client so that it registers for yours.'));
         }
         if ($client->user_id === null && DB::table('api_agents')->where('user_id', $user->id)->count() >= AgentCredentials::REGISTRATION_LIMIT) {
             return $this->refuse($request, $input, $target, $client->name,
-                'Your account already has '.AgentCredentials::REGISTRATION_LIMIT.' registered clients, the most it may have. Disconnect or forget one, then connect again.', connections: true);
+                __('Your account already has :count registered clients, the most it may have. Disconnect or forget one, then connect again.', ['count' => AgentCredentials::REGISTRATION_LIMIT]), connections: true);
         }
         // A space-separated list, such as `login consent`.
         $prompts = $request->string('prompt')->explode(' ')->filter()->values()->all();

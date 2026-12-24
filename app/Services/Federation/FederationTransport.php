@@ -24,12 +24,12 @@ final class FederationTransport implements OAuthHttpTransport
         if ($request === null) {
             Log::warning('An identity provider does not resolve to a public address, so it was not contacted. If it is on a private network, list its issuer in AUTH_MANAGER_FEDERATION_ISSUERS.', ['issuer' => $this->issuer]);
 
-            throw new ServiceUnavailableHttpException(60, 'The identity provider is temporarily unavailable.');
+            throw new ServiceUnavailableHttpException(60, __('The identity provider is temporarily unavailable.'));
         }
 
         return $request->withoutRedirecting()->afterResponse(static function (Response $response): void {
             if ($response->serverError() || $response->status() === 429) {
-                throw new ServiceUnavailableHttpException(60, 'The identity provider is temporarily unavailable.');
+                throw new ServiceUnavailableHttpException(60, __('The identity provider is temporarily unavailable.'));
             }
         });
     }

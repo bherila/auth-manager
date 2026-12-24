@@ -68,7 +68,7 @@ final class ProviderTypes
         $input ??= [];
         if ($fields === []) {
             if ($input !== []) {
-                throw ValidationException::withMessages(['type_settings' => $type->label().' providers have no settings of their own.']);
+                throw ValidationException::withMessages(['type_settings' => __(':type providers have no settings of their own.', ['type' => $type->label()])]);
             }
 
             return null;

@@ -59,9 +59,9 @@ test('the issuer a type fixes follows its settings', () => {
 
 test('a client secret past its last day is said to have expired', () => {
   const now = Date.parse('2030-01-01T23:00:00Z');
-  assert.equal(secretExpiry('2030-03-01', now), 'Client secret expires on 2030-03-01');
-  assert.match(secretExpiry('2030-01-01', now), /^Client secret expires on 2030-01-01\. Create a new one/);
-  assert.match(secretExpiry('2029-12-31', now), /^Client secret expired on 2029-12-31\./);
+  assert.equal(secretExpiry('2030-03-01', now), 'Client secret expires on Mar 1, 2030');
+  assert.match(secretExpiry('2030-01-01', now), /^Client secret expires on Jan 1, 2030\. Create a new one/);
+  assert.match(secretExpiry('2029-12-31', now), /^Client secret expired on Dec 31, 2029\./);
 });
 
 test('a provider without a usable client secret says why nobody can sign in', () => {

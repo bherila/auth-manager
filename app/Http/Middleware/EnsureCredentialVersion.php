@@ -49,7 +49,7 @@ class EnsureCredentialVersion
         $request->session()->regenerateToken();
 
         if ($request->expectsJson()) {
-            return new JsonResponse(['message' => 'The authenticated session is no longer valid.'], 401);
+            return new JsonResponse(['message' => __('The authenticated session is no longer valid.')], 401);
         }
 
         return new RedirectResponse(route('auth-manager.login'));

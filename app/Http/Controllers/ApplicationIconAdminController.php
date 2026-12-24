@@ -40,7 +40,7 @@ final class ApplicationIconAdminController extends Controller
     public function update(Request $request, RegisteredApplication $application): JsonResponse
     {
         $input = $request->validate(['url' => SaveRegisteredApplicationRequest::rulesFor(false)['icon_url']]);
-        abort_if(($input['url'] ?? null) === null, 422, 'Give an HTTPS address, or remove the icon.');
+        abort_if(($input['url'] ?? null) === null, 422, __('Give an HTTPS address, or remove the icon.'));
 
         return $this->icon($this->icons->setUrl($request, $this->actor($request), $application, $input['url']));
     }

@@ -54,7 +54,7 @@ final class ApplicationSignUp
     public function request(Request $request, RegisteredApplication $application, string $email): bool
     {
         if (! AccessInvitationService::mailDelivers()) {
-            throw ValidationException::withMessages(['email' => 'Email is not available right now, so sign-up cannot continue. Try again later.']);
+            throw ValidationException::withMessages(['email' => __('Email is not available right now, so sign-up cannot continue. Try again later.')]);
         }
 
         return $this->invitations->createForRegistration($request, $application, $email)->sent;

@@ -15,6 +15,8 @@ import { TabList, tabIds } from '@/components/tab-list';
 import { useConfirmDiscard } from '@/components/use-unsaved-changes';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
+import { focusAfterRender } from '@/lib/focus';
+import { t } from '@/lib/i18n';
 import { markNav, onNav } from '@/lib/shell-nav';
 
 const PER_PAGE = 50;
@@ -23,9 +25,9 @@ const SEARCH_DELAY_MS = 300;
 type Tab = 'people' | 'groups' | 'new';
 
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'people', label: 'People' },
-  { id: 'groups', label: 'Groups' },
-  { id: 'new', label: 'Add a person' },
+  { id: 'people', label: t('People') },
+  { id: 'groups', label: t('Groups') },
+  { id: 'new', label: t('Add a person') },
 ];
 
 /** The sidebar opens Groups by address: /admin/users?tab=groups. */
@@ -146,7 +148,7 @@ function DirectoryAdminPage() {
     }
     setSelected(response.users[0] ?? null);
     if (response.users.length === 0) {
-      setError('No provider account has that subject.');
+      setError(t('No provider account has that subject.'));
     }
   }, []);
 
@@ -200,22 +202,24 @@ function DirectoryAdminPage() {
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="ui-page-title">People and groups</h1>
+          <h1 className="ui-page-title">{t('People and groups')}</h1>
           <p className="text-muted-foreground mt-1 max-w-3xl text-sm">
-            Manage provider accounts, credentials and groups here; who may sign in to each application is set on its access list. Each connected application owns its own accounts and permissions.
+            {t('Manage provider accounts, credentials and groups here; who may sign in to each application is set on its access list. Each connected application owns its own accounts and permissions.')}
           </p>
         </div>
       </header>
 
-      <SignInAgainBar state={fresh} action="change administrators, emergency access or linked sign-ins" afterRefusal
-        detail="Those changes need a recent sign-in. Other changes to people don’t. You will come straight back here." />
+      <SignInAgainBar state={fresh} afterRefusal
+        title={t('Sign in again to change administrators, emergency access or linked sign-ins')}
+        unavailableTitle={t("You can't change administrators, emergency access or linked sign-ins here")}
+        detail={t("Those changes need a recent sign-in. Other changes to people don't. You will come straight back here.")} />
 
       <div aria-live="polite">
         {error ? <p className="border-destructive bg-destructive/10 text-destructive rounded-md border p-3 text-sm" role="alert">{error}</p> : null}
         {message ? <p className="border-success bg-success/10 text-success rounded-md border p-3 text-sm">{message}</p> : null}
       </div>
 
-      <TabList label="Directory" idPrefix="directory" items={TABS} value={tab} onChange={setTab} />
+      <TabList label={t('Directory')} idPrefix="directory" items={TABS} value={tab} onChange={setTab} />
 
       <div role="tabpanel" id={tabIds('directory', 'people').panel} aria-labelledby={tabIds('directory', 'people').tab} hidden={tab !== 'people'}>
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
@@ -228,11 +232,11 @@ function DirectoryAdminPage() {
           <div className={selected === null ? 'hidden lg:block' : ''}>
             {selected !== null ? (
               <PersonDetail key={selected.id} user={selected} clients={data.clients} groups={groups}
-                passwordResetAvailable={data.password_reset_available} tab={personTab} onTab={setPersonTab} onBack={() => void confirmDiscard().then((discard) => { if (discard) open(null); })}
+                passwordResetAvailable={data.password_reset_available} tab={personTab} onTab={setPersonTab} onBack={() => void confirmDiscard().then((discard) => { if (discard) { open(null); focusAfterRender(`person-${selected.id}`); } })}
                 onChanged={changed} onError={reportError} />
             ) : (
               <p className="text-muted-foreground border-border rounded-md border border-dashed p-8 text-center text-sm">
-                Choose a person to see their sign-in, applications and groups.
+                {t('Choose a person to see their sign-in, applications and groups.')}
               </p>
             )}
           </div>

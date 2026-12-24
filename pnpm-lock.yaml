@@ -192,8 +192,8 @@ importers:
         specifier: https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.11.1/bwh-auth-0.11.1.tgz
         version: https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.11.1/bwh-auth-0.11.1.tgz(lucide-react@1.94.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       bwh-ui:
-        specifier: https://github.com/bherila/ui/releases/download/v0.1.0/bwh-ui-0.1.0.tgz
-        version: https://github.com/bherila/ui/releases/download/v0.1.0/bwh-ui-0.1.0.tgz(react@19.3.1)
+        specifier: https://github.com/bherila/ui/releases/download/v0.2.1/bwh-ui-0.2.1.tgz
+        version: https://github.com/bherila/ui/releases/download/v0.2.1/bwh-ui-0.2.1.tgz(react@19.3.1)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -695,9 +695,9 @@ packages:
       react: ^18.3.0 || ^19.0.0
       react-dom: ^18.3.0 || ^19.0.0
 
-  bwh-ui@https://github.com/bherila/ui/releases/download/v0.1.0/bwh-ui-0.1.0.tgz:
-    resolution: {integrity: sha512-Ln7fe/vmjuVMkaHvb4O5Kq8F2yCzraABCuTdxJmBDclqYZg5jzdr5x51HS+ersgU0wVbfY58CvWhpxVqPIk5lA==, tarball: https://github.com/bherila/ui/releases/download/v0.1.0/bwh-ui-0.1.0.tgz}
-    version: 0.1.0
+  bwh-ui@https://github.com/bherila/ui/releases/download/v0.2.1/bwh-ui-0.2.1.tgz:
+    resolution: {integrity: sha512-F0u8uLPShuZGVRhAmhvnBywGyHz5P183Xsy78NJQ6d++xP+w32DiFSZSvCpKFQ9rsnrjtbewiDjm/OouPdearg==, tarball: https://github.com/bherila/ui/releases/download/v0.2.1/bwh-ui-0.2.1.tgz}
+    version: 0.2.1
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
       react: ^18.3.0 || ^19.0.0
@@ -1486,7 +1486,7 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  bwh-ui@https://github.com/bherila/ui/releases/download/v0.1.0/bwh-ui-0.1.0.tgz(react@19.3.1):
+  bwh-ui@https://github.com/bherila/ui/releases/download/v0.2.1/bwh-ui-0.2.1.tgz(react@19.3.1):
     dependencies:
       react: 19.3.1
 

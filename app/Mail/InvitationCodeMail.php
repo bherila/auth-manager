@@ -24,7 +24,7 @@ class InvitationCodeMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: "Your code to join {$this->applicationName}");
+        return new Envelope(subject: __('Your code to join :application', ['application' => $this->applicationName]));
     }
 
     public function content(): Content

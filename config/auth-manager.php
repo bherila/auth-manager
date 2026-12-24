@@ -272,4 +272,12 @@ return [
         'cookie_domain' => $themeCookieDomain,
         'allowed_hosts' => $themeHosts,
     ],
+    // docs/localization.md. The language for a visitor whose browser asks for none of ours, and for
+    // the operator's own email; and the domain the chosen one is shared on, the theme's by default.
+    'language' => [
+        'default' => $embedded ? config('app.locale', 'en') : env('APP_LOCALE', 'en'),
+        'cookie_domain' => AuthManagerProfile::validatedThemeCookieDomain(
+            env('AUTH_MANAGER_LANGUAGE_COOKIE_DOMAIN', $themeCookieDomain), 'AUTH_MANAGER_LANGUAGE_COOKIE_DOMAIN',
+        ),
+    ],
 ];

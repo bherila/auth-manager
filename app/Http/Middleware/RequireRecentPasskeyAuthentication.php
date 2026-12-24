@@ -41,7 +41,7 @@ final class RequireRecentPasskeyAuthentication
     {
         $enrollment = $request->isMethod('POST') && Mount::is($request, 'api/passkeys/register/options', 'api/passkeys/register');
         if ($this->protects($request) && app(FederationPolicy::class)->websiteOnly($request)) {
-            return new JsonResponse(['message' => 'Sign in with your provider to manage passkeys.'], 403);
+            return new JsonResponse(['message' => __('Sign in with your provider to manage passkeys.')], 403);
         }
         $user = $request->user();
         if ($enrollment && $user instanceof User && app(FirstPasskey::class)->until($request, $user) !== null) {
@@ -56,15 +56,15 @@ final class RequireRecentPasskeyAuthentication
                 && (! TrustedDevices::enabled() || $this->presentedMoreThanAPassword($request, $request->user()))) {
                 return new JsonResponse([
                     'success' => false,
-                    'message' => 'Confirm your password or an existing passkey before adding a passkey.',
+                    'message' => __('Confirm your password or an existing passkey before adding a passkey.'),
                     'error' => RequirePasswordConfirmation::ERROR,
                 ], Response::HTTP_LOCKED, ['Cache-Control' => 'private, no-store']);
             }
 
             return new JsonResponse([
                 'message' => TrustedDevices::enabled()
-                    ? 'Managing passkeys needs a sign-in with an emailed code or a passkey. Sign in again to continue.'
-                    : 'Please sign in again before managing passkeys.',
+                    ? __('Managing passkeys needs a sign-in with an emailed code or a passkey. Sign in again to continue.')
+                    : __('Please sign in again before managing passkeys.'),
                 'error' => FreshSignIn::REQUIRED,
                 'purpose' => FreshSignIn::CREDENTIALS,
             ], Response::HTTP_FORBIDDEN, [
@@ -78,7 +78,7 @@ final class RequireRecentPasskeyAuthentication
             return DB::transaction(function () use ($request, $next): Response {
                 $user = User::query()->lockForUpdate()->findOrFail($request->user()->getKey());
                 if ($user->password_removed_at !== null && PasskeyCredential::query()->where('user_id', $user->getKey())->lockForUpdate()->limit(2)->get()->count() < 2) {
-                    return new JsonResponse(['message' => 'Add another passkey or set a password before removing your last passkey.'], 422);
+                    return new JsonResponse(['message' => __('Add another passkey or set a password before removing your last passkey.')], 422);
                 }
 
                 return $next($request);

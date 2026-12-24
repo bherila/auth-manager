@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { getAuthComponents, getCsrfToken } from '@/auth/shared-components';
 import { SignInAgainBar, useFreshSignIn } from '@/components/sign-in-again';
 import { authEndpoints } from '@/lib/app-path';
+import { t } from '@/lib/i18n';
 
 function PasskeyManagement({ barSlot }: { barSlot: HTMLElement | null }): React.JSX.Element {
   const [message, setMessage] = useState('');
@@ -13,14 +14,15 @@ function PasskeyManagement({ barSlot }: { barSlot: HTMLElement | null }): React.
   // Adding or removing a passkey needs a recent local sign-in. While it is stale the controls are
   // disabled and Sign in again comes straight back here, rather than asking for a password in place.
   const fresh = useFreshSignIn('credentials');
+  const bar = <SignInAgainBar state={fresh} title={t('Sign in again to add or remove passkeys')} unavailableTitle={t("You can't add or remove passkeys here")} />;
 
   return (
     <div className="space-y-4">
       {/* The bar sits at the top of the account page, above the summary, where it covers the whole page. */}
-      {barSlot !== null ? createPortal(<SignInAgainBar state={fresh} action="add or remove passkeys" />, barSlot) : <SignInAgainBar state={fresh} action="add or remove passkeys" />}
+      {barSlot !== null ? createPortal(bar, barSlot) : bar}
       {message ? <p className="text-sm text-success" role="status">{message}</p> : null}
       {error ? <p className="text-destructive text-sm" role="alert">{error}</p> : null}
-      <div className={fresh.fresh === false ? 'opacity-60' : undefined}>
+      <div>
         <PasskeySection
           components={getAuthComponents()}
           endpoints={authEndpoints(getCsrfToken())}

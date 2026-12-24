@@ -52,7 +52,7 @@ final readonly class AgentCredentials
         }
         // Checked before the consent screen; raised since, or reached another way, it still holds.
         $application = $this->minimum->forApi(config('auth-manager.api_catalog.apis')[$pending['api']] ?? []);
-        abort_unless(MinimumSignIn::reached($application?->minimum_sign_in, $pending['authentication']['acr'] ?? null), 403, 'The application needs a stronger sign-in.');
+        abort_unless(MinimumSignIn::reached($application?->minimum_sign_in, $pending['authentication']['acr'] ?? null), 403, __('The application needs a stronger sign-in.'));
         $code = Str::random(64);
         $input = $pending['input'];
         $grant = new ApiGrant;

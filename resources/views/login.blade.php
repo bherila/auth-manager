@@ -1,6 +1,8 @@
 @extends('layouts.app')
+@use('BWH\AuthManager\Support\Duration')
+@use('BWH\AuthManager\Support\RichText')
 
-@section('title', 'Sign in')
+@section('title', __('Sign in'))
 
 @push('head')
     <meta name="robots" content="noindex, nofollow, noarchive" />
@@ -42,24 +44,27 @@
      The password form must keep working with JavaScript disabled. --}}
 
 @section('content')
-    <main class="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-4 py-10 sm:px-6">
+    <main class="mx-auto flex flex-1 w-full max-w-md flex-col justify-center px-4 py-10 sm:px-6">
         @unless (app(\BWH\AuthManager\Support\DeploymentBranding::class)->enabled())
             <p class="text-muted-foreground mb-3 text-center text-sm font-medium">{{ config('app.name') }}</p>
         @endunless
 
         <div class="bg-card text-card-foreground border-border rounded-xl border p-6 shadow-sm sm:p-8">
-            <h1 class="text-2xl font-semibold tracking-tight">Sign in</h1>
+            <h1 class="text-2xl font-semibold tracking-tight">{{ __('Sign in') }}</h1>
 
             @if (($minimumSignIn ?? null) !== null)
                 <p class="text-muted-foreground mt-2 text-sm">
-                    <bdi>{{ $minimumSignIn['application'] }}</bdi>
-                    {{ in_array('password', $offeredMethods ?? [], true) ? 'needs a password and an emailed code, or a passkey.' : 'needs a sign-in with a passkey.' }}
+                    @if (in_array('password', $offeredMethods ?? [], true))
+                        {{ RichText::of(':application needs a password and an emailed code, or a passkey.', ['application' => RichText::isolate($minimumSignIn['application'])]) }}
+                    @else
+                        {{ RichText::of(':application needs a sign-in with a passkey.', ['application' => RichText::isolate($minimumSignIn['application'])]) }}
+                    @endif
                     @if (auth()->guest() && ($federation['mode'] ?? null) !== 'required')
-                        <a class="underline" href="{{ route('auth-manager.login', ['add_passkey' => 1]) }}">No passkey yet? Sign in another way to add one.</a>
+                        <a class="underline" href="{{ route('auth-manager.login', ['add_passkey' => 1]) }}">{{ __('No passkey yet? Sign in another way to add one.') }}</a>
                     @endif
                 </p>
             @elseif ($reauthenticating ?? false)
-                <p class="text-muted-foreground mt-2 text-sm">Sign in again to continue.</p>
+                <p class="text-muted-foreground mt-2 text-sm">{{ __('Sign in again to continue.') }}</p>
             @endif
 
             @isset($passwordChallenge)
@@ -74,7 +79,7 @@
                 <noscript>
                     <div class="mt-6 space-y-4">
                         <p class="text-muted-foreground text-sm">
-                            We sent {{ $passwordChallenge['email'] }} a 6-digit code. It expires in 15 minutes.
+                            {{ __('We sent :email a 6-digit code. It expires in :duration.', ['email' => $passwordChallenge['email'], 'duration' => Duration::minutes(15)]) }}
                         </p>
                         @error('code')
                             <div role="alert" class="border-destructive/40 bg-destructive/10 text-destructive rounded-md border px-3 py-2 text-sm">
@@ -85,7 +90,7 @@
                             @csrf
                             <input type="hidden" name="attempt_token" value="{{ $passwordChallenge['attempt_token'] }}" />
                             <div class="space-y-2">
-                                <x-ui.label for="noscript-code">Verification code</x-ui.label>
+                                <x-ui.label for="noscript-code">{{ __('Verification code') }}</x-ui.label>
                                 <x-ui.input
                                     id="noscript-code"
                                     name="code"
@@ -99,14 +104,14 @@
                             @if ($passwordChallenge['trust_days'] !== null)
                                 <label for="noscript-trust-device" class="flex min-h-6 cursor-pointer items-center gap-2 text-sm">
                                     <input type="checkbox" id="noscript-trust-device" name="trust_device" value="1" class="border-input accent-primary size-4 rounded" />
-                                    Don't ask for a code on this browser for {{ $passwordChallenge['trust_days'] }} days
+                                    {{ __("Don't ask for a code on this browser for :duration", ['duration' => Duration::days((int) $passwordChallenge['trust_days'])]) }}
                                 </label>
                             @endif
-                            <x-ui.button type="submit" size="lg" class="w-full">Verify and sign in</x-ui.button>
+                            <x-ui.button type="submit" size="lg" class="w-full">{{ __('Verify and sign in') }}</x-ui.button>
                         </form>
                         <form method="POST" action="{{ route('auth-manager.login.challenge.cancel') }}">
                             @csrf
-                            <x-ui.button type="submit" variant="link">Start over</x-ui.button>
+                            <x-ui.button type="submit" variant="link">{{ __('Start over') }}</x-ui.button>
                         </form>
                     </div>
                 </noscript>
@@ -118,12 +123,13 @@
             @if ($federationStep === 'link')
                 <div role="status" class="border-border bg-muted mt-4 rounded-md border px-3 py-2 text-sm">
                     <p>
-                        Your {{ $federation['provider'] ?? 'other' }} account, {{ $federation['email'] }}, isn't linked to an account here yet.
-                        Sign in to your account here to link it.
+                        {{ isset($federation['provider'])
+                            ? __("Your :provider account, :email, isn't linked to an account here yet. Sign in to your account here to link it.", ['provider' => $federation['provider'], 'email' => $federation['email']])
+                            : __("Your other account, :email, isn't linked to an account here yet. Sign in to your account here to link it.", ['email' => $federation['email']]) }}
                     </p>
                     <form method="POST" action="{{ route('auth-manager.login.federation.link.cancel') }}" class="mt-1">
                         @csrf
-                        <x-ui.button type="submit" variant="link" size="sm" class="h-auto px-0">Don't link</x-ui.button>
+                        <x-ui.button type="submit" variant="link" size="sm" class="h-auto px-0">{{ __("Don't link") }}</x-ui.button>
                     </form>
                 </div>
             @elseif (in_array($federationStep, ['local', 'upstream'], true))
@@ -131,7 +137,7 @@
                     <span class="min-w-0 truncate">{{ $federation['email'] }}</span>
                     <form method="POST" action="{{ route('auth-manager.login.change-email') }}">
                         @csrf
-                        <x-ui.button id="change-email" type="submit" variant="link" size="sm" class="h-auto px-0">Change email</x-ui.button>
+                        <x-ui.button id="change-email" type="submit" variant="link" size="sm" class="h-auto px-0">{{ __('Change email') }}</x-ui.button>
                     </form>
                 </div>
             @endif
@@ -146,15 +152,15 @@
                 @if ($federation['available'])
                     <form id="federation-start-form" method="POST" action="{{ route('auth-manager.login.federation.start') }}" class="mt-6">
                         @csrf
-                        <x-ui.button type="submit" size="lg" class="w-full">Continue with {{ $federation['provider'] }}</x-ui.button>
+                        <x-ui.button type="submit" size="lg" class="w-full">{{ __('Continue with :provider', ['provider' => $federation['provider']]) }}</x-ui.button>
                     </form>
                 @else
-                    <p role="status" class="text-muted-foreground mt-6 text-sm">{{ $federation['provider'] }} isn't available right now. Use another way to sign in.</p>
+                    <p role="status" class="text-muted-foreground mt-6 text-sm">{{ __(":provider isn't available right now. Use another way to sign in.", ['provider' => $federation['provider']]) }}</p>
                 @endif
                 @if ($federation['available'] && $offeredMethods !== [])
                     <div class="mt-6 flex items-center gap-3" aria-hidden="true">
                         <hr class="border-border flex-1" />
-                        <span class="text-muted-foreground text-xs font-medium tracking-wide uppercase">or</span>
+                        <span class="text-muted-foreground text-xs font-medium tracking-wide uppercase">{{ __('or') }}</span>
                         <hr class="border-border flex-1" />
                     </div>
                 @endif
@@ -163,13 +169,13 @@
             @if (($federation['mode'] ?? null) === 'required')
                 <p role="status" class="text-muted-foreground mt-3 text-sm">
                     @if ($offeredMethods === [])
-                        Your organization requires its sign-in service. Contact your administrator if you need help.
+                        {{ __('Your organization requires its sign-in service. Contact your administrator if you need help.') }}
                     @else
-                        Use one of the recovery methods below. An emailed code only permits website sign-in.
+                        {{ __('Use one of the recovery methods below. An emailed code only permits website sign-in.') }}
                     @endif
                 </p>
             @elseif (($offeredMethods ?? null) === null || in_array('password', $offeredMethods, true))
-                <p class="text-muted-foreground mt-1 text-sm">Use a passkey, or your email and password.</p>
+                <p class="text-muted-foreground mt-1 text-sm">{{ __('Use a passkey, or your email and password.') }}</p>
             @endif
 
             {{-- Passkey (React island). The placeholder matches the mounted button's
@@ -187,7 +193,7 @@
             @if ($offers('passkey') && ($offers('password') || $offers('code')))
             <div class="my-6 flex items-center gap-3" aria-hidden="true">
                 <hr class="border-border flex-1" />
-                <span class="text-muted-foreground text-xs font-medium tracking-wide uppercase">or</span>
+                <span class="text-muted-foreground text-xs font-medium tracking-wide uppercase">{{ __('or') }}</span>
                 <hr class="border-border flex-1" />
             </div>
             @endif
@@ -229,7 +235,7 @@
                 @endif
 
                     <div class="space-y-2">
-                        <x-ui.label for="email">Email</x-ui.label>
+                        <x-ui.label for="email">{{ __('Email') }}</x-ui.label>
                         <x-ui.input
                             type="email"
                             id="email"
@@ -250,12 +256,12 @@
                     @if ($offers('password'))
                     <div id="password-row" class="space-y-2">
                         <div class="flex items-center justify-between gap-2">
-                            <x-ui.label for="password">Password</x-ui.label>
+                            <x-ui.label for="password">{{ __('Password') }}</x-ui.label>
                             @if (config('auth-manager.sign_in.password_reset'))
-                                <a href="{{ route('auth-manager.password.request') }}" class="text-sm underline">Forgot password?</a>
+                                <a href="{{ route('auth-manager.password.request') }}" class="text-sm underline">{{ __('Forgot password?') }}</a>
                             @else
                                 <x-ui.button id="forgot-password" variant="link" size="sm" class="h-auto px-0" hidden>
-                                    Forgot password?
+                                    {{ __('Forgot password?') }}
                                 </x-ui.button>
                             @endif
                         </div>
@@ -266,7 +272,7 @@
                                 name="password"
                                 required
                                 autocomplete="current-password"
-                                class="pr-16"
+                                class="pe-16"
                                 :autofocus="$emailPrefilled"
                                 :aria-invalid="$hasError ? 'true' : null"
                                 :aria-describedby="$hasError ? 'login-error' : null"
@@ -275,13 +281,12 @@
                                 id="password-toggle"
                                 variant="ghost"
                                 size="sm"
-                                class="absolute inset-y-0 right-1 my-auto h-7 px-2 text-xs"
+                                class="absolute inset-y-0 end-1 my-auto h-7 px-2 text-xs"
                                 aria-controls="password"
-                                aria-pressed="false"
-                                aria-label="Show password"
+                                aria-label="{{ __('Show password') }}"
                                 hidden
                             >
-                                Show
+                                {{ __('Show') }}
                             </x-ui.button>
                         </div>
                     </div>
@@ -299,12 +304,12 @@
                             @checked(old('remember'))
                             class="border-input accent-primary size-4 rounded"
                         />
-                        Keep me signed in
+                        {{ __('Keep me signed in') }}
                     </label>
 
-                    <x-ui.button id="password-submit" type="submit" size="lg" class="w-full">Sign in</x-ui.button>
+                    <x-ui.button id="password-submit" type="submit" size="lg" class="w-full">{{ __('Sign in') }}</x-ui.button>
                     @if ($routing)
-                        <button id="use-password" type="button" class="text-muted-foreground block w-full text-center text-sm underline" hidden>Use a password instead</button>
+                        <button id="use-password" type="button" class="text-muted-foreground block w-full text-center text-sm underline" hidden>{{ __('Use a password instead') }}</button>
                     @endif
                 </form>
                 @endif
@@ -324,10 +329,10 @@
             @if (($signUpApplications ?? []) !== [])
                 <p id="sign-up-links" class="text-muted-foreground mt-6 text-center text-sm">
                     @if (count($signUpApplications) === 1)
-                        New to {{ $signUpApplications[0]->name }}?
-                        <a href="{{ route('auth-manager.sign-up.show', ['application' => $signUpApplications[0]->key]) }}" class="text-foreground font-medium underline">Create an account</a>
+                        {{ __('New to :application?', ['application' => $signUpApplications[0]->name]) }}
+                        <a href="{{ route('auth-manager.sign-up.show', ['application' => $signUpApplications[0]->key]) }}" class="text-foreground font-medium underline">{{ __('Create an account') }}</a>
                     @else
-                        Don't have an account? Create one for
+                        {{ __("Don't have an account? Create one for:") }}
                         @foreach ($signUpApplications as $signUpApplication)
                             <a href="{{ route('auth-manager.sign-up.show', ['application' => $signUpApplication->key]) }}" class="text-foreground font-medium underline">{{ $signUpApplication->name }}</a>@if (! $loop->last),@endif
                         @endforeach
@@ -338,12 +343,12 @@
             @if (app()->environment('local'))
                 <section aria-labelledby="dev-login-heading" class="border-border mt-6 border-t pt-4">
                     <h2 id="dev-login-heading" class="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
-                        Development only
+                        {{ __('Development only') }}
                     </h2>
                     <form method="POST" action="{{ route('auth-manager.login.dev.by-id') }}" class="mt-2">
                         @csrf
                         <input type="hidden" name="user_id" value="1" />
-                        <x-ui.button type="submit" variant="secondary" class="w-full">Sign in as user #1 (dev)</x-ui.button>
+                        <x-ui.button type="submit" variant="secondary" class="w-full">{{ __('Sign in as user #1 (dev)') }}</x-ui.button>
                     </form>
                 </section>
             @endif

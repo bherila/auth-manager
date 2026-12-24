@@ -1,3 +1,4 @@
+import { ArrowLeft } from 'lucide-react';
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 
 import { type ConfirmOptions, useConfirm } from '@/components/confirm-dialog';
@@ -9,6 +10,8 @@ import { UnsavedBar } from '@/components/unsaved-bar';
 import { useUnsavedChanges } from '@/components/use-unsaved-changes';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
+import { formatDateTime, formatList, t, tn } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-nodes';
 
 import { joinedThrough } from './group-nesting';
 import { ImpersonationPanel } from './ImpersonationPanel';
@@ -29,10 +32,10 @@ export function personTabFrom(search: string): PersonTab {
 }
 
 const TABS: { id: PersonTab; label: string }[] = [
-  { id: 'access', label: 'Access' },
-  { id: 'profile', label: 'Profile' },
-  { id: 'sign-in', label: 'Sign-in' },
-  { id: 'administration', label: 'Administration' },
+  { id: 'access', label: t('Access') },
+  { id: 'profile', label: t('Profile') },
+  { id: 'sign-in', label: t('Sign-in') },
+  { id: 'administration', label: t('Administration') },
 ];
 
 interface PersonDetailProps extends Outcome {
@@ -59,7 +62,7 @@ function Section({ id, title, description, children }: { id: string; title: stri
 }
 
 function Unsaved() {
-  return <span className="text-primary ml-1 text-[11px] font-medium">Unsaved</span>;
+  return <span className="text-ui-title ms-1 text-[11px] font-medium">{t('Unsaved')}</span>;
 }
 
 /**
@@ -111,7 +114,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
 
   async function updateName(event: FormEvent): Promise<void> {
     event.preventDefault();
-    await run(() => fetchWrapper.patch(appPath(`/api/admin/users/${user.id}/name`), { name }), 'Provider display name was updated.');
+    await run(() => fetchWrapper.patch(appPath(`/api/admin/users/${user.id}/name`), { name }), t('Provider display name was updated.'));
   }
 
   async function updateEmail(event: FormEvent): Promise<void> {
@@ -119,18 +122,18 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
     const save = () => fetchWrapper.patch(appPath(`/api/admin/users/${user.id}/email`), { email });
     // Another capitalization is the same address, and signs nobody out.
     if (email.trim().toLowerCase() === user.email.trim().toLowerCase()) {
-      await run(save, `${user.name}'s email address was updated.`);
+      await run(save, t("The email address of :name was updated.", { name: user.name }));
       return;
     }
     confirmThen(
       {
-        title: `Change ${user.name}'s email address to ${email}?`,
-        description: 'They are signed out of every application and browser, and connected assistants stop working until they connect them again. They sign in with the new address.',
-        confirmLabel: 'Change email',
+        title: t('Change the email address of :name to :email?', { name: user.name, email }),
+        description: t('They are signed out of every application and browser, and connected assistants stop working until they connect them again. They sign in with the new address.'),
+        confirmLabel: t('Change email'),
         destructive: true,
       },
       save,
-      `${user.name}'s email address was updated and existing sessions and tokens were revoked.`,
+      t('The email address of :name was updated and existing sessions and tokens were revoked.', { name: user.name }),
     );
   }
 
@@ -138,7 +141,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
     event.preventDefault();
     await run(
       () => fetchWrapper.put(appPath(`/api/admin/users/${user.id}/password`), { password, password_confirmation: passwordConfirmation }),
-      `${user.name}'s password was reset and existing sessions and tokens were revoked.`,
+      t('The password of :name was reset and existing sessions and tokens were revoked.', { name: user.name }),
     );
     setPassword('');
     setPasswordConfirmation('');
@@ -157,10 +160,10 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
     const ops = planAccessChanges(staged, { userId: user.id, groups, clients: unregistered });
     if (ops.length === 0) return;
     if (ops.some((op) => op.removes) && !(await confirm({
-      title: `Apply ${ops.length} change${ops.length === 1 ? '' : 's'} to ${user.name}'s access?`,
-      description: 'Where a change takes access away, they are signed out of that application and their tokens for it are revoked.',
+      title: tn(ops.length, 'Apply :count change to the access of :name?|Apply :count changes to the access of :name?', { name: user.name }),
+      description: t('Where a change takes access away, they are signed out of that application and their tokens for it are revoked.'),
       details: ops.map((op) => op.summary),
-      confirmLabel: 'Apply',
+      confirmLabel: t('Apply'),
       destructive: true,
     }))) return;
 
@@ -172,10 +175,10 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
         setStaged((current) => unstage(current, op.staged));
         done++;
       }
-      await onChanged(`${done} change${done === 1 ? '' : 's'} to ${user.name}'s access ${done === 1 ? 'was' : 'were'} applied.`);
+      await onChanged(tn(done, ':count change to the access of :name was applied.|:count changes to the access of :name were applied.', { name: user.name }));
     } catch (caught) {
       // What went through is saved and unstaged; the rest stays staged for another try.
-      await onChanged(`${done} of ${ops.length} changes were applied.`);
+      await onChanged(t(':done of :total changes were applied.', { done, total: ops.length }));
       onError(`${ops[done].summary}: ${errorText(caught)}`);
     } finally {
       setApplied((value) => value + 1);
@@ -193,30 +196,30 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <Button type="button" variant="link" className="mb-2 h-auto p-0 lg:hidden" onClick={onBack}>
-            ← Back to people
+            <ArrowLeft className="rtl:rotate-180" aria-hidden="true" /> {t('Back to people')}
           </Button>
           <h2 id={`${key}-name`} ref={heading} tabIndex={-1} className="truncate text-xl font-semibold outline-none">{user.name}</h2>
           <p className="text-muted-foreground truncate text-sm">
             {user.email}
             {' · '}
-            <span data-test="admin-user-email-verified">{user.email_verified ? 'Confirmed' : 'Not confirmed'}</span>
+            <span data-test="admin-user-email-verified">{user.email_verified ? t('Confirmed') : t('Not confirmed')}</span>
           </p>
           <p className="text-muted-foreground mt-1 text-xs">
-            Subject <span className="font-mono">{user.subject}</span>
+            {tx('Subject :subject', { subject: <span className="font-mono">{user.subject}</span> })}
             {' · '}
-            {user.last_login_date ? `Last sign-in ${new Date(user.last_login_date).toLocaleString()}` : 'No recorded sign-in'}
+            {user.last_login_date ? t('Last sign-in :date', { date: formatDateTime(user.last_login_date) }) : t('No recorded sign-in')}
           </p>
         </div>
         <StatusPill user={user} />
       </div>
 
-      <TabList label={`${user.name}`} idPrefix={key} items={TABS.map((item) => item.id === 'access' && pending > 0 ? { ...item, label: `Access (${pending})` } : item)}
+      <TabList label={user.name} idPrefix={key} items={TABS.map((item) => item.id === 'access' && pending > 0 ? { ...item, label: t('Access (:count)', { count: pending }) } : item)}
         value={tab} onChange={onTab} />
 
       <div role="tabpanel" id={ids('access').panel} aria-labelledby={ids('access').tab} hidden={tab !== 'access'} className="space-y-5">
-        <Section id={`${key}-groups`} title="Groups" description="Groups are the usual way to give access: an application's access list allows or denies a group, and that applies to every member. Default groups take in every new account.">
+        <Section id={`${key}-groups`} title={t('Groups')} description={t("Groups are the usual way to give access: an application's access list allows or denies a group, and that applies to every member. Default groups take in every new account.")}>
           {groups.length === 0 ? (
-            <p className="text-muted-foreground text-sm">No groups exist.</p>
+            <p className="text-muted-foreground text-sm">{t('No groups exist.')}</p>
           ) : (
             <ul className="grid gap-1 sm:grid-cols-2">
               {groups.map((group) => {
@@ -224,7 +227,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
                 const member = group.id in staged.groups ? staged.groups[group.id] : saved;
                 const optedOut = user.opted_out_group_ids.includes(group.id);
                 const through = user.inherited_group_ids.includes(group.id)
-                  ? joinedThrough(groups, user.group_ids, group.id).map((id) => groups.find((candidate) => candidate.id === id)?.name).filter(Boolean)
+                  ? joinedThrough(groups, user.group_ids, group.id).flatMap((id) => groups.find((candidate) => candidate.id === id)?.name ?? [])
                   : [];
 
                 return (
@@ -234,10 +237,10 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
                         onChange={() => setStaged((current) => ({ ...current, groups: toggle(current.groups, group.id, saved) }))} />
                       <span>
                         {group.name}
-                        {group.auto_join ? <span className="text-muted-foreground"> · default</span> : null}
+                        {group.auto_join ? <span className="text-muted-foreground"> · {t('default')}</span> : null}
                         {group.id in staged.groups ? <Unsaved /> : null}
-                        {optedOut && !member ? <span className="text-muted-foreground block text-xs">Taken out of this default group</span> : null}
-                        {through.length > 0 ? <span className="text-muted-foreground block text-xs" data-test="admin-person-group-through">Member through {through.join(', ')}</span> : null}
+                        {optedOut && !member ? <span className="text-muted-foreground block text-xs">{t('Taken out of this default group')}</span> : null}
+                        {through.length > 0 ? <span className="text-muted-foreground block text-xs" data-test="admin-person-group-through">{t('Member through :groups', { groups: formatList(through) })}</span> : null}
                       </span>
                     </label>
                   </li>
@@ -249,22 +252,22 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
 
         <Section
           id={`${key}-access`}
-          title="Applications"
-          description="What this person can sign in to, and what decides it. Entries, including their own, are changed on each application's access list."
+          title={t('Applications')}
+          description={t("What this person can sign in to, and what decides it. Entries, including their own, are changed on each application's access list.")}
         >
           <PersonApplications user={user} onError={onError}
             revision={[user.status, user.roles.join(','), user.client_ids.join(','), user.group_ids.join(','), applied].join('|')} />
         </Section>
 
-        <Section id={`${key}-api-access`} title="API access" description="Agents this person connected and personal tokens they created. They can be revoked there.">
-          <a className="text-sm underline" href={appPath(`/admin/users/${user.id}/api-access`)}>See connections and tokens</a>
+        <Section id={`${key}-api-access`} title={t('API access')} description={t('Agents this person connected and personal tokens they created. They can be revoked there.')}>
+          <a className="text-sm underline" href={appPath(`/admin/users/${user.id}/api-access`)}>{t('See connections and tokens')}</a>
         </Section>
 
         {unregistered.length > 0 ? (
           <Section
             id={`${key}-applications`}
-            title="Other OAuth clients"
-            description="Clients that belong to no registered application have no access list: a checked box is a grant for this person alone. Register the application to manage it with groups."
+            title={t('Other OAuth clients')}
+            description={t('Clients that belong to no registered application have no access list: a checked box is a grant for this person alone. Register the application to manage it with groups.')}
           >
             <ul className="grid gap-1 sm:grid-cols-2">
               {unregistered.map((client) => {
@@ -289,64 +292,64 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
       </div>
 
       <div role="tabpanel" id={ids('profile').panel} aria-labelledby={ids('profile').tab} hidden={tab !== 'profile'} className="space-y-5">
-        <Section id={`${key}-profile`} title="Profile" description="The name shown in the identity directory. Applications may use their own nickname.">
+        <Section id={`${key}-profile`} title={t('Profile')} description={t('The name shown in the identity directory. Applications may use their own nickname.')}>
           <form className="grid gap-2 sm:grid-cols-[1fr_auto]" onSubmit={(event) => void updateName(event)}>
             <div className="space-y-1">
-              <Label htmlFor={`${key}-name-input`}>Provider display name</Label>
+              <Label htmlFor={`${key}-name-input`}>{t('Provider display name')}</Label>
               <Input id={`${key}-name-input`} value={name} maxLength={255} onChange={(event) => setName(event.target.value)} required />
             </div>
-            <Button className="self-end" type="submit" variant="outline" disabled={busy || name.trim() === '' || name === user.name}>Save name</Button>
+            <Button className="self-end" type="submit" variant="outline" disabled={busy || name.trim() === '' || name === user.name}>{t('Save name')}</Button>
           </form>
           <form className="grid gap-2 sm:grid-cols-[1fr_auto]" onSubmit={(event) => void updateEmail(event)}>
             <div className="space-y-1">
-              <Label htmlFor={`${key}-email-input`}>Email address</Label>
+              <Label htmlFor={`${key}-email-input`}>{t('Email address')}</Label>
               <Input id={`${key}-email-input`} type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
             </div>
-            <Button className="self-end" type="submit" variant="outline" disabled={busy || email === user.email}>Save email</Button>
+            <Button className="self-end" type="submit" variant="outline" disabled={busy || email === user.email}>{t('Save email')}</Button>
           </form>
           {user.email_bounced_at ? (
             <p className="border-destructive bg-destructive/10 text-destructive rounded-md border p-3 text-xs" data-test="admin-user-email-bounced">
-              Mail to this address bounced on {new Date(user.email_bounced_at).toLocaleString()}
-              {user.email_bounce_reason ? <>: <span dir="auto">{user.email_bounce_reason}</span></> : null}.
-              {' '}Check the address with {user.name} and correct it above. This clears when the address changes, when they confirm it, or when a later email to it is delivered.
+              {t('Mail to this address bounced on :date.', { date: formatDateTime(user.email_bounced_at) })}
+              {user.email_bounce_reason ? <>{' '}{tx('The mail service said: :reason', { reason: <span dir="auto">{user.email_bounce_reason}</span> })}</> : null}
+              {' '}{t('Check the address with :name and correct it above. This clears when the address changes, when they confirm it, or when a later email to it is delivered.', { name: user.name })}
             </p>
           ) : null}
           <div className="flex flex-wrap items-center gap-2" data-test="admin-user-email-confirmation">
             <p className="text-muted-foreground flex-1 basis-72 text-xs">
               {user.email_verified
-                ? 'This address is confirmed. Changing it clears the confirmation and signs them out everywhere.'
-                : `Not confirmed yet. Applications that need a confirmed address turn ${user.name} away until they open the link mailed to it, or you mark it confirmed.`}
+                ? t('This address is confirmed. Changing it clears the confirmation and signs them out everywhere.')
+                : t('Not confirmed yet. Applications that need a confirmed address turn :name away until they open the link mailed to it, or you mark it confirmed.', { name: user.name })}
             </p>
             {user.email_verified ? (
               <Button type="button" variant="outline" disabled={busy} data-test="admin-user-require-email-confirmation"
                 onClick={() => confirmThen(
                   {
-                    title: `Ask ${user.name} to confirm ${user.email} again?`,
-                    description: 'Applications that need a confirmed address turn them away at their next sign-in there until they confirm it. They stay signed in, and links already mailed stop working. Email them a new link next.',
-                    confirmLabel: 'Require confirmation',
+                    title: t('Ask :name to confirm :email again?', { name: user.name, email: user.email }),
+                    description: t('Applications that need a confirmed address turn them away at their next sign-in there until they confirm it. They stay signed in, and links already mailed stop working. Email them a new link next.'),
+                    confirmLabel: t('Require confirmation'),
                   },
                   () => setEmailConfirmed(false),
-                  `${user.email} needs confirmation again. Email a confirmation link when you are ready.`,
+                  t(':email needs confirmation again. Email a confirmation link when you are ready.', { email: user.email }),
                 )}>
-                Require confirmation again
+                {t('Require confirmation again')}
               </Button>
             ) : (
               <>
                 <Button type="button" variant="outline" disabled={busy || user.status !== 'active'} data-test="admin-user-send-email-proof"
-                  onClick={() => void run(() => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/email-proof`), {}), `A confirmation link was emailed to ${user.email}.`)}>
-                  Email a confirmation link
+                  onClick={() => void run(() => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/email-proof`), {}), t('A confirmation link was emailed to :email.', { email: user.email }))}>
+                  {t('Email a confirmation link')}
                 </Button>
                 <Button type="button" variant="outline" disabled={busy} data-test="admin-user-confirm-email"
                   onClick={() => confirmThen(
                     {
-                      title: `Mark ${user.email} as confirmed?`,
-                      description: `Do this only if you know the mailbox belongs to ${user.name}. Applications trust a confirmed address: they can give this account invitations and records that belong to it.`,
-                      confirmLabel: 'Mark confirmed',
+                      title: t('Mark :email as confirmed?', { email: user.email }),
+                      description: t('Do this only if you know the mailbox belongs to :name. Applications trust a confirmed address: they can give this account invitations and records that belong to it.', { name: user.name }),
+                      confirmLabel: t('Mark confirmed'),
                     },
                     () => setEmailConfirmed(true),
-                    `${user.email} was marked as confirmed.`,
+                    t(':email was marked as confirmed.', { email: user.email }),
                   )}>
-                  Mark as confirmed
+                  {t('Mark as confirmed')}
                 </Button>
               </>
             )}
@@ -356,53 +359,53 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
 
       <div role="tabpanel" id={ids('sign-in').panel} aria-labelledby={ids('sign-in').tab} hidden={tab !== 'sign-in'} className="space-y-5">
         {tab === 'sign-in' && (
-          <Section id={`${key}-identity`} title="Linked identity">
+          <Section id={`${key}-identity`} title={t('Linked identity')}>
             <PersonFederation key={user.id} user={user} busy={busy} confirmThen={confirmThen} />
           </Section>
         )}
         <Section
           id={`${key}-recovery`}
-          title="Getting back in"
-          description={`${user.passkey_count === 0 ? 'No passkeys' : `${user.passkey_count} ${user.passkey_count === 1 ? 'passkey' : 'passkeys'}`}. Removing passkeys needs a recent sign-in and ends this person's sessions everywhere.`}
+          title={t('Getting back in')}
+          description={`${user.passkey_count === 0 ? t('No passkeys.') : tn(user.passkey_count, ':count passkey.|:count passkeys.')} ${t("Removing passkeys needs a recent sign-in and ends this person's sessions everywhere.")}`}
         >
           <div className="flex flex-wrap gap-2" data-test="admin-user-sign-in-methods">
             <Button type="button" variant="outline" disabled={busy || user.passkey_count === 0} data-test="admin-user-remove-passkeys"
               onClick={() => confirmThen(
                 {
-                  title: `Remove all ${user.passkey_count} of ${user.name}'s passkeys?`,
-                  description: 'Their sessions in every application end. Make sure they can sign in again with another allowed method.',
-                  confirmLabel: 'Remove passkeys',
+                  title: tn(user.passkey_count, 'Remove the passkey of :name?|Remove all :count passkeys of :name?', { name: user.name }),
+                  description: t('Their sessions in every application end. Make sure they can sign in again with another allowed method.'),
+                  confirmLabel: t('Remove passkeys'),
                   destructive: true,
                 },
                 () => fetchWrapper.delete(appPath(`/api/admin/users/${user.id}/passkeys`), { expected_revision: user.administration_revision }),
-                `${user.name}'s passkeys were removed and existing sessions and tokens were revoked.`,
+                t('The passkeys of :name were removed and existing sessions and tokens were revoked.', { name: user.name }),
               )}>
-              Remove passkeys
+              {t('Remove passkeys')}
             </Button>
             {user.requires_upstream ? (
-              <p className="text-muted-foreground self-center text-xs">Upstream sign-in is required. Local password resets are unavailable.</p>
+              <p className="text-muted-foreground self-center text-xs">{t('Upstream sign-in is required. Local password resets are unavailable.')}</p>
             ) : passwordResetAvailable ? (
               <Button type="button" variant="outline" disabled={busy || user.status !== 'active'} data-test="admin-user-send-recovery"
-                onClick={() => void run(() => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/recovery`), {}), `A password reset link was emailed to ${user.email}.`)}>
-                Email a password reset link
+                onClick={() => void run(() => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/recovery`), {}), t('A password reset link was emailed to :email.', { email: user.email }))}>
+                {t('Email a password reset link')}
               </Button>
             ) : (
-              <p className="text-muted-foreground self-center text-xs">Self-service password reset is off here, so set a temporary password below instead.</p>
+              <p className="text-muted-foreground self-center text-xs">{t('Self-service password reset is off here, so set a temporary password below instead.')}</p>
             )}
           </div>
           {!user.requires_upstream && (
             <form className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]" onSubmit={(event) => void resetPassword(event)}>
               <div className="space-y-1">
-                <Label htmlFor={`${key}-password`}>New password</Label>
+                <Label htmlFor={`${key}-password`}>{t('New password')}</Label>
                 <Input id={`${key}-password`} type="password" autoComplete="new-password" minLength={passwordMinLength} value={password}
                   onChange={(event) => setPassword(event.target.value)} required />
               </div>
               <div className="space-y-1">
-                <Label htmlFor={`${key}-password-confirmation`}>Confirm password</Label>
+                <Label htmlFor={`${key}-password-confirmation`}>{t('Confirm password')}</Label>
                 <Input id={`${key}-password-confirmation`} type="password" autoComplete="new-password" minLength={passwordMinLength} value={passwordConfirmation}
                   onChange={(event) => setPasswordConfirmation(event.target.value)} required />
               </div>
-              <Button className="self-end" type="submit" variant="outline" disabled={busy || password.length < passwordMinLength}>Set password</Button>
+              <Button className="self-end" type="submit" variant="outline" disabled={busy || password.length < passwordMinLength}>{t('Set password')}</Button>
             </form>
           )}
         </Section>
@@ -411,65 +414,69 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
       <div role="tabpanel" id={ids('administration').panel} aria-labelledby={ids('administration').tab} hidden={tab !== 'administration'} className="space-y-5">
         <ImpersonationPanel user={user} busy={busy} run={run} />
 
-        <Section id={`${key}-administrator`} title="Provider administrator" description="Controls people, credentials, groups and access lists in this provider. What someone may do inside an application is set by that application.">
+        <Section id={`${key}-administrator`} title={t('Provider administrator')} description={t('Controls people, credentials, groups and access lists in this provider. What someone may do inside an application is set by that application.')}>
           <Button type="button" variant="outline" disabled={busy || (!isAdministrator && user.status !== 'active')}
             onClick={() => confirmThen(
               {
-                title: `${isAdministrator ? 'Remove' : 'Grant'} provider administrator authority ${isAdministrator ? 'from' : 'for'} ${user.name}?`,
-                description: 'This controls this identity directory and credentials; application permissions stay separate. Their existing sessions will end.',
-                confirmLabel: isAdministrator ? 'Remove administrator' : 'Grant administrator',
+                title: isAdministrator
+                  ? t('Remove provider administrator authority from :name?', { name: user.name })
+                  : t('Grant provider administrator authority to :name?', { name: user.name }),
+                description: t('This controls this identity directory and credentials; application permissions stay separate. Their existing sessions will end.'),
+                confirmLabel: isAdministrator ? t('Remove administrator') : t('Grant administrator'),
                 destructive: isAdministrator,
               },
               () => fetchWrapper.put(appPath(`/api/admin/users/${user.id}/provider-administrator`), {
                 administrator: !isAdministrator,
                 expected_revision: user.administration_revision,
               }),
-              `${user.name}'s provider administrator authority was ${isAdministrator ? 'removed' : 'granted'}.`,
+              isAdministrator
+                ? t(':name is no longer a provider administrator.', { name: user.name })
+                : t(':name is now a provider administrator.', { name: user.name }),
             )}>
-            {isAdministrator ? 'Remove provider administrator' : 'Grant provider administrator'}
+            {isAdministrator ? t('Remove provider administrator') : t('Grant provider administrator')}
           </Button>
         </Section>
 
         {(isAdministrator || user.emergency_access) && (
-          <Section id={`${key}-emergency`} title="Emergency access">
+          <Section id={`${key}-emergency`} title={t('Emergency access')}>
             <EmergencyDesignation user={user} busy={busy} confirmThen={confirmThen} />
           </Section>
         )}
 
-        <Section id={`${key}-account`} title="Account" description="Deactivating the account stops sign-in and revokes sessions and tokens. Deleting it removes the account; connected applications reconcile their own records.">
+        <Section id={`${key}-account`} title={t('Account')} description={t('Deactivating the account stops sign-in and revokes sessions and tokens. Deleting it removes the account; connected applications reconcile their own records.')}>
           <div className="flex flex-wrap gap-2">
             {user.status === 'active' ? (
               <Button type="button" variant="outline" disabled={busy}
                 onClick={() => confirmThen(
                   {
-                    title: `Deactivate ${user.name}'s account?`,
-                    description: 'They cannot sign in, and their sessions and tokens in every application are revoked now. You can reactivate the account later.',
-                    confirmLabel: 'Deactivate account',
+                    title: t('Deactivate the account of :name?', { name: user.name }),
+                    description: t('They cannot sign in, and their sessions and tokens in every application are revoked now. You can reactivate the account later.'),
+                    confirmLabel: t('Deactivate account'),
                     destructive: true,
                   },
                   () => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/disable`), { expected_revision: user.administration_revision }),
-                  `${user.name}'s account was deactivated and existing sessions and tokens were revoked.`,
+                  t('The account of :name was deactivated and existing sessions and tokens were revoked.', { name: user.name }),
                 )}>
-                Deactivate account
+                {t('Deactivate account')}
               </Button>
             ) : (
               <Button type="button" variant="outline" disabled={busy}
-                onClick={() => void run(() => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/enable`), {}), `${user.name}'s account was reactivated.`)}>
-                Reactivate account
+                onClick={() => void run(() => fetchWrapper.post(appPath(`/api/admin/users/${user.id}/enable`), {}), t('The account of :name was reactivated.', { name: user.name }))}>
+                {t('Reactivate account')}
               </Button>
             )}
             <Button type="button" variant="destructive" disabled={busy}
               onClick={() => confirmThen(
                 {
-                  title: `Delete ${user.name}'s account?`,
-                  description: 'Sign-in and tokens stop immediately. Connected applications reconcile independently, and the provider record is retained temporarily. This cannot be undone from this screen.',
-                  confirmLabel: 'Delete account',
+                  title: t('Delete the account of :name?', { name: user.name }),
+                  description: t('Sign-in and tokens stop immediately. Connected applications reconcile independently, and the provider record is retained temporarily. This cannot be undone from this screen.'),
+                  confirmLabel: t('Delete account'),
                   destructive: true,
                 },
                 () => fetchWrapper.delete(appPath(`/api/admin/users/${user.id}`), { expected_revision: user.administration_revision }),
-                `${user.name}'s account was deleted at the provider and queued for application reconciliation.`,
+                t('The account of :name was deleted at the provider and queued for application reconciliation.', { name: user.name }),
               )}>
-              Delete account
+              {t('Delete account')}
             </Button>
           </div>
         </Section>

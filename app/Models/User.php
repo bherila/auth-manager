@@ -4,11 +4,13 @@ namespace BWH\AuthManager\Models;
 
 use BWH\AuthManager\Database\Factories\UserFactory;
 use BWH\AuthManager\Support\EmailAddressMatch;
+use BWH\AuthManager\Support\Locales;
 use BWH\AuthManager\Support\ProviderSubjects;
 use BWH\AuthManager\Support\SignInApplicationContext;
 use BWH\AuthManager\Support\TestLoginAddresses;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Contracts\Translation\HasLocalePreference;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
@@ -29,7 +31,7 @@ use RuntimeException;
 #[Fillable(['name', 'email', 'password', 'user_role', 'disabled_at', 'last_login_date'])]
 #[Hidden(['password', 'password_removed_at', 'remember_token', 'is_test_login', 'test_login_expires_at', 'email_key'])]
 #[UseFactory(UserFactory::class)]
-class User extends Authenticatable implements OAuthenticatable
+class User extends Authenticatable implements HasLocalePreference, OAuthenticatable
 {
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable, SoftDeletes;
@@ -42,14 +44,14 @@ class User extends Authenticatable implements OAuthenticatable
                 $user->password_removed_at = null;
             }
             if ($user->exists && $user->isDirty('is_test_login')) {
-                throw ValidationException::withMessages(['user' => 'Existing identities cannot be converted to or from test logins.']);
+                throw ValidationException::withMessages(['user' => __('Existing identities cannot be converted to or from test logins.')]);
             }
             if ($user->isTestLogin() && $user->hasRole('admin')
                 && (! $user->exists || $user->isDirty('user_role') || $user->isDirty('is_test_login'))) {
-                throw ValidationException::withMessages(['user' => 'Test logins cannot hold provider-administrator authority.']);
+                throw ValidationException::withMessages(['user' => __('Test logins cannot hold provider-administrator authority.')]);
             }
             if ($user->isTestLogin() && $user->isDirty('email') && ! TestLoginAddresses::allows((string) $user->email)) {
-                throw ValidationException::withMessages(['email' => 'Test logins must keep an allowed synthetic email address.']);
+                throw ValidationException::withMessages(['email' => __('Test logins must keep an allowed synthetic email address.')]);
             }
             // Applications are bound to the subject; changing it would hand one person's
             // bindings to whoever is given the old value, or detach them all.
@@ -248,6 +250,27 @@ class User extends Authenticatable implements OAuthenticatable
         $intended = session()->pull('url.intended');
 
         return is_string($intended) && $intended !== '' ? $intended : app(SignInApplicationContext::class)->landingUrl(request());
+    }
+
+    /** The language of this provider's email to the person: the one they chose, or null for the sender's. */
+    public function preferredLocale(): ?string
+    {
+        return Locales::match($this->getAttribute('locale'));
+    }
+
+    /**
+     * Keep the language the person chose. Outside the model's own save: it says nothing about the
+     * identity, so it does not touch the revision an administrator's open page was read at. A
+     * release that runs before its migration signs people in all the same.
+     */
+    public function rememberLocale(string $locale): void
+    {
+        if ($this->getAttribute('locale') === $locale) {
+            return;
+        }
+        rescue(fn () => $this->newQueryWithoutScopes()->toBase()->where($this->getKeyName(), $this->getKey())->update(['locale' => $locale]), report: false);
+        $this->setAttribute('locale', $locale);
+        $this->syncOriginalAttribute('locale');
     }
 
     /**

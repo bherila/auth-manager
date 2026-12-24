@@ -1,14 +1,14 @@
 @extends('layouts.app')
 
-@section('title', 'Application access unavailable')
+@section('title', __('Application access unavailable'))
 
 @section('content')
-    <div class="mx-auto max-w-lg px-4 py-12">
-        <div class="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
-            <h1 class="mb-2 text-2xl font-bold">Access to {{ $clientName }} is unavailable</h1>
-            <p class="text-sm text-gray-600">
-                Your account is not currently allowed to sign in to this application. Contact an identity administrator if you need access.
+    <main class="mx-auto flex flex-1 w-full max-w-md flex-col justify-center px-4 py-10 sm:px-6">
+        <div class="bg-card text-card-foreground border-border rounded-xl border p-6 shadow-sm sm:p-8">
+            <h1 class="text-2xl font-semibold tracking-tight">{{ __('Access to :application is unavailable', ['application' => $clientName]) }}</h1>
+            <p class="text-muted-foreground mt-2 text-sm">
+                {{ __('Your account is not currently allowed to sign in to this application. Contact an identity administrator if you need access.') }}
             </p>
         </div>
-    </div>
+    </main>
 @endsection

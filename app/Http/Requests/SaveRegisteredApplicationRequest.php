@@ -61,7 +61,7 @@ class SaveRegisteredApplicationRequest extends FormRequest
                         throw new InvalidArgumentException;
                     }
                 } catch (InvalidArgumentException) {
-                    $fail('The launch URL must be an absolute HTTPS URL without credentials, query, or fragment.');
+                    $fail(__('The launch URL must be an absolute HTTPS URL without credentials, query, or fragment.'));
                 }
             }],
             'icon_url' => ['nullable', 'string', 'max:2048', function (string $attribute, mixed $value, Closure $fail): void {
@@ -71,7 +71,7 @@ class SaveRegisteredApplicationRequest extends FormRequest
                         throw new InvalidArgumentException;
                     }
                 } catch (InvalidArgumentException) {
-                    $fail('The icon URL must be an absolute HTTPS URL without credentials, query, or fragment.');
+                    $fail(__('The icon URL must be an absolute HTTPS URL without credentials, query, or fragment.'));
                 }
             }],
             'enabled' => ['required', 'boolean'],

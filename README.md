@@ -40,6 +40,9 @@ Provider administrators manage applications, their access lists and icons on one
 the provider's pages with a shared [navigation](docs/navigation.md) that carries the same
 application switcher relying applications use.
 
+Pages and email come in English, Spanish, French, and Simplified and Traditional Chinese: see
+[languages and accessibility](docs/localization.md).
+
 ## Directory administration
 
 Active provider administrators can use `/admin/users` to create people, change

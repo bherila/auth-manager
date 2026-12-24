@@ -27,8 +27,10 @@ use Illuminate\Validation\ValidationException;
  */
 class AccessInvitationController extends Controller
 {
+    /** @i18n */
     public const SENT_NOTICE = 'Invitation sent.';
 
+    /** @i18n */
     public const MAIL_UNCONFIGURED = 'Email is not configured to deliver on this provider, so invitations cannot be sent. An operator must configure a mailer first.';
 
     public function __construct(
@@ -43,7 +45,7 @@ class AccessInvitationController extends Controller
         $back = route('auth-manager.applications.access', ['application' => $application]);
         $capabilities = $this->transport->send($request, $application, ['operation' => 'capabilities']);
         if (($capabilities['controls']['provisioning'] ?? false) !== true) {
-            throw ValidationException::withMessages(['invitation' => 'The application does not accept new accounts from this provider, so it cannot be offered in an invitation.'])->redirectTo($back);
+            throw ValidationException::withMessages(['invitation' => __('The application does not accept new accounts from this provider, so it cannot be offered in an invitation.')])->redirectTo($back);
         }
         $contract = new DelegatedContract;
         $accountOnly = $contract->accountOnly($capabilities);
@@ -66,22 +68,22 @@ class AccessInvitationController extends Controller
                 continue;
             }
             if ($id === '' || $role === '') {
-                throw ValidationException::withMessages(['workspaces' => 'Choose both a workspace and a role for each membership.'])->redirectTo($back);
+                throw ValidationException::withMessages(['workspaces' => __('Choose both a workspace and a role for each membership.')])->redirectTo($back);
             }
             if (in_array($id, array_column($workspaces, 'id'), true)) {
-                throw ValidationException::withMessages(['workspaces' => 'Choose each workspace once.'])->redirectTo($back);
+                throw ValidationException::withMessages(['workspaces' => __('Choose each workspace once.')])->redirectTo($back);
             }
             $workspaces[] = ['id' => $id, 'role' => $role];
         }
         $access = ['application_admin' => (bool) ($input['application_admin'] ?? false), 'workspaces' => $workspaces];
         if (! $accountOnly && $workspaces === [] && ! $access['application_admin']) {
-            throw ValidationException::withMessages(['workspaces' => 'Choose at least one workspace and role, or application administration.'])->redirectTo($back);
+            throw ValidationException::withMessages(['workspaces' => __('Choose at least one workspace and role, or application administration.')])->redirectTo($back);
         }
         if ($access['application_admin'] && ! $offersAdmin) {
-            throw ValidationException::withMessages(['application_admin' => 'The application does not let you give application administration.'])->redirectTo($back);
+            throw ValidationException::withMessages(['application_admin' => __('The application does not let you give application administration.')])->redirectTo($back);
         }
         if (! $contract->rolesAreAdvertised($capabilities, $access)) {
-            throw ValidationException::withMessages(['workspaces' => 'Choose roles the application offers.'])->redirectTo($back);
+            throw ValidationException::withMessages(['workspaces' => __('Choose roles the application offers.')])->redirectTo($back);
         }
 
         $registration = RegisteredApplication::query()->where('key', $application)->where('enabled', true)->firstOrFail();
@@ -100,12 +102,12 @@ class AccessInvitationController extends Controller
         $capabilities = $this->transport->send($request, $application, ['operation' => 'capabilities']);
         abort_unless($invitation->isVisibleTo($request->user(), $capabilities), 404);
         if (($capabilities['controls']['provisioning'] ?? false) !== true) {
-            throw ValidationException::withMessages(['invitation' => 'The application no longer accepts new accounts from this provider, so this invitation cannot be sent again. Revoke it instead.'])->redirectTo($back);
+            throw ValidationException::withMessages(['invitation' => __('The application no longer accepts new accounts from this provider, so this invitation cannot be sent again. Revoke it instead.')])->redirectTo($back);
         }
         $access = is_array($invitation->access) ? $invitation->access : [];
         if (! (new DelegatedContract)->rolesAreAdvertised($capabilities, $access)
             || (($access['application_admin'] ?? false) === true && ($capabilities['controls']['application_admin'] ?? false) !== true)) {
-            throw ValidationException::withMessages(['invitation' => 'The application no longer offers the access this invitation gives, so it cannot be sent again. Revoke it and send a new one.'])->redirectTo($back);
+            throw ValidationException::withMessages(['invitation' => __('The application no longer offers the access this invitation gives, so it cannot be sent again. Revoke it and send a new one.')])->redirectTo($back);
         }
         $registration = RegisteredApplication::query()->where('key', $application)->where('enabled', true)->firstOrFail();
 
@@ -125,7 +127,7 @@ class AccessInvitationController extends Controller
         $this->invitations->revoke($request, $request->user(), $invitation);
 
         return redirect()->route('auth-manager.applications.access', ['application' => $application])
-            ->with('invitation_notice', 'Invitation revoked. Its link no longer works.');
+            ->with('invitation_notice', __('Invitation revoked. Its link no longer works.'));
     }
 
     /**
@@ -143,7 +145,7 @@ class AccessInvitationController extends Controller
         }
         $this->transport->authorizeWrite($request, $application);
         if (! AccessInvitationService::mailDelivers()) {
-            throw ValidationException::withMessages(['invitation' => self::MAIL_UNCONFIGURED])
+            throw ValidationException::withMessages(['invitation' => __(self::MAIL_UNCONFIGURED)])
                 ->redirectTo(route('auth-manager.applications.access', ['application' => $application]));
         }
     }
@@ -155,7 +157,7 @@ class AccessInvitationController extends Controller
     private function issued(string $back, IssuedInvitation $issued): RedirectResponse
     {
         return redirect()->to($back)->with([
-            'invitation_notice' => self::SENT_NOTICE,
+            'invitation_notice' => __(self::SENT_NOTICE),
             'invitation_mail_failed' => ! $issued->sent,
             // Encrypted: the session payload may be stored as plain text, and the link is a bearer token.
             ...($issued->sent ? [] : ['invitation_link' => Crypt::encryptString($issued->link)]),

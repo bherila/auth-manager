@@ -16,7 +16,7 @@ use Throwable;
  */
 final class DelegatedMetadata
 {
-    /** Each field the contract allows ({@see DelegatedContract::STATE_METADATA}) and its label, in display order. */
+    /** Each field the contract allows ({@see DelegatedContract::STATE_METADATA}) and its label, in display order. @i18n */
     public const LABELS = [
         'provisioned_at' => 'Added',
         'first_sign_in_at' => 'First sign-in',
@@ -41,19 +41,19 @@ final class DelegatedMetadata
             }
         }
 
-        return array_intersect_key(self::LABELS, $present);
+        return array_map(static fn (string $label): string => __($label), array_intersect_key(self::LABELS, $present));
     }
 
     /** A reported timestamp in the instance's time zone, or "Not recorded" for null. */
     public static function display(mixed $value): string
     {
         if (! is_string($value)) {
-            return 'Not recorded';
+            return __('Not recorded');
         }
         try {
-            return CarbonImmutable::parse($value)->setTimezone((string) config('app.timezone', 'UTC'))->format('Y-m-d H:i T');
+            return CarbonImmutable::parse($value)->setTimezone((string) config('app.timezone', 'UTC'))->locale(app()->getLocale())->isoFormat('lll z');
         } catch (Throwable) {
-            return 'Not recorded';
+            return __('Not recorded');
         }
     }
 }

@@ -13,6 +13,8 @@ import { Button } from '@/components/ui/button';
 import { useConfirmDiscard, useUnsavedChanges } from '@/components/use-unsaved-changes';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
+import { formatDateTime, formatList, t, tn } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-nodes';
 import { type DraftValues, saveDraft, takeDraft } from '@/lib/form-draft';
 
 type Editor = { kind: 'providers'; item?: Provider } | { kind: 'rules'; item?: Rule };
@@ -49,6 +51,27 @@ function describeType(config: Configuration, provider: Provider): string {
   return [type?.label ?? provider.type, ...settings.map((field) => field.label + ' ' + provider.type_settings[field.name])].join(' · ');
 }
 
+const ISSUER_CHECKS: Record<string, string> = {
+  required: t('Issuer always checked'),
+  advertised: t('Issuer checked if advertised'),
+  when_present: t('Issuer checked when present'),
+};
+
+const FALLBACKS: Record<Rule['fallback_mode'], string> = {
+  never: t('No local fallback'),
+  provider_disabled: t('Local fallback during a declared outage'),
+  always: t('Local fallback always'),
+};
+
+function secretLabel(provider: Provider): string {
+  const reference = provider.client_secret_reference;
+  if (reference === null) return provider.client_secret_stored ? t('Secret from connecting') : t('No secret');
+
+  return provider.client_secret_configured
+    ? t('Secret :reference', { reference })
+    : t('Secret :reference (missing)', { reference });
+}
+
 function Federation({ initial }: { initial: Configuration }) {
   // Edits staged before a sign-in again come back once, into the same editor.
   const [restored] = useState(() => restoredEditor(initial));
@@ -59,7 +82,7 @@ function Federation({ initial }: { initial: Configuration }) {
   const [dirty, setDirty] = useState(!!restored);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState(restored ? 'Your unsaved changes were kept while you signed in again. Review them, then save.' : '');
+  const [message, setMessage] = useState(restored ? t('Your unsaved changes were kept while you signed in again. Review them, then save.') : '');
   const panel = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
   // The server keeps a connection that waits for the other side, so it is still there after a reload.
@@ -165,20 +188,20 @@ function Federation({ initial }: { initial: Configuration }) {
       const input = providerInput(data, !editor.item);
       const provider = editor.item;
       if (provider?.enabled && !input.enabled && !await confirm({
-        title: 'Declare an outage for ' + provider.display_name + '?',
-        description: 'Upstream sign-in stops. Configured outage methods become available and a verified passkey can renew access. Disable offboarded accounts locally.',
-        confirmLabel: 'Disable provider', destructive: true,
+        title: t('Declare an outage for :provider?', { provider: provider.display_name }),
+        description: t('Upstream sign-in stops. Configured outage methods become available and a verified passkey can renew access. Disable offboarded accounts locally.'),
+        confirmLabel: t('Disable provider'), destructive: true,
       })) return;
-      await change(() => provider ? fetchWrapper.patch(path + '/' + provider.key, changedFields(input, provider)) : fetchWrapper.post(path, input), 'Identity provider saved.');
+      await change(() => provider ? fetchWrapper.patch(path + '/' + provider.key, changedFields(input, provider)) : fetchWrapper.post(path, input), t('Identity provider saved.'));
     } else {
       const input = ruleInput(data);
       const rule = editor.item;
       if ((rule?.mode === 'required' || input.mode === 'required') && !await confirm({
-        title: 'Change required sign-in for ' + input.domain + '?',
-        description: 'This can change who can sign in locally and when existing connections expire. Check the domain, aliases and recovery options before continuing.',
-        confirmLabel: 'Save rule',
+        title: t('Change required sign-in for :domain?', { domain: String(input.domain) }),
+        description: t('This can change who can sign in locally and when existing connections expire. Check the domain, aliases and recovery options before continuing.'),
+        confirmLabel: t('Save rule'),
       })) return;
-      await change(() => rule ? fetchWrapper.patch(path + '/' + rule.id, changedFields(input, rule)) : fetchWrapper.post(path, input), 'Sign-in rule saved.');
+      await change(() => rule ? fetchWrapper.patch(path + '/' + rule.id, changedFields(input, rule)) : fetchWrapper.post(path, input), t('Sign-in rule saved.'));
     }
   }
 
@@ -188,51 +211,56 @@ function Federation({ initial }: { initial: Configuration }) {
     const name = provider ? target.item.display_name : target.item.domain;
     const id = provider ? target.item.key : target.item.id;
     if (!await confirm({
-      title: 'Delete ' + name + '?', destructive: true, confirmLabel: provider ? 'Delete provider' : 'Delete rule',
-      description: provider ? 'A provider with linked people or rules cannot be removed.' : 'Sign-in restrictions for this domain and its aliases will be removed.',
+      title: t('Delete :name?', { name }), destructive: true, confirmLabel: provider ? t('Delete provider') : t('Delete rule'),
+      description: provider ? t('A provider with linked people or rules cannot be removed.') : t('Sign-in restrictions for this domain and its aliases will be removed.'),
     })) return;
-    await change(() => fetchWrapper.delete(api + '/' + target.kind + '/' + id, {}), provider ? 'Identity provider deleted.' : 'Sign-in rule deleted.');
+    await change(() => fetchWrapper.delete(api + '/' + target.kind + '/' + id, {}), provider ? t('Identity provider deleted.') : t('Sign-in rule deleted.'));
   }
 
   function actions(target: Editor) {
     if (!writable) return null;
     return (
       <div className="flex gap-2">
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => void changeEditor(target)}>Edit</Button>
-        <Button variant="outline" size="sm" disabled={busy || !!editor} onClick={() => void remove(target)}>Delete</Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => void changeEditor(target)}>{t('Edit')}</Button>
+        <Button variant="outline" size="sm" disabled={busy || !!editor} onClick={() => void remove(target)}>{t('Delete')}</Button>
       </div>
     );
   }
 
   return (
     <div className="space-y-5">
-      {config.deployment.enabled && <SignInAgainBar state={fresh} action="change federation" onNavigate={stageDraft}
-        detail={editor && dirty ? 'It needs a recent sign-in. Your unsaved changes are kept in this tab, and you will come straight back here.' : undefined} />}
+      {config.deployment.enabled && <SignInAgainBar state={fresh}
+        title={t('Sign in again to change federation')} unavailableTitle={t("You can't change federation here")} onNavigate={stageDraft}
+        detail={editor && dirty ? t('It needs a recent sign-in. Your unsaved changes are kept in this tab, and you will come straight back here.') : undefined} />}
       <section className={card}>
-        <h2 className="text-lg font-semibold">Emergency access</h2>
+        <h2 className="text-lg font-semibold">{t('Emergency access')}</h2>
         {emergency ? (
           <>
-            {!hasEmergency && <p>No designated administrator can sign in locally. Required sign-in is unavailable until one can.</p>}
+            {!hasEmergency && <p>{t('No designated administrator can sign in locally. Required sign-in is unavailable until one can.')}</p>}
             {emergency.designations.map(({ user, can_sign_in_locally }) => (
-              <p key={user.id} className="break-all">{user.email} · {can_sign_in_locally ? 'Local sign-in ready' : 'Cannot sign in locally'}</p>
+              <p key={user.id} className="break-all">{user.email} · {can_sign_in_locally ? t('Local sign-in ready') : t('Cannot sign in locally')}</p>
             ))}
           </>
-        ) : <p className={note}>Checking local access…</p>}
-        <p className={note}>In <a className="underline" href={appPath('/admin/users')}>People</a>, choose Administration to designate an emergency administrator or Sign-in to link a person.</p>
+        ) : <p className={note}>{t('Checking local access…')}</p>}
+        <p className={note}>{tx('In :people, choose Administration to designate an emergency administrator or Sign-in to link a person.', {
+          people: <a className="underline" href={appPath('/admin/users')}>{t('People')}</a>,
+        })}</p>
       </section>
       <div ref={panel} tabIndex={-1} className="scroll-mt-20 space-y-3 focus:outline-none">
         {message && <p role="status" className="bg-muted rounded-md p-3 text-sm">{message}</p>}
         {error && <p role="alert" className="text-destructive bg-destructive/10 rounded-md p-3 text-sm">{error}</p>}
         {editor && config.deployment.enabled && (
           <form ref={form} key={editor.kind === 'providers' ? 'provider-' + editor.item?.key : 'rule-' + editor.item?.id} className={card} onChange={() => setDirty(true)} onSubmit={(event) => void save(event)}>
-            <h2 className="text-lg font-semibold">{editor.item ? 'Edit' : 'Add'} {editor.kind === 'providers' ? 'identity provider' : 'sign-in rule'}</h2>
+            <h2 className="text-lg font-semibold">{editor.kind === 'providers'
+              ? editor.item ? t('Edit identity provider') : t('Add identity provider')
+              : editor.item ? t('Edit sign-in rule') : t('Add sign-in rule')}</h2>
             <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
               {editor.kind === 'providers' ? <ProviderFields config={config} provider={editor.item} draft={draft} /> :
                 <RuleFields config={config} rule={editor.item} hasEmergency={hasEmergency} draft={draft} />}
             </fieldset>
             <div className="flex gap-2">
-              <Button type="submit" disabled={busy || !writable}>Save {editor.kind === 'providers' ? 'provider' : 'rule'}</Button>
-              <Button type="button" variant="outline" disabled={busy} onClick={() => void changeEditor()}>Cancel</Button>
+              <Button type="submit" disabled={busy || !writable}>{editor.kind === 'providers' ? t('Save provider') : t('Save rule')}</Button>
+              <Button type="button" variant="outline" disabled={busy} onClick={() => void changeEditor()}>{t('Cancel')}</Button>
             </div>
           </form>
         )}
@@ -244,23 +272,27 @@ function Federation({ initial }: { initial: Configuration }) {
       )}
       <section className={card}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">Identity providers</h2>
+          <h2 className="text-lg font-semibold">{t('Identity providers')}</h2>
           {writable && (
             <div className="flex flex-wrap gap-2">
-              {!connecting && <Button size="sm" disabled={busy} onClick={() => void connect()}>Connect an Auth Manager</Button>}
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => void changeEditor({ kind: 'providers' })}>Add provider</Button>
+              {!connecting && <Button size="sm" disabled={busy} onClick={() => void connect()}>{t('Connect an Auth Manager')}</Button>}
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void changeEditor({ kind: 'providers' })}>{t('Add provider')}</Button>
             </div>
           )}
         </div>
-        <p className={note}>Register the redirect URI at the upstream. Test with a linked person using a preferred rule before requiring sign-in.</p>
-        {!config.providers.length && <p>No providers configured.</p>}
+        <p className={note}>{t('Register the redirect URI at the upstream. Test with a linked person using a preferred rule before requiring sign-in.')}</p>
+        {!config.providers.length && <p>{t('No providers configured.')}</p>}
         {config.providers.map((provider) => (
           <div className={row} key={provider.key}>
             <div className="min-w-0 flex-1 basis-64 space-y-1 [overflow-wrap:anywhere]">
-              <h3 className="font-semibold">{provider.display_name} · {provider.enabled ? 'Enabled' : provider.disabled_at ? 'Outage declared ' + new Date(provider.disabled_at).toLocaleString() : 'Disabled'}</h3>
+              <h3 className="font-semibold">{provider.display_name} · {provider.enabled ? t('Enabled') : provider.disabled_at ? t('Outage declared :date', { date: formatDateTime(provider.disabled_at) }) : t('Disabled')}</h3>
               <p>{provider.key} · {provider.issuer}</p>
               <p className={note}>{describeType(config, provider)}</p>
-              <p className={note}>Client {provider.client_id} · Secret {provider.client_secret_reference ?? (provider.client_secret_stored ? 'from connecting' : 'none')} {provider.client_secret_reference && !provider.client_secret_configured && '(missing)'} · Issuer check {provider.callback_issuer_policy.replace('_', ' ')}</p>
+              <p className={note}>{[
+                t('Client :client', { client: provider.client_id }),
+                secretLabel(provider),
+                ISSUER_CHECKS[provider.callback_issuer_policy] ?? provider.callback_issuer_policy,
+              ].join(' · ')}</p>
               {provider.enabled && !provider.client_secret_configured && (
                 <p className="text-destructive">{secretMissing(provider.client_secret_reference, false, provider.client_secret_stored)}</p>
               )}
@@ -269,11 +301,11 @@ function Federation({ initial }: { initial: Configuration }) {
                   {secretExpiry(provider.client_secret_expires_on)}
                 </p>
               )}
-              <p className={note}>Redirect URI <code className="select-all break-all">{provider.redirect_uri}</code></p>
-              <p className={note}>{provider.tested_at ? 'Tested ' + new Date(provider.tested_at).toLocaleString() : 'Awaiting test sign-in'}</p>
+              <p className={note}>{tx('Redirect URI :uri', { uri: <code className="select-all break-all">{provider.redirect_uri}</code> })}</p>
+              <p className={note}>{provider.tested_at ? t('Tested :date', { date: formatDateTime(provider.tested_at) }) : t('Awaiting test sign-in')}</p>
             </div>
             <div className="flex flex-wrap gap-2">
-              {writable && !connecting && provider.type === 'auth_manager' && <Button variant="outline" size="sm" disabled={busy} onClick={() => void connect(provider.issuer)}>Reconnect</Button>}
+              {writable && !connecting && provider.type === 'auth_manager' && <Button variant="outline" size="sm" disabled={busy} onClick={() => void connect(provider.issuer)}>{t('Reconnect')}</Button>}
               {actions({ kind: 'providers', item: provider })}
             </div>
           </div>
@@ -281,19 +313,21 @@ function Federation({ initial }: { initial: Configuration }) {
       </section>
       <section className={card}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">Sign-in rules</h2>
-          {writable && <Button size="sm" disabled={busy || !config.providers.length} onClick={() => void changeEditor({ kind: 'rules' })}>Add rule</Button>}
+          <h2 className="text-lg font-semibold">{t('Sign-in rules')}</h2>
+          {writable && <Button size="sm" disabled={busy || !config.providers.length} onClick={() => void changeEditor({ kind: 'rules' })}>{t('Add rule')}</Button>}
         </div>
-        <p className={note}>Rules match exact domains and aliases. Only required sign-in restricts local methods and applies the refresh window.</p>
-        {!config.rules.length && <p>No rules configured.</p>}
+        <p className={note}>{t('Rules match exact domains and aliases. Only required sign-in restricts local methods and applies the refresh window.')}</p>
+        {!config.rules.length && <p>{t('No rules configured.')}</p>}
         {config.rules.map((rule) => (
           <div className={row} key={rule.id}>
             <div className="min-w-0 flex-1 basis-64 space-y-1 [overflow-wrap:anywhere]">
-              <h3 className="font-semibold">{rule.domain} · {rule.enabled ? rule.mode : 'Disabled'}</h3>
-              {!!rule.aliases.length && <p>Aliases · {rule.aliases.join(', ')}</p>}
-              <p>{rule.provider} · {rule.upstream_prompt} · {rule.refresh_window_days} day refresh window</p>
-              <p className={note}>Fallback · {rule.fallback_mode === 'provider_disabled' ? 'declared outages only' : rule.fallback_mode}
-                {rule.fallback_methods.map((method) => ' · ' + method.replace('_', ' '))}</p>
+              <h3 className="font-semibold">{rule.domain} · {!rule.enabled ? t('Disabled') : rule.mode === 'required' ? t('Required') : t('Preferred')}</h3>
+              {!!rule.aliases.length && <p>{t('Aliases: :aliases', { aliases: formatList(rule.aliases) })}</p>}
+              <p>{rule.provider} · {rule.upstream_prompt === 'redirect' ? t('Redirect immediately') : t('Ask before continuing')} · {tn(rule.refresh_window_days, ':count day refresh window|:count days refresh window')}</p>
+              <p className={note}>{[
+                FALLBACKS[rule.fallback_mode],
+                ...rule.fallback_methods.map((method) => method === 'passkey' ? t('Passkey') : t('Email code')),
+              ].join(' · ')}</p>
             </div>
             {actions({ kind: 'rules', item: rule })}
           </div>

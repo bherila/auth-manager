@@ -198,7 +198,7 @@ final class ConnectionRequests
                 $this->administrators->actor($this->administrators->lockDirectory(), $actor, $http, recent: true);
                 $existing = $this->registered($request['redirect_uri']);
                 if (($existing === null ? null : $existing['application']->key) !== $renew) {
-                    throw ValidationException::withMessages(['code' => 'What is registered for this instance changed since you looked. Find the code again and check it.']);
+                    throw ValidationException::withMessages(['code' => __('What is registered for this instance changed since you looked. Find the code again and check it.')]);
                 }
                 if ($existing !== null) {
                     $this->audit($http, $actor, 'federation_connection_approved', $request, [
@@ -211,7 +211,7 @@ final class ConnectionRequests
                     return [$existing['application'], $existing['client']];
                 }
                 if ($access === null) {
-                    throw ValidationException::withMessages(['access' => 'Choose who may sign in through this connection.']);
+                    throw ValidationException::withMessages(['access' => __('Choose who may sign in through this connection.')]);
                 }
                 $client = app(ClientRepository::class)->createAuthorizationCodeGrantClient($request['name'], [$request['redirect_uri']]);
                 $client->forceFill(['scopes' => ['identity:read']])->save();
@@ -275,15 +275,15 @@ final class ConnectionRequests
             AuthManagerProfile::validatedAbsoluteUrl($issuer, 'The issuer');
             AuthManagerProfile::validatedAbsoluteUrl($redirectUri, 'The callback');
         } catch (InvalidArgumentException) {
-            throw ValidationException::withMessages(['issuer' => 'The issuer and callback must be absolute HTTPS URLs.']);
+            throw ValidationException::withMessages(['issuer' => __('The issuer and callback must be absolute HTTPS URLs.')]);
         }
         if ($this->limits->isLocal($issuer)) {
-            throw ValidationException::withMessages(['issuer' => 'An instance cannot connect to itself.']);
+            throw ValidationException::withMessages(['issuer' => __('An instance cannot connect to itself.')]);
         }
         if (str_ends_with($issuer, '/')
             || ! str_starts_with($redirectUri, $issuer.'/')
             || preg_match('~\A/login/federation/[a-z][a-z0-9-]{0,63}/callback\z~', substr($redirectUri, strlen($issuer))) !== 1) {
-            throw ValidationException::withMessages(['redirect_uri' => 'The callback must be the federation callback at the issuer\'s own address.']);
+            throw ValidationException::withMessages(['redirect_uri' => __('The callback must be the federation callback at the issuer\'s own address.')]);
         }
     }
 
@@ -314,7 +314,7 @@ final class ConnectionRequests
         $url = $issuer.'/api/federation/connections/confirm';
         $outbound = $this->limits->outbound(Http::acceptJson()->asJson()->withoutRedirecting()->connectTimeout(5)->timeout(10), $url, $issuer);
         if ($outbound === null) {
-            throw ValidationException::withMessages(['code' => $issuer.' was not found on the public internet, so nothing was approved. For an instance on a private network, list it in AUTH_MANAGER_FEDERATION_ISSUERS on this server.']);
+            throw ValidationException::withMessages(['code' => __(':issuer was not found on the public internet, so nothing was approved. For an instance on a private network, list it in AUTH_MANAGER_FEDERATION_ISSUERS on this server.', ['issuer' => $issuer])]);
         }
         try {
             $answer = $outbound->post($url, ['request' => $id, 'issuer' => $this->limits->localIssuer()]);
@@ -323,7 +323,7 @@ final class ConnectionRequests
             $confirmed = false;
         }
         if (! $confirmed) {
-            throw ValidationException::withMessages(['code' => $issuer.' did not confirm that it asked for this, so nothing was approved. Check that the code comes from its administrator, and that this server can reach that address.']);
+            throw ValidationException::withMessages(['code' => __(':issuer did not confirm that it asked for this, so nothing was approved. Check that the code comes from its administrator, and that this server can reach that address.', ['issuer' => $issuer])]);
         }
     }
 
@@ -349,7 +349,7 @@ final class ConnectionRequests
 
     private function unknownCode(): never
     {
-        throw ValidationException::withMessages(['code' => 'No connection is waiting with this code. Codes last 30 minutes and work once.']);
+        throw ValidationException::withMessages(['code' => __('No connection is waiting with this code. Codes last 30 minutes and work once.')]);
     }
 
     /** @return ConnectionRequest|null */

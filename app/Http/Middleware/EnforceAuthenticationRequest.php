@@ -276,7 +276,7 @@ final class EnforceAuthenticationRequest
             && app(FederationPolicy::class)->fallback($rule, SignInRule::FALLBACK_PASSKEY);
         if ($rule !== null && ! $locally) {
             $signIn = app(FederatedSignIn::class);
-            abort_unless($signIn->usable($rule->provider), 503, 'The required identity provider is unavailable.', ['Retry-After' => '60']);
+            abort_unless($signIn->usable($rule->provider), 503, __('The required identity provider is unavailable.'), ['Retry-After' => '60']);
 
             return $signIn->start($request, $rule);
         }
