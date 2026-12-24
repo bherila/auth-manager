@@ -22,6 +22,10 @@ use Illuminate\Support\Facades\URL;
  * still has that address: after a change it proves neither the new address nor any other
  * account's. It proves nothing but the address, and expires after {@see self::LINK_DAYS} days.
  *
+ * An administrator may also vouch for the address ({@see self::vouch()}) or ask for it to be
+ * confirmed again ({@see self::requireAgain()}). Neither is evidence that mail arrives, so neither
+ * touches `email_bounced_at` or `email_proven_at`.
+ *
  * The identity response reports `email_verified: true` while `email_verified_at` is set, and
  * omits the claim otherwise.
  */
@@ -34,8 +38,9 @@ final class EmailProof
 
     /**
      * A secret mailed to `$user->email` was presented. Mark that address proven, unless the
-     * account's address has changed since `$user` was loaded or it is already proven, and clear
-     * any bounce flag on it either way: mail just reached it.
+     * account's address has changed or an administrator asked for a new confirmation since `$user`
+     * was loaded, or it is already proven, and clear any bounce flag on it either way: mail just
+     * reached it.
      */
     public function proveCurrentAddress(User $user): void
     {
@@ -47,6 +52,7 @@ final class EmailProof
         User::query()
             ->whereKey($user->getKey())
             ->where('email', $email)
+            ->where('email_confirmation_required_at', $user->email_confirmation_required_at)
             ->whereNull('email_verified_at')
             ->update(['email_verified_at' => now()]);
 
@@ -71,6 +77,27 @@ final class EmailProof
     }
 
     /**
+     * An administrator says the account's current address is this person's. Reported as verified
+     * like a proven one; the audit entry tells them apart. False when it already was.
+     */
+    public function vouch(User $user): bool
+    {
+        // Not through save(), which reads a new `email_verified_at` as proof that mail arrives.
+        return User::query()->whereKey($user->getKey())->where('email', $user->email)
+            ->whereNull('email_verified_at')->update(['email_verified_at' => now()]) === 1;
+    }
+
+    /**
+     * The address has to be confirmed again: the claim ends, and so do the confirmation links
+     * already mailed. False when it was not confirmed.
+     */
+    public function requireAgain(User $user): bool
+    {
+        return User::query()->whereKey($user->getKey())->whereNotNull('email_verified_at')
+            ->update(['email_verified_at' => null, 'email_confirmation_required_at' => now()]) === 1;
+    }
+
+    /**
      * A link that proves the account's current address when opened from the mail sent there.
      * Signed over the path alone, so a proxy that reports another scheme or host cannot break it.
      */
@@ -86,7 +113,7 @@ final class EmailProof
      * The account a confirmation link names, loaded with the address the link was mailed to, or
      * null when the link is forged, expired, or names an account that no longer has that address.
      * Pass the result to {@see self::proveCurrentAddress()}, whose conditional write then binds
-     * proof to the mailed address even if it changes in between.
+     * proof to the mailed address, and to the last request to confirm it, even if either changes in between.
      */
     public function accountForLink(Request $request, string $userId): ?User
     {
@@ -98,6 +125,11 @@ final class EmailProof
         $user = User::query()->find($userId);
         if (! $user instanceof User || (string) $user->email === ''
             || ! hash_equals(self::addressHash((string) $user->email), $address)) {
+            return null;
+        }
+        // Mailed before an administrator asked for a new confirmation. The signature covers `expires`.
+        $mailedAt = (int) $request->query('expires') - self::LINK_DAYS * 86400;
+        if ($user->email_confirmation_required_at !== null && $mailedAt < $user->email_confirmation_required_at->getTimestamp()) {
             return null;
         }
 

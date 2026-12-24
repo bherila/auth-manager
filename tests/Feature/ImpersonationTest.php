@@ -31,6 +31,7 @@ use Tests\TestCase;
 final class ImpersonationTest extends TestCase
 {
     use RefreshDatabase;
+    use RequiresFederatedSignIn;
 
     private const CALLBACK = 'https://app.example.test/oauth/callback';
 
@@ -599,5 +600,14 @@ final class ImpersonationTest extends TestCase
     {
         $this->assertTrue(AuthAuditLog::query()->where('event', Impersonations::EVENT_REFUSED)->where('reason', $refusal)
             ->where('succeeded', false)->exists(), "No audited refusal: {$refusal}");
+    }
+
+    public function test_a_person_who_must_sign_in_through_an_organization_is_never_viewed_as_without_a_current_sign_in(): void
+    {
+        $this->target->forceFill(['email' => 'member@staff.example.test'])->save();
+        $this->requireFederation($this->target);
+
+        $this->start()->assertForbidden();
+        $this->assertRefusalAudited('target_inactive');
     }
 }

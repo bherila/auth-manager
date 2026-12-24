@@ -55,7 +55,8 @@ what needs it and shows **Sign in again**, which runs the ordinary sign-in and c
   return path, then sends a local account to the login page in sign-in-again mode and a federated
   account to its provider with `prompt=login`. The sign-in must be the same person: a different
   account signing in ends the session. An account whose rule requires an upstream provider can sign
-  in again only for administration and access lists. The request lasts 15 minutes.
+  in again only for administration, access lists and adding a
+  [first recovery passkey](federation.md#recovery-passkeys). The request lasts 15 minutes.
 
 ## "This wasn't me" on an emailed code
 

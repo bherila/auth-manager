@@ -2,10 +2,16 @@
 
 namespace Tests\Embedded;
 
+use BWH\Auth\Models\TwoFactorAttempt;
 use BWH\AuthManager\Embedded\EmbeddedContext;
+use BWH\AuthManager\Models\IdentityProvider;
+use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\FederationLimits;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Testing\TestResponse;
+use Tests\Feature\RequiresFederatedSignIn;
 
 /**
  * Federation deployment limits under an embedded mount (docs/federation.md, docs/embedded-mode.md):
@@ -13,6 +19,8 @@ use Illuminate\Support\Facades\Schema;
  */
 final class EmbeddedFederationTest extends EmbeddedTestCase
 {
+    use RequiresFederatedSignIn;
+
     public function test_a10_embedded_an_empty_allowlist_permits_no_issuer_and_a_set_one_only_its_entries(): void
     {
         config(['auth-manager.federation.enabled' => true, 'auth-manager.federation.allowed_issuers' => []]);
@@ -52,5 +60,45 @@ final class EmbeddedFederationTest extends EmbeddedTestCase
             }
         });
         $this->assertFalse(Schema::connection('host')->hasTable('linked_identities'));
+    }
+
+    public function test_an_embedded_outage_code_signs_in_only_while_the_provider_is_disabled(): void
+    {
+        Mail::fake();
+        config(['auth-manager.federation.allowed_issuers' => ['https://family.example.test']]);
+        $this->inProvider(function (): void {
+            $person = User::factory()->create(['email' => 'member@staff.example.test', 'password' => 'synthetic-password']);
+            [, , $link] = $this->requireFederation($person);
+            $link->forceFill(['window_renewed_at' => now()->subDay()])->save();
+        });
+        $credentials = ['email' => 'member@staff.example.test', 'password' => 'synthetic-password'];
+        $attempts = fn (): int => $this->inProvider(static fn (): int => TwoFactorAttempt::query()->count());
+
+        $this->freshRequest()->post('/auth/login', $credentials);
+        $this->assertGuest('auth-manager');
+        $this->freshRequest()->postJson('/auth/login/email-code', ['email' => $credentials['email']]);
+        $this->assertSame(0, $attempts());
+
+        $this->inProvider(static fn () => IdentityProvider::query()->sole()->forceFill(['enabled' => false, 'disabled_at' => now(), 'revision' => 2])->save());
+        $sent = $this->freshRequest()->postJson('/auth/login/email-code', ['email' => $credentials['email']])->assertOk();
+        $attempt = $this->inProvider(static fn (): TwoFactorAttempt => TwoFactorAttempt::query()->sole());
+        $signedIn = $this->continuing($sent)->postJson('/auth/api/auth/two-factor/verify', ['attempt_token' => $attempt->token, 'code' => $attempt->code])->assertOk();
+        $settings = $this->continuing($signedIn)->get('/auth/settings')->assertOk();
+
+        $this->inProvider(static fn () => IdentityProvider::query()->sole()->forceFill(['enabled' => true, 'reenabled_at' => now(), 'revision' => 3])->save());
+        $this->continuing($settings)->get('/auth/settings')->assertRedirect('/auth/login');
+    }
+
+    private function inProvider(callable $callback): mixed
+    {
+        return app(EmbeddedContext::class)->run($callback);
+    }
+
+    /** The next request of the same browser. JSON test calls carry cookies only with credentials. */
+    private function continuing(TestResponse $previous): static
+    {
+        $session = $this->providerSession($previous);
+
+        return $this->freshRequest()->withCredentials()->withCookie('auth_manager_session', $session);
     }
 }

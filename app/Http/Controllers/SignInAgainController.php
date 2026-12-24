@@ -9,6 +9,7 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
+use BWH\AuthManager\Services\Federation\FirstPasskey;
 use BWH\AuthManager\Services\Impersonation\Impersonations;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use BWH\AuthManager\Services\TrustedDevices;
@@ -48,12 +49,14 @@ final class SignInAgainController extends Controller
         $user = $request->user();
         $purposes = [
             FreshSignIn::APP_ACCESS => RequireRecentPasskeyAuthentication::applicationAccessUntil($request, $user),
-            FreshSignIn::CREDENTIALS => RequireRecentPasskeyAuthentication::recentLocalAuthenticationUntil($request),
+            FreshSignIn::CREDENTIALS => FreshSignIn::later(RequireRecentPasskeyAuthentication::recentLocalAuthenticationUntil($request),
+                app(FirstPasskey::class)->until($request, $user)),
         ];
         if ($user->hasRole('admin')) {
             $purposes = [FreshSignIn::ADMIN => $administrators->freshUntil($request, $user), ...$purposes, FreshSignIn::VIEW_AS => $impersonations->freshUntil($request, $user)];
         }
         $rule = app(FederationPolicy::class)->required($user);
+        $firstPasskey = app(FirstPasskey::class)->offered($user);
 
         return response()->json([
             'window_seconds' => FreshSignIn::seconds(),
@@ -61,7 +64,7 @@ final class SignInAgainController extends Controller
             'fresh_until' => $purposes,
             // Whether Sign in again can give each purpose its proof: pages explain, rather than
             // link, where this account's sign-in rule rules it out.
-            'available' => array_map(fn (string $purpose): bool => self::allows($rule !== null, $purpose), array_combine(array_keys($purposes), array_keys($purposes))),
+            'available' => array_map(fn (string $purpose): bool => self::allows($rule !== null, $purpose, $firstPasskey), array_combine(array_keys($purposes), array_keys($purposes))),
             'upstream' => $rule ? $rule->provider?->display_name : null,
             'sign_in_again_url' => route('auth-manager.sign-in-again', absolute: false),
         ], 200, ['Cache-Control' => 'private, no-store']);
@@ -78,7 +81,7 @@ final class SignInAgainController extends Controller
         $purpose = $input['purpose'];
         $return = self::returnPath($input['return'] ?? null) ?? route('auth-manager.home', absolute: false);
         $rule = app(FederationPolicy::class)->required($user);
-        if (! self::allows($rule !== null, $purpose)) {
+        if (! self::allows($rule !== null, $purpose, app(FirstPasskey::class)->offered($user))) {
             return redirect()->to($return)->withErrors(['sign_in_again' => 'This needs a sign-in on this site, and your account signs in only through your organization.']);
         }
 
@@ -139,8 +142,8 @@ final class SignInAgainController extends Controller
             return redirect()->to($return)->withErrors(['sign_in_again' => 'You didn’t sign in again. Try again to continue.']);
         }
 
-        // An upstream sign-in proves the upstream account, so it never counts for passkeys or view
-        // as. Forced and fresh, it counts for administration (docs/federation.md).
+        // An upstream sign-in proves the upstream account, so it never counts for view as, and for
+        // passkeys only where it may add a first one ({@see FirstPasskey}, which reads it). Forced and fresh, it counts for administration (docs/federation.md).
         if (in_array(AuthenticationContext::AMR_FEDERATED, $context['amr'], true)
             && ($pending['purpose'] ?? null) === FreshSignIn::ADMIN && FreshSignIn::fresh($context['auth_time'])) {
             $administrators->recordConfirmation($request, $user, $context['auth_time']);
@@ -151,12 +154,14 @@ final class SignInAgainController extends Controller
 
     /**
      * Whether Sign in again can prove `purpose` for an account. One that must sign in through its
-     * organization gets only an upstream sign-in, which counts for administration and access lists
-     * alone: passkeys and view as need a sign-in on this site.
+     * organization gets only an upstream sign-in, which counts for administration and access lists,
+     * and for adding a first passkey where that is offered. Other passkey changes and view as need
+     * a sign-in on this site.
      */
-    public static function allows(bool $upstreamRequired, string $purpose): bool
+    public static function allows(bool $upstreamRequired, string $purpose, bool $firstPasskeyOffered = false): bool
     {
-        return ! $upstreamRequired || in_array($purpose, [FreshSignIn::ADMIN, FreshSignIn::APP_ACCESS], true);
+        return ! $upstreamRequired || in_array($purpose, [FreshSignIn::ADMIN, FreshSignIn::APP_ACCESS], true)
+            || ($purpose === FreshSignIn::CREDENTIALS && $firstPasskeyOffered);
     }
 
     /**

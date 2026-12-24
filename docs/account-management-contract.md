@@ -124,8 +124,26 @@ The link opens a page with a button, so a mail scanner that fetches the link
 proves nothing. Pressing it proves the address without signing anyone in. The
 link is signed over the account and a keyed hash of the exact address it was
 mailed to, and it expires after seven days. After an address change it no
-longer opens, so it can't prove the new address. There is no administrator
-action that marks an address proven: proof comes only from the mailbox.
+longer opens, so it can't prove the new address.
+
+### Marking an address confirmed, or needing confirmation again
+
+`PUT /api/admin/users/{user}/email-confirmation` takes `confirmed` (a JSON
+boolean) and `expected_revision`, and needs a recent sign-in. The revision
+covers the address, so it applies only to the one the administrator saw.
+
+- `confirmed: true` sets `email_verified` on the administrator's word, for
+  example when mail can't reach the person. Applications can't tell it from
+  proof by mail, and may attach invitations and accounts to the address, so do
+  it only when the mailbox is known to be the person's. It is refused for a test
+  login. It says nothing about delivery, so a bounce flag stays.
+- `confirmed: false` clears `email_verified`. Confirmation links already mailed
+  stop working. The person stays signed in, and an emailed sign-in code, a
+  password reset or a new confirmation link confirms the address again.
+
+They are audited as `directory_email_confirmed` and
+`directory_email_confirmation_required` with the acting administrator. Changing
+nothing is not audited.
 
 A relying application can link an administrator straight to one person with
 `/admin/users?subject=<subject>`: the provider subject it already stores, never
@@ -352,7 +370,7 @@ The login identity response adds `credential_version`. The shared consumer
 client validates and preserves it as the session's immutable login generation.
 
 It also carries `email_verified: true` while the person has proven they receive
-mail at the account's current address, and omits the claim otherwise; it never
+mail at the account's current address or an administrator vouched for it, and omits the claim otherwise; it never
 sends `false`. Proof is recorded when a secret mailed to that address is
 presented and the secret is bound to the address it went to: a completed
 password reset (its token is keyed by the address), an accepted invitation
@@ -362,9 +380,11 @@ sign-in code whose attempt recorded the address it was mailed to. Changing an
 account's address clears proof and withdraws every code and reset link still
 outstanding for the former address, a confirmation link for the former address
 stops opening, and proof is written only while the account still has the
-address the secret was mailed to. A password or a passkey alone proves nothing
+address the secret was mailed to. A provider administrator can also
+[mark an address confirmed](#marking-an-address-confirmed-or-needing-confirmation-again)
+or needing confirmation again. A password or a passkey alone proves nothing
 about the mailbox. Accounts created by an administrator stay unproven until the
-person follows the link mailed to them. Imported accounts start unproven unless
+person follows the link mailed to them or an administrator marks them confirmed. Imported accounts start unproven unless
 their source recorded proof;
 an imported `email_verified_at` is only as trustworthy as the system it came
 from. A consumer that keys provisioning, invitations or notifications on the

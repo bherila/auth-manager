@@ -17,6 +17,7 @@ use BWH\AuthManager\Services\Federation\Connect\InstanceConnections;
 use BWH\AuthManager\Services\Federation\Connect\InstanceName;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\FederationLimits;
+use BWH\AuthManager\Support\PublicAddresses;
 use Illuminate\Cache\Events\ForgettingKey;
 use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -737,5 +738,35 @@ class FederationConnectionTest extends TestCase
             EnsureCredentialVersion::SESSION_KEY => (int) $actor->credential_version,
             RequireRecentPasskeyAuthentication::SESSION_KEY => ['user_id' => (string) $actor->id, 'authenticated_at' => $at],
         ]);
+    }
+
+    public function test_an_instance_that_resolves_to_a_private_address_is_never_contacted(): void
+    {
+        $this->fakeUpstream();
+        $this->withPrivateDns();
+
+        $this->start($this->admin(), 'https://family.example.test')->assertUnprocessable()->assertJsonValidationErrors('issuer');
+        Http::assertNothingSent();
+    }
+
+    public function test_approving_never_contacts_an_asker_on_a_private_address(): void
+    {
+        $opened = $this->postJson('/api/federation/connections', $this->request())->assertCreated()->json();
+        Http::fake();
+        $this->withPrivateDns();
+
+        $this->approve($this->admin(), $opened)->assertUnprocessable()->assertJsonValidationErrors('code');
+        Http::assertNothingSent();
+    }
+
+    private function withPrivateDns(): void
+    {
+        $this->app->instance(PublicAddresses::class, new class extends PublicAddresses
+        {
+            public function resolve(string $host): array
+            {
+                return [];
+            }
+        });
     }
 }

@@ -79,7 +79,9 @@ small write when the log has grown.
      — remove them again;
    - password resets (`directory_password_reset`), second-factor resets and other credential
      changes — reset again, so the credential generation moves past every session issued before;
-   - provider-administrator authority removed (`provider_administrator_changed`) — remove it again.
+   - provider-administrator authority removed (`provider_administrator_changed`) — remove it again;
+   - email addresses marked as needing confirmation again (`directory_email_confirmation_required`)
+     — mark them again.
 
    People created or granted access in that window are simply absent; recreate them only on
    request. A recreated person receives a new subject and is a new account to every application.
@@ -235,6 +237,7 @@ find ./audit-window -name '*.jsonl.gz' -print0 | xargs -0 gzip -dc \
       | select(.event | IN("directory_user_disabled", "directory_user_tombstoned",
           "directory_client_revoked", "access_group_member_removed", "access_group_client_removed",
           "directory_password_reset", "provider_administrator_changed",
+          "directory_email_confirmation_required",
           "linked_identity_bound", "linked_identity_unlinked",
           "sign_in_rule_created", "sign_in_rule_updated", "sign_in_rule_deleted",
           "identity_provider_created", "identity_provider_updated", "identity_provider_deleted",

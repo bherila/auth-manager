@@ -46,6 +46,7 @@ class AccessInvitationTest extends TestCase
 {
     use DatabaseMigrations;
     use DelegatesAdministration;
+    use RequiresFederatedSignIn;
 
     public function runDatabaseMigrations(): void
     {
@@ -1236,5 +1237,25 @@ class AccessInvitationTest extends TestCase
         if (auth()->check()) {
             $this->confirm();
         }
+    }
+
+    public function test_an_address_that_signs_in_through_an_organization_is_never_offered_a_password(): void
+    {
+        $this->requireFederation(User::factory()->create(['email' => 'cover@staff.example.test']));
+        $this->signIn($this->inviter);
+        $this->confirm();
+        $link = $this->inviteAndGetLink('new.person@staff.example.test');
+        $this->signOutLocally();
+
+        $this->get($link)->assertOk()->assertSee('data-test="invitation-organization"', false)
+            ->assertDontSee('name="password"', false)->assertDontSee('Family');
+        $this->post($link.'/accept', ['name' => 'New Person', 'password' => 'a-new-password-example', 'password_confirmation' => 'a-new-password-example'])
+            ->assertRedirect($link)->assertSessionHasNoErrors()->assertSessionMissing('invitation_error');
+        $this->assertDatabaseMissing('users', ['email' => 'new.person@staff.example.test']);
+        $this->assertNull(AccessInvitation::query()->sole()->accepted_at);
+
+        // Once an administrator has set the account up, the same link leads to signing in.
+        User::factory()->create(['email' => 'new.person@staff.example.test']);
+        $this->get($link)->assertOk()->assertSee('Sign in as new.person@staff.example.test');
     }
 }
