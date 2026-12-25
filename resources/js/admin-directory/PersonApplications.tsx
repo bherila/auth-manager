@@ -1,14 +1,13 @@
-import { ChevronRight } from 'lucide-react';
+import { Ban, ChevronRight } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 
-import { PrincipalIcon } from '@/admin-applications/PrincipalIcon';
+import { PRINCIPAL_GLYPHS } from '@/admin-applications/PrincipalIcon';
 import { BUILT_IN_LABELS, entryPrincipal } from '@/admin-applications/types';
 import { administrationSummary } from '@/admin-applications/verbs';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 import { formatNumber, t } from '@/lib/i18n';
 
-import { EffectPill } from './access-list-parts';
 import type { AccessEntry, DirectoryUser } from './types';
 import { errorText } from './types';
 
@@ -41,7 +40,27 @@ function entryLabel(entry: AccessEntry): string {
   return entry.principal === 'person' ? t('Their own entry') : entry.label ?? BUILT_IN_LABELS[entry.principal as keyof typeof BUILT_IN_LABELS] ?? entry.principal;
 }
 
-/** What decides one application: a deny is marked, and an allow needs no mark under "Can sign in". */
+/**
+ * One deciding entry, named inside a badge colored by its effect. The color is never the only
+ * sign: a deny also carries a symbol, and the effect is written out for screen readers.
+ */
+function EntryBadge({ entry }: { entry: AccessEntry }) {
+  const principal = entryPrincipal(entry);
+  const Glyph = PRINCIPAL_GLYPHS[principal.kind];
+  const deny = entry.effect === 'deny';
+
+  return (
+    <span className={`relative inline-flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${deny ? 'border-destructive/40 bg-destructive/10 text-destructive' : 'border-success/30 bg-success/10 text-success'}`}
+      data-test={`admin-person-entry-${entry.effect}`}>
+      <span className="sr-only">{deny ? t('Deny') : t('Allow')}: {principal.kind === 'group' ? `${t('Group')} ` : ''}</span>
+      {deny ? <Ban className="size-3.5 shrink-0" aria-hidden="true" /> : null}
+      <Glyph className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 break-words">{entryLabel(entry)}</span>
+    </span>
+  );
+}
+
+/** What decides one application. */
 function Decision({ application }: { application: PersonApplication }) {
   if (application.deciding.length === 0) {
     return <span className="text-muted-foreground text-xs">{t('No matching entry')}</span>;
@@ -49,17 +68,11 @@ function Decision({ application }: { application: PersonApplication }) {
 
   return (
     <>
-      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {application.allowed ? null : <EffectPill effect="deny" />}
-        {application.deciding.map((entry) => (
-          <span key={entry.id} className="inline-flex min-w-0 items-center gap-1.5">
-            <PrincipalIcon principal={entryPrincipal(entry)} className="size-5" />
-            <span className="min-w-0 break-words">{entryLabel(entry)}</span>
-          </span>
-        ))}
-      </span>
+      <ul className="flex flex-wrap items-center gap-1.5">
+        {application.deciding.map((entry) => <li key={entry.id} className="flex min-w-0"><EntryBadge entry={entry} /></li>)}
+      </ul>
       {!application.allowed && application.own?.effect === 'allow' ? (
-        <span className="text-muted-foreground mt-1 block text-xs" data-test="admin-person-own-overridden">{t('Their own Allow entry does not count: a deny always wins.')}</span>
+        <p className="text-muted-foreground mt-1 text-xs" data-test="admin-person-own-overridden">{t('Their own Allow entry does not count: a deny always wins.')}</p>
       ) : null}
     </>
   );
