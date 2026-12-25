@@ -228,7 +228,8 @@ textarea {
     outline: none;
   }
 
-  .pick-row:not([aria-disabled='true'], :disabled):hover,
+  /* `:where` keeps this weaker than the chosen state below, so a chosen row stays so under the pointer. */
+  .pick-row:where(:not([aria-disabled='true'], :disabled)):hover,
   .pick-row:has(:focus-visible) {
     --color-muted-foreground: hsl(var(--foreground));
     background-color: var(--ui-tint);
