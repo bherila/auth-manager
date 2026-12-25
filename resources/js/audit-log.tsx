@@ -310,7 +310,7 @@ function AuditLogPage({ maxDays, exportRows }: { maxDays: number; exportRows: nu
         <div className={selected !== null ? 'hidden lg:block' : ''}>
           <div className="border-border bg-card overflow-hidden rounded-xl border">
             <table className="w-full text-sm">
-              <thead className="bg-muted/50 text-muted-foreground text-start text-xs">
+              <thead className="bg-muted/50 text-muted-foreground text-xs [&_th]:text-start">
                 <tr>
                   <th scope="col" className="px-3 py-2 font-medium">{t('Time')}</th>
                   <th scope="col" className="px-3 py-2 font-medium">{t('Event')}</th>
