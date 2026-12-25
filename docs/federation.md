@@ -296,6 +296,9 @@ cleanly matches nothing.
   index refuses whatever gets past that. So at most one rule applies, and there is no ordering to
   configure. An address in one rule and its domain in another is no conflict.
 - A listed address is limited to ASCII letters, digits and the usual punctuation before the `@`.
+- A release from before single addresses matches domains only. **Before rolling back to one**, change
+  each required rule that lists an address to a whole domain, or remove the local passwords of the
+  people it covers. Otherwise that rule stops applying to them and a local password works again.
 - Look-alike domains (a Turkish dotless i, a Cyrillic letter) convert to a different punycode
   domain and match only a rule for exactly that domain.
 - The local part is never altered for routing or comparison beyond lower case:
