@@ -86,7 +86,7 @@ function ApplicationRow({ application }: { application: PersonApplication }) {
   ].filter((note) => note !== null);
 
   return (
-    <li className="hover:bg-accent/50 focus-within:bg-accent/50 relative flex items-center gap-3 px-3 py-2.5 text-sm">
+    <li className="pick-row relative flex items-center gap-3 px-3 py-2.5 text-sm">
       <div className="grid min-w-0 flex-1 gap-x-4 gap-y-1.5 @lg:grid-cols-2 @lg:items-center">
         <div className="min-w-0">
           {/* The link covers the row, so the whole row opens the list and is announced once. */}

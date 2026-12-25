@@ -18,7 +18,7 @@ export function EntryBadge({ entry, onRemove }: { entry: string; onRemove?: () =
       <span className="sr-only">{address ? t('Email address') : t('Whole domain')}: </span>
       <span className="min-w-0 break-all">{entry}</span>
       {onRemove && (
-        <button type="button" className="hover:bg-accent -me-1 rounded-sm p-0.5" aria-label={t('Remove :name', { name: entry })} onClick={onRemove}>
+        <button type="button" className="hover:bg-ui-tint hover:text-ui-tint-fg -me-1 rounded-sm p-0.5" aria-label={t('Remove :name', { name: entry })} onClick={onRemove}>
           <X className="size-3.5" aria-hidden="true" />
         </button>
       )}

@@ -135,7 +135,7 @@ function IconPanel({ application, lookupEnabled, onSaved, onError }: IconPanelPr
               {candidates.map((candidate) => (
                 <li key={candidate.url}>
                   <button type="button" disabled={busy} title={candidate.url}
-                    className="border-border hover:bg-accent flex w-full flex-col items-center gap-2 rounded-lg border p-3 text-center text-xs disabled:opacity-50"
+                    className="pick-row border-border flex w-full flex-col items-center gap-2 rounded-lg border p-3 text-center text-xs disabled:opacity-50"
                     onClick={() => void run(() => fetchWrapper.post(`${base}/import`, { url: candidate.url }), t('The icon was imported from the site.'))}>
                     <span className="bg-muted flex size-14 items-center justify-center overflow-hidden rounded-xl">
                       <img src={webUrl(candidate.url)} alt="" width={56} height={56} referrerPolicy="no-referrer" loading="lazy" className="size-full object-contain"

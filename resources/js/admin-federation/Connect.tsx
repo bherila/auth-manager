@@ -23,7 +23,7 @@ function Step({ number, title, done, children }: { number: number; title: string
   return (
     <li className="border-border space-y-3 border-t pt-4 first:border-t-0 first:pt-0">
       <h3 className="flex items-center gap-2 font-semibold">
-        <span className={'flex size-6 shrink-0 items-center justify-center rounded-full text-xs ' + (done ? 'bg-primary text-primary-foreground' : 'bg-muted')}>
+        <span className={'flex size-6 shrink-0 items-center justify-center rounded-full text-xs ' + (done ? 'bg-ui-selected text-foreground' : 'bg-muted')}>
           {done ? <Check className="size-3.5" aria-hidden /> : number}
         </span>
         {title}{done && <span className="sr-only"> {t('(done)')}</span>}
@@ -230,7 +230,7 @@ export function ConnectInstance({ config, writable, connection, onConnection, ad
 
 function Preset({ value, title, checked, disabled, children }: { value: string; title: string; checked?: boolean; disabled?: boolean; children: ReactNode }) {
   return (
-    <label className={'border-border flex gap-3 rounded-md border p-3 ' + (disabled ? 'opacity-60' : 'has-checked:border-primary cursor-pointer')}>
+    <label className={'border-border flex gap-3 rounded-md border p-3 ' + (disabled ? 'opacity-60' : 'has-checked:border-ui-tint-fg cursor-pointer')}>
       <input type="radio" name="preset" value={value} defaultChecked={checked} disabled={disabled} className="mt-0.5" />
       <span><span className="block font-medium">{title}</span><span className={note}>{children}</span></span>
     </label>

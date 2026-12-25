@@ -1,4 +1,4 @@
-import { ArrowLeft, ExternalLink, Plus, Search } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Plus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -15,7 +15,7 @@ import { ConfirmProvider } from '@/components/confirm-dialog';
 import { TabList, tabIds } from '@/components/tab-list';
 import { useConfirmDiscard } from '@/components/use-unsaved-changes';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { PickPanel, PickRow, SearchField } from '@/components/pick-list';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 import { focusAfterRender } from '@/lib/focus';
@@ -55,11 +55,11 @@ function readSelection(): { key: string | null; tab: Tab } {
 function Badge({ children, tone = 'muted' }: { children: React.ReactNode; tone?: 'muted' | 'primary' | 'warning' }) {
   const tones = {
     muted: 'border-border text-muted-foreground',
-    primary: 'border-primary/40 text-ui-title',
+    primary: 'border-ui-title/40 text-ui-title',
     warning: 'border-amber-300 text-amber-800 dark:border-amber-800 dark:text-amber-300',
   };
 
-  return <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${tones[tone]}`}>{children}</span>;
+  return <span className={`bg-card rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${tones[tone]}`}>{children}</span>;
 }
 
 function ApplicationsList({ applications, selectedKey, onSelect, onNew }: {
@@ -78,18 +78,15 @@ function ApplicationsList({ applications, selectedKey, onSelect, onNew }: {
   }, [applications, search, filter]);
 
   return (
-    <div className="border-border bg-card space-y-3 rounded-xl border p-3">
+    <PickPanel>
       <div className="flex gap-2">
-        <div className="relative flex-1">
-          <Search className="text-muted-foreground pointer-events-none absolute top-2.5 start-2.5 size-4" aria-hidden="true" />
-          <Input aria-label={t('Search applications')} className="ps-8" placeholder={t('Search applications')} value={search} onChange={(event) => setSearch(event.target.value)} />
-        </div>
+        <SearchField placeholder={t('Search applications')} value={search} onChange={(event) => setSearch(event.target.value)} />
         <Button type="button" size="icon" variant="outline" aria-label={t('Register an application')} title={t('Register an application')} onClick={onNew}><Plus /></Button>
       </div>
       <div role="group" aria-label={t('Show')} className="flex flex-wrap gap-1">
         {FILTERS.map((item) => (
           <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}
-            className={`rounded-full px-2.5 py-1 text-xs font-medium ${filter === item.id ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground'}`}>
+            className={`rounded-full px-2.5 py-1 text-xs font-medium ${filter === item.id ? 'bg-ui-selected text-foreground' : 'bg-muted text-muted-foreground hover:text-foreground'}`}>
             {item.label}
           </button>
         ))}
@@ -97,8 +94,7 @@ function ApplicationsList({ applications, selectedKey, onSelect, onNew }: {
       <ul role="list" aria-label={t('Applications')} hidden={shown.length === 0} className="-mx-1 space-y-0.5">
         {shown.map((application) => (
           <li key={application.key}>
-            <button type="button" id={`application-${application.key}`} onClick={() => onSelect(application)} aria-current={application.key === selectedKey ? 'true' : undefined}
-              className="hover:bg-accent/60 aria-[current]:bg-accent flex w-full items-center gap-3 rounded-lg px-2 py-2 text-start outline-none focus-visible:ring-2">
+            <PickRow id={`application-${application.key}`} onClick={() => onSelect(application)} selected={application.key === selectedKey}>
               <AppIcon application={application} />
               <span className="min-w-0 flex-1">
                 <span className={`block truncate text-sm font-medium ${application.enabled ? '' : 'text-muted-foreground'}`}>{application.name}</span>
@@ -109,12 +105,12 @@ function ApplicationsList({ applications, selectedKey, onSelect, onNew }: {
               <span className="flex flex-col items-end gap-1">
                 {!application.enabled ? <Badge tone="warning">{t('Disabled')}</Badge> : null}
               </span>
-            </button>
+            </PickRow>
           </li>
         ))}
       </ul>
       {shown.length === 0 ? <p className="text-muted-foreground px-2 py-6 text-center text-sm">{applications.length === 0 ? t('No applications are registered.') : t('Nothing matches.')}</p> : null}
-    </div>
+    </PickPanel>
   );
 }
 
@@ -171,7 +167,7 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
   const summary = { key: application.key, name: application.name, entry_count: list?.entries.length ?? 0 };
 
   return (
-    <div className="space-y-5">
+    <div className="border-border bg-card space-y-5 rounded-xl border p-5">
       <button type="button" className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-sm lg:hidden" onClick={onBack}>
         <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden="true" /> {t('All applications')}
       </button>

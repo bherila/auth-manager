@@ -1,8 +1,9 @@
 import { useListSelection } from 'bwh-auth';
-import { ArrowLeft, ArrowUpRight, Plus, Search, Trash2, UsersRound, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Plus, Trash2, UsersRound, X } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useConfirm } from '@/components/confirm-dialog';
+import { PickPanel, PickRow, SearchField } from '@/components/pick-list';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -38,7 +39,7 @@ function counts(group: AccessGroup): string {
 }
 
 function DefaultBadge() {
-  return <span className="border-primary/40 text-ui-title shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium">{t('Default')}</span>;
+  return <span className="bg-card border-ui-title/40 text-ui-title shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium">{t('Default')}</span>;
 }
 
 function GroupsList({ groups, selectedId, onSelect, onNew }: {
@@ -54,31 +55,27 @@ function GroupsList({ groups, selectedId, onSelect, onNew }: {
   }, [groups, search]);
 
   return (
-    <div className="border-border bg-card space-y-3 rounded-xl border p-3">
+    <PickPanel>
       <div className="flex gap-2">
-        <div className="relative flex-1">
-          <Search className="text-muted-foreground pointer-events-none absolute top-2.5 start-2.5 size-4" aria-hidden="true" />
-          <Input aria-label={t('Search groups')} className="ps-8" placeholder={t('Search groups')} value={search} onChange={(event) => setSearch(event.target.value)} />
-        </div>
+        <SearchField placeholder={t('Search groups')} value={search} onChange={(event) => setSearch(event.target.value)} />
         <Button type="button" size="icon" variant="outline" aria-label={t('Create a group')} title={t('Create a group')} onClick={onNew}><Plus /></Button>
       </div>
       <ul role="list" aria-label={t('Groups')} hidden={shown.length === 0} className="-mx-1 space-y-0.5">
         {shown.map((group) => (
           <li key={group.id}>
-            <button type="button" id={`group-item-${group.id}`} onClick={() => onSelect(group)} aria-current={group.id === selectedId ? 'true' : undefined} data-test="admin-group"
-              className="hover:bg-accent/60 aria-[current]:bg-accent flex w-full items-center gap-3 rounded-lg px-2 py-2 text-start outline-none focus-visible:ring-2">
+            <PickRow id={`group-item-${group.id}`} onClick={() => onSelect(group)} selected={group.id === selectedId} data-test="admin-group">
               <span className="bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-lg" aria-hidden="true"><UsersRound className="size-4" /></span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{group.name}</span>
                 <span className="text-muted-foreground block truncate text-xs">{counts(group)}</span>
               </span>
               {group.auto_join ? <DefaultBadge /> : null}
-            </button>
+            </PickRow>
           </li>
         ))}
       </ul>
       {shown.length === 0 ? <p className="text-muted-foreground px-2 py-6 text-center text-sm">{groups.length === 0 ? t('No groups yet.') : t('Nothing matches.')}</p> : null}
-    </div>
+    </PickPanel>
   );
 }
 
@@ -323,7 +320,7 @@ function Members({ group, groups, busy, run, onError }: MembersProps) {
             className="border-border divide-border max-h-96 divide-y overflow-y-auto rounded-md border" data-test="admin-group-members">
             {members.map((member) => (
               <li key={memberKey(member)} {...selection.getOptionProps(memberKey(member))}
-                className="hover:bg-accent/60 aria-selected:bg-accent flex cursor-pointer items-center gap-3 px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset">
+                className="pick-row flex cursor-pointer items-center gap-3 px-3 py-2 text-sm">
                 <PrincipalIcon principal={member.kind === 'group'
                   ? { kind: 'group', id: member.group.id, name: member.group.name }
                   : { kind: 'person', id: member.person.id, name: member.person.name, email: member.person.email }} />

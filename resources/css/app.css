@@ -218,6 +218,43 @@ textarea {
   color-scheme: dark;
 }
 
+/*
+ * Something to choose: a row of a list, a table row or a checkbox's label. It takes the site color,
+ * as the sidebar does. On that color, small gray text is too faint in some accents, so it takes the
+ * text color. Pills in a row have a background of their own for the same reason.
+ */
+@layer components {
+  .pick-row {
+    outline: none;
+  }
+
+  .pick-row:not([aria-disabled='true'], :disabled):hover,
+  .pick-row:has(:focus-visible) {
+    --color-muted-foreground: hsl(var(--foreground));
+    background-color: var(--ui-tint);
+  }
+
+  .pick-row:is([aria-current='true'], [aria-selected='true'], :has([aria-current='true'])) {
+    --color-muted-foreground: hsl(var(--foreground));
+    background-color: var(--ui-selected);
+  }
+
+  .pick-row:focus-visible {
+    outline: 2px solid var(--ui-tint-fg);
+    outline-offset: -2px;
+  }
+
+  .pill-success {
+    background-color: color-mix(in srgb, hsl(var(--success)) 10%, hsl(var(--card)));
+    color: hsl(var(--success));
+  }
+
+  .pill-destructive {
+    background-color: color-mix(in srgb, hsl(var(--destructive)) 15%, hsl(var(--card)));
+    color: hsl(var(--destructive));
+  }
+}
+
 /* The top bar of signed-in pages stays above the sidebar. */
 [data-provider-shell] {
   --ui-shell-top: 3.5rem;
