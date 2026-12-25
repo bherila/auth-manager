@@ -37,11 +37,13 @@ The stylesheet loads after the application bundle and can override existing raw 
 
 ## Site color
 
-`AUTH_BRANDING_ACCENT` colors the top bar, sidebar and headings of signed-in pages, in light and
-dark: `ocean`, `forest`, `amber`, `rust`, `plum`, `rose` or `mono`. Without it, or with any other
-value, the color is `amber`. It works whether or not `AUTH_BRANDING_ENABLED` is set. A deployment
-whose logo or theme does not suit amber can choose another; `mono` is a neutral gray. An embedding
-host sets it as `branding.accent`. Buttons and forms keep the theme's own `--primary`.
+`AUTH_BRANDING_ACCENT` colors the top bar, sidebar, headings, tabs and selected rows of signed-in
+pages, in light and dark: `ocean`, `forest`, `amber`, `rust`, `plum`, `rose` or `mono`. Without it,
+or with any other value, the color is `amber`. It works whether or not `AUTH_BRANDING_ENABLED` is
+set. A deployment whose logo or theme does not suit amber can choose another; `mono` is a neutral
+gray. An embedding host sets it as `branding.accent`. Buttons and forms keep the theme's own
+`--primary`, and what a button shows under the pointer its `--accent`. A list to choose from uses
+`components/pick-list.tsx`, or the `pick-row` class, for its color.
 
 A deploy job can set the color without a change on the server: it writes the name to
 `bootstrap/site-accent` in the release it uploads. The jobs in `ci.yml` write their GitHub

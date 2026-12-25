@@ -81,7 +81,7 @@ export function NewPersonForm({ clients, onCreated, onError }: NewPersonFormProp
         <legend className="text-sm font-medium">{t('Initial application grants')}</legend>
         <div className="grid gap-1 sm:grid-cols-2">
           {clients.map((client) => (
-            <label className="hover:bg-accent flex items-center gap-2 rounded-md p-2 text-sm" key={client.id}>
+            <label className="pick-row flex items-center gap-2 rounded-md p-2 text-sm" key={client.id}>
               <input type="checkbox" checked={clientIds.includes(client.id)}
                 onChange={(event) => setClientIds((current) => event.target.checked ? [...current, client.id] : current.filter((id) => id !== client.id))} />
               {client.name}

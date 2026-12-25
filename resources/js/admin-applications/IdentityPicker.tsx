@@ -140,7 +140,7 @@ export function IdentityPicker({ groups, builtIns = [], exclude = [], unavailabl
 
               return (
                 <li key={principalKey(principal)} id={`${id}-option-${index}`} role="option" aria-selected={index === active} aria-disabled={taken}
-                  className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm aria-selected:bg-accent ${taken ? 'opacity-50' : ''}`}
+                  className={`pick-row flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm ${taken ? 'opacity-50' : ''}`}
                   onMouseDown={(event) => event.preventDefault()} onMouseEnter={() => setActive(index)} onClick={() => pick(principal)}>
                   <PrincipalIcon principal={principal} />
                   <span className="min-w-0 flex-1">

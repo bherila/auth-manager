@@ -22,7 +22,7 @@
             @foreach ($applications as $application)
                 <li>
                     <a href="{{ $application['url'] }}" data-launcher-app="{{ $application['key'] }}"
-                        class="hover:bg-accent focus-visible:ring-ring group flex flex-col items-center gap-2 rounded-xl px-2 py-3 text-center no-underline outline-none focus-visible:ring-2">
+                        class="pick-row group flex flex-col items-center gap-2 rounded-xl px-2 py-3 text-center no-underline">
                         <span class="relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl shadow-sm ring-1 ring-black/5 dark:ring-white/10 {{ $tints[crc32($application['key']) % count($tints)] }}">
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="size-7" aria-hidden="true">
                                 <rect x="2" y="4" width="20" height="16" rx="2" />

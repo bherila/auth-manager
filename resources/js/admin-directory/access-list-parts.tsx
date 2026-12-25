@@ -45,7 +45,7 @@ export const PRINCIPAL_SOURCES: Record<string, string> = {
 
 export function EffectPill({ effect }: { effect: AccessEntry['effect'] }) {
   return (
-    <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${effect === 'deny' ? 'border-destructive text-destructive' : 'border-success text-success'}`}>
+    <span className={`bg-card rounded-full border px-2 py-0.5 text-[11px] font-medium ${effect === 'deny' ? 'border-destructive text-destructive' : 'border-success text-success'}`}>
       {effect === 'deny' ? t('Deny') : t('Allow')}
     </span>
   );
@@ -81,7 +81,7 @@ export function PersonSearch({ id, label, onPick }: { id: string; label: string;
         <ul className="border-border divide-border divide-y rounded-md border text-sm">
           {matches.map((person) => (
             <li key={person.id}>
-              <button type="button" className="hover:bg-accent w-full px-3 py-1.5 text-start"
+              <button type="button" className="pick-row w-full px-3 py-1.5 text-start"
                 onClick={() => { onPick(person); setText(''); setMatches([]); }}>
                 {person.name} <span className="text-muted-foreground">{person.email}</span>
               </button>

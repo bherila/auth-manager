@@ -296,7 +296,7 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
 
             return (
               <li key={key} {...selection.getOptionProps(key)}
-                className="hover:bg-accent/60 aria-selected:bg-accent flex cursor-pointer items-center gap-3 px-3 py-2 text-sm outline-none focus-visible:ring-2">
+                className="pick-row flex cursor-pointer items-center gap-3 px-3 py-2 text-sm">
                 <PrincipalIcon principal={row.principal} />
                 <span className={`min-w-0 flex-1 ${removed ? 'text-muted-foreground line-through' : ''}`}>
                   <span className="block truncate font-medium">{principalName(row.principal)}</span>
@@ -305,8 +305,8 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
                 {pending ? <span className="text-ui-title text-xs font-medium">{t('Changed')}</span> : null}
                 <span className="flex gap-1">
                   {row.access !== null ? <EffectPill effect={row.access} /> : null}
-                  {row.invite !== null ? <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${row.invite === 'deny' ? 'border-destructive text-destructive' : 'border-border text-muted-foreground'}`}>{row.invite === 'deny' ? t('No invites') : t('Invites')}</span> : null}
-                  {admin !== null ? <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${admin === 'deny' ? 'border-destructive text-destructive' : 'border-primary/40 text-ui-title'}`}>{admin === 'deny' ? t('No admin') : t('Admin')}</span> : null}
+                  {row.invite !== null ? <span className={`bg-card rounded-full border px-2 py-0.5 text-[11px] font-medium ${row.invite === 'deny' ? 'border-destructive text-destructive' : 'border-border text-muted-foreground'}`}>{row.invite === 'deny' ? t('No invites') : t('Invites')}</span> : null}
+                  {admin !== null ? <span className={`bg-card rounded-full border px-2 py-0.5 text-[11px] font-medium ${admin === 'deny' ? 'border-destructive text-destructive' : 'border-ui-title/40 text-ui-title'}`}>{admin === 'deny' ? t('No admin') : t('Admin')}</span> : null}
                 </span>
               </li>
             );
@@ -440,7 +440,7 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
       </section>
 
       <details className="border-border rounded-md border text-sm">
-        <summary className="hover:bg-accent cursor-pointer px-3 py-2 font-medium">{t('Advanced: every entry')}</summary>
+        <summary className="pick-row cursor-pointer px-3 py-2 font-medium">{t('Advanced: every entry')}</summary>
         <div className="border-border space-y-3 border-t p-3">
           <table className="w-full text-xs">
             <thead className="text-muted-foreground [&_th]:text-start">

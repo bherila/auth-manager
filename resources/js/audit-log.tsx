@@ -112,8 +112,8 @@ function Outcome({ event }: { event: AuditEvent }) {
   }
 
   return event.succeeded
-    ? <span className="bg-success/10 text-success rounded-full px-2 py-0.5 text-xs font-medium">{t('OK')}</span>
-    : <span className="bg-destructive/10 text-destructive rounded-full px-2 py-0.5 text-xs font-medium">{t('Failed')}</span>;
+    ? <span className="pill-success rounded-full px-2 py-0.5 text-xs font-medium">{t('OK')}</span>
+    : <span className="pill-destructive rounded-full px-2 py-0.5 text-xs font-medium">{t('Failed')}</span>;
 }
 
 const selectClass = 'border-input bg-background h-9 rounded-md border px-2 text-sm';
@@ -288,13 +288,13 @@ function AuditLogPage({ maxDays, exportRows }: { maxDays: number; exportRows: nu
       {narrowed ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           {filters.subject !== '' ? (
-            <span className="bg-accent inline-flex items-center gap-1 rounded-full px-3 py-1">
+            <span className="bg-ui-tint inline-flex items-center gap-1 rounded-full px-3 py-1">
               {t('Everything for account :id', { id: filters.subject })}
               <button type="button" aria-label={t('Clear person')} onClick={() => update({ subject: '' })}><X className="size-3.5" /></button>
             </span>
           ) : null}
           {filters.session_of !== '' ? (
-            <span className="bg-accent inline-flex items-center gap-1 rounded-full px-3 py-1">
+            <span className="bg-ui-tint inline-flex items-center gap-1 rounded-full px-3 py-1">
               {t('The session of event :id', { id: filters.session_of })}
               <button type="button" aria-label={t('Clear session')} onClick={() => update({ session_of: '' })}><X className="size-3.5" /></button>
             </span>
@@ -322,7 +322,7 @@ function AuditLogPage({ maxDays, exportRows }: { maxDays: number; exportRows: nu
               <tbody>
                 {events.map((event) => (
                   <tr key={event.id}
-                    className={`border-border hover:bg-accent/60 cursor-pointer border-t ${selected?.id === event.id ? 'bg-accent' : ''}`}
+                    className="pick-row border-border cursor-pointer border-t"
                     onClick={() => setSelected(event)}>
                     <td className="text-muted-foreground px-3 py-2 whitespace-nowrap">{time(event.created_at)}</td>
                     <td className="px-3 py-2">

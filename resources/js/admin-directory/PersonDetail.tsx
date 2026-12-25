@@ -192,10 +192,10 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
   const ids = (id: PersonTab) => tabIds(key, id);
 
   return (
-    <article aria-labelledby={`${key}-name`} className="space-y-5" data-test="admin-person-detail">
+    <article aria-labelledby={`${key}-name`} className="border-border bg-card space-y-5 rounded-xl border p-5" data-test="admin-person-detail">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <Button type="button" variant="link" className="mb-2 h-auto p-0 lg:hidden" onClick={onBack}>
+          <Button type="button" variant="link" className="text-ui-title mb-2 h-auto p-0 lg:hidden" onClick={onBack}>
             <ArrowLeft className="rtl:rotate-180" aria-hidden="true" /> {t('Back to people')}
           </Button>
           <h2 id={`${key}-name`} ref={heading} tabIndex={-1} className="truncate text-xl font-semibold outline-none">{user.name}</h2>
@@ -232,7 +232,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
 
                 return (
                   <li key={group.id}>
-                    <label className="hover:bg-accent flex items-start gap-2 rounded-md p-2 text-sm">
+                    <label className="pick-row flex items-start gap-2 rounded-md p-2 text-sm">
                       <input type="checkbox" className="mt-0.5" checked={member} disabled={busy}
                         onChange={() => setStaged((current) => ({ ...current, groups: toggle(current.groups, group.id, saved) }))} />
                       <span>
@@ -276,7 +276,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
 
                 return (
                   <li key={client.id}>
-                    <label className="hover:bg-accent flex items-start gap-2 rounded-md p-2 text-sm">
+                    <label className="pick-row flex items-start gap-2 rounded-md p-2 text-sm">
                       <input type="checkbox" className="mt-0.5" checked={granted} disabled={busy}
                         onChange={() => setStaged((current) => ({ ...current, clients: toggle(current.clients, client.id, saved) }))} />
                       <span>{client.name}{client.id in staged.clients ? <Unsaved /> : null}</span>
