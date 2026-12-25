@@ -14,11 +14,14 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderTypes;
+use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -43,6 +46,9 @@ class OpenIdProviderTypesTest extends TestCase
     /** @var array<string, mixed> the claims of the next token */
     private array $claims = [];
 
+    /** @var (Closure(): mixed)|null what the provider's key address does instead of answering */
+    private ?Closure $keyFailure = null;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -59,12 +65,13 @@ class OpenIdProviderTypesTest extends TestCase
             'token_type' => 'Bearer', 'access_token' => 'synthetic-access', 'expires_in' => 300,
             'id_token' => $this->signer->idToken(array_filter($this->claims, static fn (mixed $value): bool => $value !== null)),
         ]);
+        $keySet = fn (): mixed => $this->keyFailure === null ? Http::response($keys) : ($this->keyFailure)();
         $authority = 'https://login.microsoftonline.com/'.self::TENANT;
         Http::fake([
             'https://oauth2.googleapis.com/token' => $token,
-            'https://www.googleapis.com/oauth2/v3/certs' => Http::response($keys),
+            'https://www.googleapis.com/oauth2/v3/certs' => $keySet,
             $authority.'/oauth2/v2.0/token' => $token,
-            $authority.'/discovery/v2.0/keys' => Http::response($keys),
+            $authority.'/discovery/v2.0/keys' => $keySet,
         ]);
     }
 
@@ -170,6 +177,46 @@ class OpenIdProviderTypesTest extends TestCase
         $this->signIn($type)->assertSessionHasErrors('federation');
         $this->assertGuest();
         $this->assertNull(session(FederatedSignIn::PENDING_LINK_KEY));
+    }
+
+    #[DataProvider('keyFailures')]
+    public function test_a_failed_key_fetch_can_be_retried_and_changes_no_account(string $type, Closure $failure): void
+    {
+        $provider = $this->provider($type);
+        $this->rule($provider);
+        $user = User::factory()->create(['email' => 'person@'.self::DOMAIN]);
+        $before = $this->stored();
+
+        // Unlinked: an identity that nobody could verify is not kept as linking evidence.
+        $this->keyFailure = $failure;
+        $this->signIn($type)->assertServiceUnavailable()->assertHeader('Retry-After', '60');
+        $this->assertGuest();
+        $this->assertNull(session(FederatedSignIn::PENDING_LINK_KEY));
+        $this->assertSame($before, $this->stored());
+
+        $this->link($provider, self::subject($type), $user);
+        $before = $this->stored();
+        $this->signIn($type)->assertServiceUnavailable()->assertHeader('Retry-After', '60');
+        $this->assertGuest();
+        $this->assertSame($before, $this->stored());
+        $this->assertSame(2, AuthAuditLog::query()->where('reason', 'Federated sign-in failed: upstream unavailable')->count());
+
+        $this->keyFailure = null;
+        $this->signIn($type)->assertRedirect();
+        $this->assertAuthenticatedAs($user);
+    }
+
+    /** @return array<string, array{string, Closure(): mixed}> */
+    public static function keyFailures(): array
+    {
+        $cases = [];
+        foreach (array_keys(self::types()) as $type) {
+            $cases[$type.': an error'] = [$type, static fn (): mixed => Http::response('', 500)];
+            $cases[$type.': not a key set'] = [$type, static fn (): mixed => Http::response('<html></html>')];
+            $cases[$type.': no connection'] = [$type, static fn (): mixed => throw new ConnectionException('Synthetic failure')];
+        }
+
+        return $cases;
     }
 
     /** @return array<string, array{string}> */
@@ -454,6 +501,14 @@ class OpenIdProviderTypesTest extends TestCase
             'user_id' => ($user ?? User::factory()->create())->id, 'identity_provider_id' => $provider->id, 'issuer' => $provider->issuer,
             'upstream_subject' => $subject, 'linked_by' => 'admin', 'linked_at' => now(), 'verification_source' => 'administrator',
         ]);
+    }
+
+    /** @return array<string, string> every table's rows, other than the audit log's, which records the failure */
+    private function stored(): array
+    {
+        $tables = array_diff(Schema::getTableListing(schemaQualified: false), [(new AuthAuditLog)->getTable()]);
+
+        return array_map(static fn (string $table): string => DB::table($table)->get()->toJson(), array_combine($tables, $tables));
     }
 
     private function startOver(): void
