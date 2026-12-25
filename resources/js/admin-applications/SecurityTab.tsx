@@ -443,7 +443,7 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
         <summary className="hover:bg-accent cursor-pointer px-3 py-2 font-medium">{t('Advanced: every entry')}</summary>
         <div className="border-border space-y-3 border-t p-3">
           <table className="w-full text-xs">
-            <thead className="text-muted-foreground text-start">
+            <thead className="text-muted-foreground [&_th]:text-start">
               <tr><th className="py-1 font-medium">{t('Principal')}</th><th className="font-medium">{t('Permission')}</th><th className="font-medium">{t('Effect')}</th><th className="font-medium">{t('Source')}</th><th className="font-medium">{t('Added')}</th></tr>
             </thead>
             <tbody>

@@ -1,8 +1,17 @@
-import { Globe, ShieldCheck, UserRound, Users, UsersRound } from 'lucide-react';
+import { Globe, type LucideIcon, ShieldCheck, UserRound, Users, UsersRound } from 'lucide-react';
 
 import { t } from '@/lib/i18n';
 
 import type { Principal } from './types';
+
+/** The bare glyph for a kind of principal, for where the surroundings give it its color. */
+export const PRINCIPAL_GLYPHS: Record<Principal['kind'], LucideIcon> = {
+  person: UserRound,
+  group: Users,
+  administrators: ShieldCheck,
+  all_users: UsersRound,
+  everyone: Globe,
+};
 
 /** One glyph per kind of principal, as in a Windows security dialog: a person, a group, or a built-in. */
 export function PrincipalIcon({ principal, className = '' }: { principal: Principal; className?: string }) {

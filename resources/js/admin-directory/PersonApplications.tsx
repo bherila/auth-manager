@@ -1,14 +1,13 @@
-import { ArrowUpRight } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Ban, ChevronRight } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
 
-import { PrincipalIcon } from '@/admin-applications/PrincipalIcon';
+import { PRINCIPAL_GLYPHS } from '@/admin-applications/PrincipalIcon';
 import { BUILT_IN_LABELS, entryPrincipal } from '@/admin-applications/types';
 import { administrationSummary } from '@/admin-applications/verbs';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
-import { t } from '@/lib/i18n';
+import { formatNumber, t } from '@/lib/i18n';
 
-import { EffectPill } from './access-list-parts';
 import type { AccessEntry, DirectoryUser } from './types';
 import { errorText } from './types';
 
@@ -42,10 +41,78 @@ function entryLabel(entry: AccessEntry): string {
 }
 
 /**
- * Every application, whether this person may sign in, and the entries that decide it. Read only:
- * each entry opens that application's access list, where it is changed next to everyone else's.
+ * One deciding entry, named inside a badge colored by its effect. The color is never the only
+ * sign: a deny also carries a symbol, and the effect is written out for screen readers.
+ */
+function EntryBadge({ entry }: { entry: AccessEntry }) {
+  const principal = entryPrincipal(entry);
+  const Glyph = PRINCIPAL_GLYPHS[principal.kind];
+  const deny = entry.effect === 'deny';
+
+  return (
+    <span className={`relative inline-flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${deny ? 'border-destructive/40 bg-destructive/10 text-destructive' : 'border-success/30 bg-success/10 text-success'}`}
+      data-test={`admin-person-entry-${entry.effect}`}>
+      <span className="sr-only">{deny ? t('Deny') : t('Allow')}: {principal.kind === 'group' ? `${t('Group')} ` : ''}</span>
+      {deny ? <Ban className="size-3.5 shrink-0" aria-hidden="true" /> : null}
+      <Glyph className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 break-words">{entryLabel(entry)}</span>
+    </span>
+  );
+}
+
+/** What decides one application. */
+function Decision({ application }: { application: PersonApplication }) {
+  if (application.deciding.length === 0) {
+    return <span className="text-muted-foreground text-xs">{t('No matching entry')}</span>;
+  }
+
+  return (
+    <>
+      <ul className="flex flex-wrap items-center gap-1.5">
+        {application.deciding.map((entry) => <li key={entry.id} className="flex min-w-0"><EntryBadge entry={entry} /></li>)}
+      </ul>
+      {!application.allowed && application.own?.effect === 'allow' ? (
+        <p className="text-muted-foreground mt-1 text-xs" data-test="admin-person-own-overridden">{t('Their own Allow entry does not count: a deny always wins.')}</p>
+      ) : null}
+    </>
+  );
+}
+
+function ApplicationRow({ application }: { application: PersonApplication }) {
+  const notes = [
+    // Someone who cannot sign in cannot invite either, so that goes without saying.
+    application.allowed && application.invite?.in_force ? (application.invite.allowed ? t('May invite others.') : t('May not invite.')) : null,
+    administrationSummary(application.administration ?? []),
+  ].filter((note) => note !== null);
+
+  return (
+    <li className="hover:bg-accent/50 focus-within:bg-accent/50 relative flex items-center gap-3 px-3 py-2.5 text-sm">
+      <div className="grid min-w-0 flex-1 gap-x-4 gap-y-1.5 @lg:grid-cols-2 @lg:items-center">
+        <div className="min-w-0">
+          {/* The link covers the row, so the whole row opens the list and is announced once. */}
+          <a href={accessListHref(application.key)} className="font-medium break-words after:absolute after:inset-0 after:z-10"
+            aria-label={t(':application: open its access list', { application: application.name })}>
+            {application.name}
+          </a>
+          {application.enabled ? null : (
+            <span className="bg-muted text-muted-foreground ms-2 rounded-full px-2 py-0.5 text-[11px] font-medium">{t('Disabled')}</span>
+          )}
+          {notes.length > 0 ? <p className="text-muted-foreground text-xs">{notes.join(' ')}</p> : null}
+        </div>
+        <div className="min-w-0"><Decision application={application} /></div>
+      </div>
+      <ChevronRight className="text-muted-foreground size-4 shrink-0 rtl:rotate-180" aria-hidden="true" />
+    </li>
+  );
+}
+
+/**
+ * Every application, by whether this person may sign in, with the entries that decide it. Read
+ * only: each row opens that application's access list, where entries are changed next to everyone
+ * else's.
  */
 export function PersonApplications({ user, revision, onError }: PersonApplicationsProps) {
+  const id = useId();
   const [applications, setApplications] = useState<PersonApplication[] | null>(null);
 
   useEffect(() => {
@@ -64,74 +131,23 @@ export function PersonApplications({ user, revision, onError }: PersonApplicatio
     return <p className="text-muted-foreground text-sm">{t('No applications are registered.')}</p>;
   }
 
-  return (
-    <div className="space-y-2">
-      <div className="border-border overflow-x-auto rounded-md border">
-        <table className="w-full text-start text-sm" data-test="admin-person-applications">
-          <thead className="bg-muted/50 text-muted-foreground text-xs">
-            <tr>
-              <th scope="col" className="px-3 py-2 font-medium">{t('Application')}</th>
-              <th scope="col" className="px-3 py-2 font-medium">{t('Sign in')}</th>
-              <th scope="col" className="px-3 py-2 font-medium">{t('Decided by')}</th>
-              <th scope="col" className="px-3 py-2 font-medium">{t('Own entry')}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-border divide-y">
-            {applications.map((application) => {
-              const href = accessListHref(application.key);
-              const administers = administrationSummary(application.administration ?? []);
+  const groups = [
+    { key: 'allowed', title: t('Can sign in'), rows: applications.filter((application) => application.allowed) },
+    { key: 'refused', title: t('No access'), rows: applications.filter((application) => !application.allowed) },
+  ].filter((group) => group.rows.length > 0);
 
-              return (
-                <tr key={application.key} className="align-top">
-                  <th scope="row" className="px-3 py-2 font-normal">
-                    <a href={href} className={`inline-flex items-center gap-1 font-medium hover:underline ${application.enabled ? '' : 'text-muted-foreground'}`}
-                      aria-label={t(':application: open its access list', { application: application.name })}>
-                      {application.name} <ArrowUpRight className="size-3" aria-hidden="true" />
-                    </a>
-                    {!application.enabled ? <span className="text-muted-foreground block text-xs">{t('Disabled')}</span> : null}
-                    {application.invite?.in_force ? (
-                      <span className="text-muted-foreground block text-xs">{application.invite.allowed ? t('May invite others.') : t('May not invite.')}</span>
-                    ) : null}
-                    {administers !== null ? (
-                      <span className="text-ui-title block text-xs" data-test="admin-person-administers">{administers}</span>
-                    ) : null}
-                  </th>
-                  <td className="px-3 py-2">
-                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${application.allowed ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground'}`}>
-                      {application.allowed ? t('Allowed') : t('No access')}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2">
-                    {application.deciding.length > 0 ? (
-                      <span className="flex flex-wrap gap-2">
-                        {application.deciding.map((entry) => (
-                          <a key={entry.id} href={href} className="inline-flex items-center gap-1 text-xs hover:underline">
-                            <PrincipalIcon principal={entryPrincipal(entry)} className="size-5" />
-                            {entryLabel(entry)}
-                            <EffectPill effect={entry.effect} />
-                          </a>
-                        ))}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground text-xs">{t('No entry matches them.')}</span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2" data-test="admin-person-own-entry">
-                    {application.own !== null ? (
-                      <a href={href} className="inline-flex items-center gap-1 text-xs hover:underline"><EffectPill effect={application.own.effect} /></a>
-                    ) : (
-                      <span className="text-muted-foreground text-xs">{t('None')}</span>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-muted-foreground text-xs">
-        {t("Each entry opens that application's access list, where it's edited next to everyone else's, so it's clear when a group fits better than a one-off entry.")}
-      </p>
+  return (
+    <div className="border-border @container overflow-hidden rounded-md border" data-test="admin-person-applications">
+      {groups.map((group) => (
+        <section key={group.key} aria-labelledby={`${id}-${group.key}`} className="border-border not-first:border-t" data-test={`admin-person-applications-${group.key}`}>
+          <h4 id={`${id}-${group.key}`} className="bg-muted/50 text-muted-foreground border-border border-b px-3 py-2 text-xs font-medium">
+            {group.title} <span className="tabular-nums">({formatNumber(group.rows.length)})</span>
+          </h4>
+          <ul className="divide-border divide-y">
+            {group.rows.map((application) => <ApplicationRow key={application.key} application={application} />)}
+          </ul>
+        </section>
+      ))}
     </div>
   );
 }

@@ -253,7 +253,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
         <Section
           id={`${key}-access`}
           title={t('Applications')}
-          description={t("What this person can sign in to, and what decides it. Entries, including their own, are changed on each application's access list.")}
+          description={t('What this person can sign in to, and the access list entry that decides it. Choose an application to change its access list.')}
         >
           <PersonApplications user={user} onError={onError}
             revision={[user.status, user.roles.join(','), user.client_ids.join(','), user.group_ids.join(','), applied].join('|')} />
