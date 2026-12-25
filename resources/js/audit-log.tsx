@@ -112,8 +112,8 @@ function Outcome({ event }: { event: AuditEvent }) {
   }
 
   return event.succeeded
-    ? <span className="bg-success/10 text-success rounded-full px-2 py-0.5 text-xs font-medium">{t('OK')}</span>
-    : <span className="bg-destructive/10 text-destructive rounded-full px-2 py-0.5 text-xs font-medium">{t('Failed')}</span>;
+    ? <span className="pill-success rounded-full px-2 py-0.5 text-xs font-medium">{t('OK')}</span>
+    : <span className="pill-destructive rounded-full px-2 py-0.5 text-xs font-medium">{t('Failed')}</span>;
 }
 
 const selectClass = 'border-input bg-background h-9 rounded-md border px-2 text-sm';

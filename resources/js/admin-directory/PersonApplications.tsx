@@ -50,7 +50,7 @@ function EntryBadge({ entry }: { entry: AccessEntry }) {
   const deny = entry.effect === 'deny';
 
   return (
-    <span className={`relative inline-flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${deny ? 'border-destructive/40 bg-destructive/10 text-destructive' : 'border-success/30 bg-success/10 text-success'}`}
+    <span className={`relative inline-flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${deny ? 'border-destructive/40 pill-destructive' : 'border-success/30 pill-success'}`}
       data-test={`admin-person-entry-${entry.effect}`}>
       <span className="sr-only">{deny ? t('Deny') : t('Allow')}: {principal.kind === 'group' ? `${t('Group')} ` : ''}</span>
       {deny ? <Ban className="size-3.5 shrink-0" aria-hidden="true" /> : null}
