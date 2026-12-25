@@ -9,7 +9,7 @@ import { createServer } from 'vite';
 const { chromium, webkit } = createRequire(import.meta.url)('@playwright/test');
 const application = {
   key: 'sample', name: 'Sample', launch_url: 'https://app.example.test', enabled: true,
-  client_ids: [], icon_url: null, people: 175,
+  client_ids: [], icon_url: null, people: 175, minimum_sign_in: null,
 };
 const html = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="/resources/css/app.css">
@@ -20,7 +20,7 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width, 
 test('long access lists scroll inside their panel and tabs only scroll sideways', async (t) => {
   const server = await createServer({
     configFile: false, envDir: false, plugins: [tailwindcss()],
-    resolve: { alias: { '@': process.cwd() + '/resources/js' } },
+    resolve: { dedupe: ['react', 'react-dom'], alias: { '@': process.cwd() + '/resources/js' } },
     server: { host: '127.0.0.1', port: 0, hmr: false },
   });
   t.after(() => server.close());
@@ -35,6 +35,14 @@ test('long access lists scroll inside their panel and tabs only scroll sideways'
       const url = route.request().url();
       if (!url.startsWith(base)) return route.abort();
       if (url.includes('/admin/applications?')) return route.fulfill({ contentType: 'text/html', body: html });
+      if (/\/api\/.*\/fresh-sign-in/.test(url)) {
+        const now = Math.floor(Date.now() / 1000);
+        return route.fulfill({ json: { window_seconds: 600, now, fresh_until: { admin: now + 600 }, available: {} } });
+      }
+      if (/\/api\/.*\/minimum-sign-in/.test(url)) return route.fulfill({ json: {
+        level: null, level_on_refresh: null, affected: { mfa: 0, 'phishing-resistant': 0 }, ending: 0,
+        personal_tokens: 0, without_passkey: 0, code_after_password: true, organization_sign_in: false,
+      } });
       if (url.includes('/api/')) return route.fulfill({ json: {
         groups: [], invite: { entries: [], in_force: false },
         entries: Array.from({ length: count }, (_, i) => ({
