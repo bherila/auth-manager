@@ -20,11 +20,11 @@
         "@types/react": "^19.3.4",
         "@types/react-dom": "^19.3.0",
         "concurrently": "^10.1.0",
-        "laravel-vite-plugin": "^3.2.1",
+        "laravel-vite-plugin": "^3.2.2",
         "quickjs-emscripten-core": "0.32.0",
         "tailwindcss": "^4.3.5",
         "typescript": "^7.1.2",
-        "vite": "^8.4.4"
+        "vite": "^8.4.6"
     },
     "optionalDependencies": {
         "@laravel/multiplex": "^0.4.5"
@@ -35,7 +35,7 @@
         "bwh-ui": "https://github.com/bherila/ui/releases/download/v0.2.1/bwh-ui-0.2.1.tgz",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
-        "lucide-react": "^1.94.0",
+        "lucide-react": "^1.96.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "tailwind-merge": "^3.7.3"
