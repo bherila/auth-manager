@@ -67,8 +67,8 @@ final class FederatedSignIn
     }
 
     /**
-     * Route a submitted address: remember it and the rule it matches. By domain only, so every
-     * address in a domain, with or without an account, gets the same answer.
+     * Route a submitted address: remember it and the rule it matches. By the rules only, so the
+     * answer never says whether the address has an account.
      */
     public function routeAddress(Request $request, string $email): ?SignInRule
     {

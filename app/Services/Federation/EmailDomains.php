@@ -5,7 +5,7 @@ namespace BWH\AuthManager\Services\Federation;
 use BWH\AuthManager\Models\AccessInvitation;
 
 /**
- * Normalization of email domains for sign-in routing (docs/federation.md, "Domain matching").
+ * Normalization of email domains for sign-in routing (docs/federation.md, "Matching").
  *
  * A domain is compared in one form only: lower case, without a trailing dot, internationalized
  * labels in punycode (UTS #46 non-transitional processing, as browsers do). Anything that does not
@@ -71,6 +71,24 @@ final class EmailDomains
         $domain = self::normalizeDomain(substr($email, $at + 1));
 
         return $domain === null ? null : mb_strtolower(substr($email, 0, $at)).'@'.$domain;
+    }
+
+    /**
+     * What a sign-in rule may name, normalized: a whole domain (`example.test` or `@example.test`) or
+     * one exact address. Null when it is neither. An address is limited to the characters every mail
+     * system agrees on, so that one address has one form.
+     */
+    public static function normalizeEntry(string $entry): ?string
+    {
+        $entry = trim($entry);
+        $at = strrpos($entry, '@');
+        if ($at === false || $at === 0) {
+            return self::normalizeDomain($at === 0 ? substr($entry, 1) : $entry);
+        }
+        $address = self::normalizeAddress($entry);
+
+        return $address !== null && strlen($address) <= self::MAX_DOMAIN_LENGTH
+            && preg_match('/\A[a-z0-9.!#$%&\'*+\/=?^_`{|}~-]{1,64}@[^@]+\z/', $address) === 1 ? $address : null;
     }
 
     private static function validAscii(string $domain): bool

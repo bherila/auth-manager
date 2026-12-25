@@ -99,10 +99,10 @@ class FederatedSignInTest extends TestCase
         $this->rule($this->provider());
 
         $this->postJson('/login/route', ['email' => 'routing@'.self::DOMAIN])->assertOk()
-            ->assertExactJson(['provider' => 'Kinship Directory', 'available' => true, 'required' => false, 'email_code' => true])
+            ->assertExactJson(['provider' => 'Kinship Directory', 'matched' => self::DOMAIN, 'available' => true, 'required' => false, 'email_code' => true])
             ->assertHeader('Cache-Control', 'no-store, private');
         $this->postJson('/login/route', ['email' => 'routing@elsewhere.example.test'])->assertOk()
-            ->assertExactJson(['provider' => null, 'available' => false, 'required' => false, 'email_code' => true]);
+            ->assertExactJson(['provider' => null, 'matched' => null, 'available' => false, 'required' => false, 'email_code' => true]);
         $this->assertNull(session(FederatedSignIn::ROUTE_KEY), 'a lookup routes nothing: the server decides on submit');
         $this->postJson('/login/route', ['email' => 'not an address'])->assertUnprocessable();
 
@@ -119,6 +119,27 @@ class FederatedSignInTest extends TestCase
             $this->postJson('/login/route', ['email' => 'routing@'.self::DOMAIN])->assertOk();
         }
         $this->postJson('/login/route', ['email' => 'routing@'.self::DOMAIN])->assertStatus(429);
+    }
+
+    public function test_a_required_address_rule_routes_that_address_alone(): void
+    {
+        $rule = $this->rule($this->provider());
+        $rule->forceFill(['mode' => SignInRule::MODE_REQUIRED])->save();
+        DB::table('sign_in_rule_domains')->update(['domain' => 'person@mail.example.test']);
+        foreach (['person', 'other'] as $name) {
+            User::factory()->create(['email' => $name.'@mail.example.test', 'password' => 'correct-password']);
+        }
+
+        $this->postJson('/login/route', ['email' => 'Person@mail.example.test'])->assertOk()
+            ->assertExactJson(['provider' => 'Kinship Directory', 'matched' => 'person@mail.example.test', 'available' => true, 'required' => true, 'email_code' => false]);
+        $this->postJson('/login/route', ['email' => 'other@mail.example.test'])->assertOk()
+            ->assertExactJson(['provider' => null, 'matched' => null, 'available' => false, 'required' => false, 'email_code' => true]);
+
+        // The password is never checked for the one address, and still works for its neighbour.
+        $this->post('/login', ['email' => 'person@mail.example.test', 'password' => 'correct-password']);
+        $this->assertGuest();
+        $this->post('/login', ['email' => 'other@mail.example.test', 'password' => 'correct-password'])->assertSessionHasNoErrors();
+        $this->assertAuthenticated();
     }
 
     public function test_continue_with_starts_upstream_at_once(): void

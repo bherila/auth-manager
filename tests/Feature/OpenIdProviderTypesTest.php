@@ -191,6 +191,21 @@ class OpenIdProviderTypesTest extends TestCase
         $this->assertStringContainsString($audit, (string) AuthAuditLog::query()->get()->toJson());
     }
 
+    public function test_a_google_rule_for_one_address_admits_that_address_alone(): void
+    {
+        $provider = $this->provider('google');
+        $this->rule($provider);
+        DB::table('sign_in_rule_domains')->update(['domain' => 'person@'.self::DOMAIN]);
+
+        $this->signIn('google', ['email' => 'Person@'.self::DOMAIN])->assertSessionHasNoErrors();
+        $this->assertNotNull(session(FederatedSignIn::PENDING_LINK_KEY));
+        session()->forget(FederatedSignIn::PENDING_LINK_KEY);
+        $this->signIn('google', ['email' => 'other@'.self::DOMAIN])->assertSessionHasErrors('federation');
+        $this->assertNull(session(FederatedSignIn::PENDING_LINK_KEY));
+        // A personal account is still outside the Workspace, whatever the rule names.
+        $this->signIn('google', ['email' => 'person@'.self::DOMAIN, 'hd' => null])->assertSessionHasErrors('federation');
+    }
+
     /** @return array<string, array{string, array<string, mixed>, string}> */
     public static function refusedTokens(): array
     {
@@ -202,7 +217,7 @@ class OpenIdProviderTypesTest extends TestCase
             'google: a consumer account with an address in the domain' => ['google', ['hd' => null], $outside],
             'google: another Workspace' => ['google', ['hd' => 'other.example.test'], $outside],
             'google: hd is not a string' => ['google', ['hd' => [self::DOMAIN]], $outside],
-            'google: an address outside the rule' => ['google', ['email' => 'person@elsewhere.example.test'], 'outside the rule'],
+            'google: an address outside the rule' => ['google', ['email' => 'person@elsewhere.example.test'], 'the rule does not name'],
             'google: another nonce' => ['google', ['nonce' => 'synthetic-other-nonce'], $token],
             'google: another issuer' => ['google', ['iss' => 'https://other.example.test'], $token],
             'entra: another tenant' => ['entra', ['tid' => self::OTHER_TENANT], 'outside the Entra tenant'],
@@ -306,7 +321,7 @@ class OpenIdProviderTypesTest extends TestCase
         $provider = $this->provider('google');
         $provider->forceFill(['tested_at' => now()])->save();
         $input = [
-            'provider' => 'google', 'domain' => self::DOMAIN, 'aliases' => [], 'enabled' => true, 'mode' => 'required',
+            'provider' => 'google', 'applies_to' => [self::DOMAIN], 'enabled' => true, 'mode' => 'required',
             'upstream_prompt' => 'confirm', 'fallback_mode' => 'never', 'fallback_methods' => [],
         ];
         $this->recent($this->admin())->postJson('/api/admin/federation/rules', $input)->assertUnprocessable()->assertJsonValidationErrors('mode');

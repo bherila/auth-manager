@@ -1,4 +1,5 @@
 import { t, tn } from '../lib/i18n.ts';
+import { ruleEntries } from './configuration.ts';
 
 /** Another instance this one has asked to sign people in (docs/federation.md, "Connecting two instances"). */
 export interface Connection {
@@ -34,8 +35,7 @@ export type ConnectionPreset = 'offer' | 'redirect';
 /** The first rule for a connected instance. Fallback and window only apply once it is required. */
 export function connectionRule(data: FormData) {
   return {
-    domain: String(data.get('domain') ?? '').trim(),
-    aliases: String(data.get('aliases') ?? '').split(/[,\s]+/).filter(Boolean),
+    applies_to: ruleEntries(data.getAll('applies_to').map(String)),
     enabled: true,
     mode: 'preferred',
     upstream_prompt: data.get('preset') === 'redirect' ? 'redirect' : 'confirm',

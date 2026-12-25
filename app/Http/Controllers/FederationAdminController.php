@@ -4,7 +4,6 @@ namespace BWH\AuthManager\Http\Controllers;
 
 use BWH\AuthManager\Models\IdentityProvider;
 use BWH\AuthManager\Models\SignInRule;
-use BWH\AuthManager\Models\SignInRuleDomain;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\FederationLimits;
@@ -155,13 +154,12 @@ final class FederationAdminController extends Controller
      * A new rule's attributes from input {@see ruleRules()} accepted.
      *
      * @param  array<string, mixed>  $input
-     * @return array{domain: string, aliases: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int}
+     * @return array{applies_to: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int}
      */
     public static function newRule(array $input): array
     {
         return [
-            'domain' => $input['domain'],
-            'aliases' => array_values($input['aliases'] ?? []),
+            'applies_to' => array_values($input['applies_to']),
             'enabled' => (bool) $input['enabled'],
             'mode' => $input['mode'],
             'upstream_prompt' => $input['upstream_prompt'],
@@ -177,9 +175,12 @@ final class FederationAdminController extends Controller
         $presence = $required ? 'required' : 'sometimes';
 
         return [
-            'domain' => [$presence, 'string', 'max:253'],
-            'aliases' => ['sometimes', 'array', 'max:'.(SignInRule::MAX_DOMAINS - 1)],
-            'aliases.*' => ['string', 'max:253'],
+            // Whole domains and single addresses.
+            'applies_to' => [$presence, 'array', 'min:1', 'max:'.SignInRule::MAX_ENTRIES],
+            'applies_to.*' => ['string', 'max:254'],
+            // What earlier releases took: refused, so an outdated page's change is never half applied.
+            'domain' => ['prohibited'],
+            'aliases' => ['prohibited'],
             'enabled' => [$presence, 'boolean'],
             'mode' => [$presence, 'string', Rule::in(SignInRule::MODES)],
             'upstream_prompt' => [$presence, 'string', Rule::in(SignInRule::UPSTREAM_PROMPTS)],
@@ -241,14 +242,10 @@ final class FederationAdminController extends Controller
     /** @return array<string, mixed> */
     private function rulePayload(SignInRule $rule): array
     {
-        $domains = $rule->domains;
-        $own = $domains->first(static fn (SignInRuleDomain $domain): bool => ! $domain->alias);
-
         return [
             'id' => (int) $rule->getKey(),
             'provider' => $rule->provider->key,
-            'domain' => $own?->domain,
-            'aliases' => $domains->filter(static fn (SignInRuleDomain $domain): bool => $domain->alias)->pluck('domain')->values()->all(),
+            'applies_to' => $rule->appliesTo(),
             'enabled' => $rule->enabled,
             'mode' => $rule->mode,
             'upstream_prompt' => $rule->upstream_prompt,

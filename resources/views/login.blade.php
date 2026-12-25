@@ -30,12 +30,12 @@
 
      Routing (docs/federation.md), only while federation is on and a sign-in rule is enabled:
        password-login-form  carries data-route-url and data-continue-url; login-route.ts asks which
-                            provider the typed address's domain uses and, if any, hides and disables
+                            provider the typed address uses and, if any, hides and disables
                             password-row, hides remember-row (an upstream sign-in doesn't use it),
                             shows route-notice and turns password-submit into
                             "Continue with <provider>" (formaction data-continue-url, start=1).
                             use-password brings the row back where the rule allows a password.
-                            Where the domain's rule refuses an emailed code, the code island hides its
+                            Where the address's rule refuses an emailed code, the code island hides its
                             request button and forgot-password.
        change-email         back to the first step from a routed one
        federation-start-form  "Continue with <provider>" for a routed address
@@ -291,7 +291,7 @@
                         </div>
                     </div>
                     @if ($routing)
-                        {{-- login-route.ts: takes the password row's place when the address's domain signs in elsewhere. --}}
+                        {{-- login-route.ts: takes the password row's place when the address signs in elsewhere. --}}
                         <div id="route-notice" role="status" aria-live="polite" class="border-border bg-muted rounded-md border px-3 py-2 text-sm" hidden></div>
                     @endif
 

@@ -300,7 +300,7 @@ class ProviderTypesTest extends TestCase
                 return false;
             }
 
-            public function refuse(IdentityProvider $provider, OAuthIdentity $identity, array $domains): ?ProviderRefusal
+            public function refuse(IdentityProvider $provider, OAuthIdentity $identity, array $entries): ?ProviderRefusal
             {
                 return $identity->subject === 'refused' ? new ProviderRefusal('Synthetic refusal') : null;
             }

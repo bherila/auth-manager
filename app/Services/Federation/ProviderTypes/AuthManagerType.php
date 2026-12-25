@@ -68,7 +68,7 @@ final class AuthManagerType implements ProviderType
     }
 
     /** One hop only: an upstream session that was itself federated is refused. */
-    public function refuse(IdentityProvider $provider, OAuthIdentity $identity, array $domains): ?ProviderRefusal
+    public function refuse(IdentityProvider $provider, OAuthIdentity $identity, array $entries): ?ProviderRefusal
     {
         return in_array(AuthenticationContext::AMR_FEDERATED, $identity->amr, true)
             ? new ProviderRefusal('Federated sign-in returned an unusable identity')

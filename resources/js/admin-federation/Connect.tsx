@@ -6,10 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
-import { t } from '@/lib/i18n';
+import { formatList, t } from '@/lib/i18n';
 import { tx } from '@/lib/i18n-nodes';
 import { type DraftValues, draftValue } from '@/lib/form-draft';
 
+import { AppliesTo } from './AppliesTo';
 import { type Configuration } from './configuration';
 import { approvalInput, type Connection, connectionRule, type ConnectionRequest, type ConnectionStatus, timeLeft } from './connection';
 import { selectStyle } from './Editors';
@@ -140,7 +141,7 @@ export function ConnectInstance({ config, writable, connection, onConnection, ad
     void run(async () => {
       await fetchWrapper.post(api + '/connection/finish', { connection: connection.id, ...rule });
       onConnection(null);
-      onConnected(t('Connected to :instance. To test it, sign in here once through it with an address at :domain.', { instance: connection.name, domain: rule.domain }));
+      onConnected(t('Connected to :instance. To test it, sign in here once through it. It applies to :entries.', { instance: connection.name, entries: formatList(rule.applies_to) }));
     });
   }
 
@@ -148,7 +149,7 @@ export function ConnectInstance({ config, writable, connection, onConnection, ad
     <section aria-labelledby="connect-heading" className="bg-card border-border space-y-5 rounded-xl border p-5 text-sm">
       <div>
         <h2 id="connect-heading" className="text-lg font-semibold">{t('Connect another Auth Manager')}</h2>
-        <p className={note}>{t("People at a domain sign in with the other instance. Their accounts and access here don't change.")}</p>
+        <p className={note}>{t("People at a domain, or with an address you list, sign in with the other instance. Their accounts and access here don't change.")}</p>
       </div>
       {error && <p role="alert" className={alert}>{error}</p>}
       <ol className="space-y-5">
@@ -206,14 +207,7 @@ export function ConnectInstance({ config, writable, connection, onConnection, ad
         {connection && !connection.reconnect && (waiting || approved) && (
           <Step number={3} title={t('Who and how')}>
             <form ref={form} id="connect-rule" className="space-y-4" onSubmit={finish}>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label>{t('Email domain')}
-                  <Input name="domain" required maxLength={253} placeholder="example.test" autoCapitalize="none" spellCheck={false} defaultValue={draftValue(draft, 'domain')} />
-                </label>
-                <label>{t('More domains, optional')}
-                  <Input name="aliases" placeholder="example.org, example.net" autoCapitalize="none" spellCheck={false} defaultValue={draftValue(draft, 'aliases')} />
-                </label>
-              </div>
+              <AppliesTo saved={draft?.applies_to ?? []} />
               <fieldset className="space-y-2">
                 <legend className="mb-1">{t('Sign-in')}</legend>
                 <Preset value="offer" title={t('Offer')} checked={draftValue(draft, 'preset') !== 'redirect'}>{t('Show “Continue with :instance” above the usual methods.', { instance: connection.name })}</Preset>

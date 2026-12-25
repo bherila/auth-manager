@@ -64,7 +64,7 @@ interface ProviderType
     /**
      * Why a validated upstream identity still cannot sign in here, or null.
      *
-     * @param  list<string>  $domains  the normalized domains the flow's sign-in rule routes
+     * @param  list<string>  $entries  the normalized domains and addresses the flow's sign-in rule routes
      */
-    public function refuse(IdentityProvider $provider, OAuthIdentity $identity, array $domains): ?ProviderRefusal;
+    public function refuse(IdentityProvider $provider, OAuthIdentity $identity, array $entries): ?ProviderRefusal;
 }

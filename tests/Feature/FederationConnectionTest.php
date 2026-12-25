@@ -480,7 +480,7 @@ class FederationConnectionTest extends TestCase
         $this->fakeUpstream();
         $this->recent($this->admin())->postJson('/api/admin/federation/connection', ['issuer' => self::UPSTREAM])->assertCreated();
         $this->finish($this->rule(['mode' => 'required']))->assertUnprocessable()->assertJsonValidationErrors('mode');
-        $this->finish($this->rule(['domain' => 'not a domain']))->assertUnprocessable();
+        $this->finish($this->rule(['applies_to' => ['not a domain']]))->assertUnprocessable();
         $this->finish($this->rule(['automatic_linking' => true]))->assertUnprocessable()->assertJsonValidationErrors('automatic_linking');
         $this->assertSame(0, IdentityProvider::query()->count());
         $this->finish($this->rule())->assertCreated();
@@ -660,7 +660,7 @@ class FederationConnectionTest extends TestCase
      */
     private function rule(array $overrides = []): array
     {
-        return ['domain' => 'family.example.test', 'aliases' => [], 'enabled' => true, 'mode' => 'preferred', 'upstream_prompt' => 'confirm',
+        return ['applies_to' => ['family.example.test'], 'enabled' => true, 'mode' => 'preferred', 'upstream_prompt' => 'confirm',
             'fallback_mode' => 'provider_disabled', 'fallback_methods' => ['passkey'], 'refresh_window_days' => 7, ...$overrides];
     }
 

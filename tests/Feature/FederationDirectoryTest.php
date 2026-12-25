@@ -74,6 +74,7 @@ class FederationDirectoryTest extends TestCase
             'retired_at' => now(), 'retired_reason' => 'provider_deleted',
         ]);
         $provider->forceFill(['client_secret' => 'synthetic-secret-value'])->save();
+        DB::table('sign_in_rule_domains')->insert(['sign_in_rule_id' => $rule->id, 'domain' => 'person@mail.example.test', 'alias' => true]);
         $file = $this->directory.'/private.json';
         $this->artisan('identity:directory-export', ['--output' => $file])->assertSuccessful();
         $bytes = PrivateArchiveFile::read($file);
@@ -87,7 +88,7 @@ class FederationDirectoryTest extends TestCase
         app(DirectoryTransfer::class)->import($archive['checksum'], $archive['payload'], true);
         $this->assertDatabaseHas('emergency_access_designations', ['user_id' => $admin->id]);
         $this->assertDatabaseHas('identity_providers', ['id' => $provider->id, 'tested_at' => null]);
-        $this->assertDatabaseHas('sign_in_rule_domains', ['sign_in_rule_id' => $rule->id, 'domain' => 'family.example.test']);
+        $this->assertSame(['family.example.test', 'person@mail.example.test'], SignInRule::query()->findOrFail($rule->id)->appliesTo());
         $this->assertDatabaseHas('linked_identities', ['id' => $link->id, 'user_id' => $user->id, 'window_renewed_at' => null, 'outage_verified_at' => null]);
         $this->assertNotNull($link->fresh()->last_authenticated_at);
         $links = app(LinkedIdentities::class);
@@ -119,6 +120,9 @@ class FederationDirectoryTest extends TestCase
         $invalid = $data;
         $invalid['tables']['users'][0]['user_role'] = base64_encode('user');
         $this->refused($invalid, 'requires a local administrator');
+        $invalid = $data;
+        $invalid['tables']['sign_in_rule_domains'][0]['domain'] = base64_encode('Person@mail.example.test');
+        $this->refused($invalid, 'invalid or repeated sign-in domain or address');
         $data['tables']['emergency_access_designations'] = [];
         $this->refused($data, 'local emergency access');
         $this->assertDatabaseCount('users', 0);

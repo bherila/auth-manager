@@ -116,9 +116,9 @@ final class FederationArchive
         foreach ($domains as $row) {
             $domain = (string) $row['domain'];
             $id = $row['sign_in_rule_id'];
-            if ($id === null || EmailDomains::normalizeDomain($domain) !== $domain || isset($claimed[$domain])
+            if ($id === null || EmailDomains::normalizeEntry($domain) !== $domain || isset($claimed[$domain])
                 || ! in_array($row['alias'], ['0', '1'], true) || ($row['alias'] === '0' && isset($primary[$id]))) {
-                throw new InvalidArgumentException('Directory archive has an invalid or repeated sign-in domain.');
+                throw new InvalidArgumentException('Directory archive has an invalid or repeated sign-in domain or address.');
             }
             $claimed[$domain] = true;
             $counts[$id] = ($counts[$id] ?? 0) + 1;
@@ -129,7 +129,7 @@ final class FederationArchive
         foreach ($rules as $rule) {
             $id = $rule['id'];
             $methods = json_decode($rule['fallback_methods'] ?? '[]');
-            if ($rule['identity_provider_id'] === null || ! isset($primary[$id]) || $counts[$id] > SignInRule::MAX_DOMAINS
+            if ($rule['identity_provider_id'] === null || ! isset($primary[$id]) || $counts[$id] > SignInRule::MAX_ENTRIES
                 || ! in_array($rule['enabled'], ['0', '1'], true)
                 || ! in_array($rule['mode'], SignInRule::MODES, true)
                 || ! in_array($rule['upstream_prompt'], SignInRule::UPSTREAM_PROMPTS, true)

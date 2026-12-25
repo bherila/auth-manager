@@ -52,12 +52,12 @@ class FederationAdminTest extends TestCase
         $this->recent($admin)->getJson('/api/admin/federation')->assertOk()
             ->assertJsonPath('deployment.enabled', false)
             ->assertJsonPath('providers.0.key', 'family')
-            ->assertJsonPath('rules.0.domain', 'family.example.test');
+            ->assertJsonPath('rules.0.applies_to', ['family.example.test']);
         $this->recent($admin)->postJson('/api/admin/federation/providers', $this->provider(['key' => 'other', 'issuer' => 'https://other-id.example.test']))->assertNotFound();
         $this->recent($admin)->patchJson('/api/admin/federation/providers/family', ['display_name' => 'Changed'])->assertNotFound();
         $this->recent($admin)->deleteJson('/api/admin/federation/providers/family')->assertNotFound();
         $rule = SignInRule::query()->sole();
-        $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule(['domain' => 'other.example.test']))->assertNotFound();
+        $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule(['applies_to' => ['other.example.test']]))->assertNotFound();
         $this->recent($admin)->patchJson("/api/admin/federation/rules/{$rule->id}", ['enabled' => false])->assertNotFound();
         $this->recent($admin)->deleteJson("/api/admin/federation/rules/{$rule->id}")->assertNotFound();
         $this->assertSame('Family instance', IdentityProvider::query()->sole()->display_name);
@@ -168,7 +168,7 @@ class FederationAdminTest extends TestCase
         $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule())->assertCreated();
         $rule = SignInRule::query()->sole();
         $stale()->patchJson('/api/admin/federation/providers/family', ['display_name' => 'Changed'])->assertForbidden();
-        $stale()->postJson('/api/admin/federation/rules', $this->rule(['domain' => 'other.example.test']))->assertForbidden();
+        $stale()->postJson('/api/admin/federation/rules', $this->rule(['applies_to' => ['other.example.test']]))->assertForbidden();
         $stale()->patchJson("/api/admin/federation/rules/{$rule->id}", ['enabled' => false])->assertForbidden();
         $stale()->deleteJson("/api/admin/federation/rules/{$rule->id}")->assertForbidden();
         $stale()->deleteJson('/api/admin/federation/providers/family')->assertForbidden();
@@ -212,7 +212,7 @@ class FederationAdminTest extends TestCase
         // An unchanged value records nothing.
         $this->recent($admin)->patchJson('/api/admin/federation/providers/family', ['display_name' => 'Renamed'])->assertOk();
         $rule = $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule())->assertCreated()->json('rule.id');
-        $this->recent($admin)->patchJson("/api/admin/federation/rules/{$rule}", ['aliases' => ['eu.family.example.test'], 'upstream_prompt' => 'redirect'])->assertOk();
+        $this->recent($admin)->patchJson("/api/admin/federation/rules/{$rule}", ['applies_to' => ['family.example.test', 'eu.family.example.test'], 'upstream_prompt' => 'redirect'])->assertOk();
         $this->recent($admin)->deleteJson("/api/admin/federation/rules/{$rule}")->assertNoContent();
         $this->recent($admin)->deleteJson('/api/admin/federation/providers/family')->assertNoContent();
 
@@ -225,7 +225,7 @@ class FederationAdminTest extends TestCase
         $this->assertSame(['display_name', 'client_id', 'enabled'], $rows[1]->metadata['changed_fields']);
         $this->assertSame('family', $rows[1]->metadata['identity_provider_key']);
         $this->assertSame(self::ISSUER, $rows[1]->metadata['issuer']);
-        $this->assertSame(['upstream_prompt', 'aliases'], $rows[3]->metadata['changed_fields']);
+        $this->assertSame(['upstream_prompt', 'applies_to'], $rows[3]->metadata['changed_fields']);
         $this->assertSame($rule, $rows[3]->metadata['sign_in_rule_id']);
         $this->assertSame(['family.example.test', 'eu.family.example.test'], $rows[3]->metadata['domains']);
     }
@@ -234,27 +234,29 @@ class FederationAdminTest extends TestCase
     {
         $admin = User::factory()->create(['user_role' => 'admin']);
         $this->recent($admin)->postJson('/api/admin/federation/providers', $this->provider())->assertCreated();
-        $first = $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule(['aliases' => ['eu.family.example.test']]))
+        $first = $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule(['applies_to' => ['family.example.test', 'eu.family.example.test', 'Person@Mail.Example.test']]))
             ->assertCreated()->json('rule.id');
-        foreach ([['domain' => 'Family.Example.Test.'], ['domain' => 'eu.family.example.test'], ['domain' => 'other.example.test', 'aliases' => ['EU.family.example.test']]] as $claim) {
-            $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule($claim))
-                ->assertUnprocessable()->assertJsonValidationErrors('domain');
+        foreach ([['Family.Example.Test.'], ['eu.family.example.test'], ['other.example.test', 'EU.family.example.test'], ['person@mail.example.test']] as $claim) {
+            $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule(['applies_to' => $claim]))
+                ->assertUnprocessable()->assertJsonValidationErrors('applies_to');
         }
-        $second = $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule(['domain' => 'other.example.test']))->assertCreated()->json('rule.id');
-        $this->recent($admin)->patchJson("/api/admin/federation/rules/{$second}", ['aliases' => ['family.example.test']])
-            ->assertUnprocessable()->assertJsonValidationErrors('domain');
-        // A rule may rearrange its own domains.
-        $this->recent($admin)->patchJson("/api/admin/federation/rules/{$first}", ['domain' => 'eu.family.example.test', 'aliases' => ['family.example.test']])
-            ->assertOk()->assertJsonPath('rule.domain', 'eu.family.example.test')->assertJsonPath('rule.aliases', ['family.example.test']);
-        $this->assertSame(3, DB::table('sign_in_rule_domains')->count());
+        $second = $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule(['applies_to' => ['other.example.test']]))->assertCreated()->json('rule.id');
+        $this->recent($admin)->patchJson("/api/admin/federation/rules/{$second}", ['applies_to' => ['other.example.test', 'family.example.test']])
+            ->assertUnprocessable()->assertJsonValidationErrors('applies_to');
+        // One address at a domain another rule claims is no conflict, nor is the reverse.
+        $this->recent($admin)->patchJson("/api/admin/federation/rules/{$second}", ['applies_to' => ['mail.example.test', 'person@family.example.test']])->assertOk();
+        // A rule may rearrange its own.
+        $this->recent($admin)->patchJson("/api/admin/federation/rules/{$first}", ['applies_to' => ['eu.family.example.test', 'family.example.test']])
+            ->assertOk()->assertJsonPath('rule.applies_to', ['eu.family.example.test', 'family.example.test']);
+        $this->assertSame(4, DB::table('sign_in_rule_domains')->count());
     }
 
     public function test_rules_resolve_by_exact_normalized_domain_while_enabled(): void
     {
         $admin = User::factory()->create(['user_role' => 'admin']);
         $this->recent($admin)->postJson('/api/admin/federation/providers', $this->provider())->assertCreated();
-        $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule(['domain' => 'Bücher.Example.Test', 'aliases' => ['eu.family.example.test']]))
-            ->assertCreated()->assertJsonPath('rule.domain', 'xn--bcher-kva.example.test');
+        $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule(['applies_to' => ['Bücher.Example.Test', 'eu.family.example.test']]))
+            ->assertCreated()->assertJsonPath('rule.applies_to.0', 'xn--bcher-kva.example.test');
         $rules = app(SignInRules::class);
         $this->assertNotNull($rules->forEmail('person@xn--bcher-kva.example.test.'));
         $this->assertNotNull($rules->forEmail('person+tag@EU.family.example.test'));
@@ -263,6 +265,76 @@ class FederationAdminTest extends TestCase
 
         SignInRule::query()->update(['enabled' => false]);
         $this->assertNull($rules->forEmail('person@xn--bcher-kva.example.test'));
+    }
+
+    public function test_an_address_rule_wins_over_its_domain_and_covers_no_other_address(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $this->recent($admin)->postJson('/api/admin/federation/providers', $this->provider())->assertCreated();
+        $domain = $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule(['applies_to' => ['mail.example.test']]))->assertCreated()->json('rule.id');
+        $address = $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule(['applies_to' => ['family.example.test', ' Alex.Doe@Mail.Example.test ']]))
+            ->assertCreated()->assertJsonPath('rule.applies_to', ['family.example.test', 'alex.doe@mail.example.test'])->json('rule.id');
+        $rules = app(SignInRules::class);
+
+        $this->assertSame(['rule' => $address, 'entry' => 'alex.doe@mail.example.test'], $this->matched($rules, 'ALEX.DOE@mail.example.test.'));
+        foreach (['alexdoe@mail.example.test', 'alex.doe+tag@mail.example.test', 'sam@mail.example.test'] as $other) {
+            $this->assertSame(['rule' => $domain, 'entry' => 'mail.example.test'], $this->matched($rules, $other), $other);
+        }
+        $this->assertNull($rules->match('alex.doe@sub.mail.example.test'));
+
+        // A disabled address rule leaves the address to its domain's rule; with neither, it is local.
+        SignInRule::query()->whereKey($address)->update(['enabled' => false]);
+        $this->assertSame($domain, $this->matched($rules, 'alex.doe@mail.example.test')['rule']);
+        SignInRule::query()->whereKey($domain)->update(['enabled' => false]);
+        $this->assertNull($rules->match('alex.doe@mail.example.test'));
+    }
+
+    public function test_the_directory_hint_follows_an_address_rule_before_its_domain(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $this->recent($admin)->postJson('/api/admin/federation/providers', $this->provider())->assertCreated();
+        $domain = $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule(['applies_to' => ['mail.example.test']]))->assertCreated()->json('rule.id');
+        $address = $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule(['applies_to' => ['alex@mail.example.test']]))->assertCreated()->json('rule.id');
+        $people = ['Alex@mail.example.test', 'sam@mail.example.test', 'kim@elsewhere.example.test'];
+        $rules = app(SignInRules::class);
+
+        $this->assertSame([], $rules->requiredAmong($people));
+        SignInRule::query()->whereKey($address)->update(['mode' => SignInRule::MODE_REQUIRED]);
+        $this->assertSame(['Alex@mail.example.test'], $rules->requiredAmong($people));
+        SignInRule::query()->whereKey($address)->update(['mode' => 'preferred']);
+        SignInRule::query()->whereKey($domain)->update(['mode' => SignInRule::MODE_REQUIRED]);
+        $this->assertSame(['sam@mail.example.test'], $rules->requiredAmong($people));
+        SignInRule::query()->whereKey($address)->update(['enabled' => false]);
+        $this->assertSame(['Alex@mail.example.test', 'sam@mail.example.test'], $rules->requiredAmong($people));
+    }
+
+    public function test_what_a_rule_applies_to_is_validated_and_the_former_fields_are_refused(): void
+    {
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $this->recent($admin)->postJson('/api/admin/federation/providers', $this->provider())->assertCreated();
+        foreach ([[], ['not a domain'], ['person@localhost'], ['pérson@mail.example.test'], ['a@mail.example.test', 'A@mail.example.test'],
+            array_map(static fn (int $n): string => "n{$n}.example.test", range(0, SignInRule::MAX_ENTRIES))] as $entries) {
+            $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule(['applies_to' => $entries]))
+                ->assertUnprocessable()->assertJsonValidationErrors('applies_to');
+        }
+        // A page from an earlier release is told, never half applied.
+        $rule = $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule())->assertCreated()->json('rule.id');
+        $this->recent($admin)->patchJson("/api/admin/federation/rules/{$rule}", ['aliases' => ['eu.family.example.test'], 'enabled' => false])
+            ->assertUnprocessable()->assertJsonValidationErrors('aliases');
+        $this->assertTrue(SignInRule::query()->findOrFail($rule)->enabled);
+        // The same entries in another order change nothing.
+        $this->recent($admin)->patchJson("/api/admin/federation/rules/{$rule}", ['applies_to' => ['b.example.test', 'a.example.test']])->assertOk();
+        $revision = SignInRule::query()->findOrFail($rule)->revision;
+        $this->recent($admin)->patchJson("/api/admin/federation/rules/{$rule}", ['applies_to' => ['a.example.test', 'b.example.test']])->assertOk();
+        $this->assertSame($revision, SignInRule::query()->findOrFail($rule)->revision);
+    }
+
+    /** @return array{rule: int, entry: string}|null */
+    private function matched(SignInRules $rules, string $email): ?array
+    {
+        $match = $rules->match($email);
+
+        return $match === null ? null : ['rule' => (int) $match['rule']->getKey(), 'entry' => $match['entry']];
     }
 
     public function test_rule_policy_is_validated_at_save(): void
@@ -372,7 +444,7 @@ class FederationAdminTest extends TestCase
     private function rule(array $overrides = []): array
     {
         return [
-            'provider' => 'family', 'domain' => 'family.example.test', 'aliases' => [], 'enabled' => true, 'mode' => 'preferred',
+            'provider' => 'family', 'applies_to' => ['family.example.test'], 'enabled' => true, 'mode' => 'preferred',
             'upstream_prompt' => 'confirm', 'fallback_mode' => 'never', 'fallback_methods' => [], ...$overrides,
         ];
     }

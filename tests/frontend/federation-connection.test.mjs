@@ -5,11 +5,11 @@ import { approvalInput, connectionRule, timeLeft } from '../../resources/js/admi
 
 test('a connection starts with a preferred rule, whatever the form holds', () => {
   const form = new FormData();
-  form.set('domain', ' example.test ');
-  form.set('aliases', 'example.org, example.net');
+  form.append('applies_to', 'example.test');
+  form.append('applies_to', ' other.example.test, person@mail.example.test');
   form.set('preset', 'offer');
   const rule = connectionRule(form);
-  assert.deepEqual([rule.domain, rule.aliases, rule.mode, rule.upstream_prompt], ['example.test', ['example.org', 'example.net'], 'preferred', 'confirm']);
+  assert.deepEqual([rule.applies_to, rule.mode, rule.upstream_prompt], [['example.test', 'other.example.test', 'person@mail.example.test'], 'preferred', 'confirm']);
   form.set('preset', 'redirect');
   assert.equal(connectionRule(form).upstream_prompt, 'redirect');
   form.set('preset', 'required');
