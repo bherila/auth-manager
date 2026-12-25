@@ -58,7 +58,7 @@ refuses a version 9 archive.
 Version 8 carries [federation](federation.md) and preserves both active and retired
 issuer and subject pairs. A retired pair stays claimed even after its account or provider was
 purged. Import refuses duplicate pairs, active links to a missing or deleted account, mismatched
-issuers, and conflicting rule domains. Configure the target issuer allowlist and client secret
+issuers, and conflicting rule entries. Configure the target issuer allowlist and client secret
 references before importing. A required rule also needs federation enabled and a designated
 local emergency administrator. [Reconnect](federation.md#connecting-two-instances) a connected
 Auth Manager on the target, because its stored secret is not copied. Check emergency access and test the upstream on the target

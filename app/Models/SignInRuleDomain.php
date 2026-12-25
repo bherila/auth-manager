@@ -6,9 +6,9 @@ use BWH\AuthManager\Services\Federation\EmailDomains;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * One domain a sign-in rule claims: its own (`alias` false) or an explicit alias. Stored in the
- * normalized form {@see EmailDomains::normalizeDomain()} gives,
- * and unique across every rule.
+ * One entry a sign-in rule claims: a whole domain or, with an `@`, one address. Stored in the
+ * normalized form {@see EmailDomains::normalizeEntry()} gives, and unique across every rule. The
+ * first entry has `alias` false, which orders the list and is what earlier releases expect.
  *
  * @property int $id
  * @property int $sign_in_rule_id

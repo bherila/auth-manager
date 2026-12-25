@@ -1,4 +1,4 @@
-import { formatDate, t } from '../lib/i18n.ts';
+import { formatDate, t, tn } from '../lib/i18n.ts';
 
 /** One value a provider type asks for, as the server declares and validates it. */
 export interface ProviderField {
@@ -42,8 +42,8 @@ export interface Provider {
 export interface Rule {
   id: number;
   provider: string;
-  domain: string;
-  aliases: string[];
+  /** Whole domains, and single addresses (with an `@`). */
+  applies_to: string[];
   enabled: boolean;
   mode: 'preferred' | 'required';
   upstream_prompt: 'redirect' | 'confirm';
@@ -131,11 +131,20 @@ export function providerInput(data: FormData, creating: boolean) {
   };
 }
 
+/** The domains and addresses in what was typed, pasted or already listed: separated by commas, semicolons or spaces, each once. */
+export function ruleEntries(texts: string[]): string[] {
+  return [...new Set(texts.flatMap((text) => text.split(/[,;\s]+/)).map((entry) => entry.toLowerCase().replace(/^@/, '')).filter(Boolean))];
+}
+
+/** What to call a rule: its first entry, and how many more it has. */
+export function ruleName(entries: string[]): string {
+  return entries.length > 1 ? tn(entries.length - 1, ':entry and :count more|:entry and :count more', { entry: entries[0] }) : entries[0] ?? '';
+}
+
 export function ruleInput(data: FormData) {
   return {
     provider: data.get('provider'),
-    domain: data.get('domain'),
-    aliases: String(data.get('aliases') ?? '').split(/[,\s]+/).filter(Boolean),
+    applies_to: ruleEntries(data.getAll('applies_to').map(String)),
     enabled: data.has('enabled'),
     mode: data.get('mode'),
     upstream_prompt: data.get('upstream_prompt'),

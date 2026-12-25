@@ -5,6 +5,7 @@ import { type DraftValues, draftChecked, draftValue } from '@/lib/form-draft';
 import { t } from '@/lib/i18n';
 import { tx } from '@/lib/i18n-nodes';
 
+import { AppliesTo } from './AppliesTo';
 import { type Configuration, type Provider, type ProviderField, fixedIssuer, redirectUri, type Rule, secretMissing, typeSettingName } from './configuration';
 
 export const selectStyle = 'border-input bg-background mt-1 h-9 w-full rounded-md border px-2 text-sm';
@@ -95,7 +96,8 @@ export function ProviderFields({ config, provider, draft }: { config: Configurat
   );
 }
 
-export function RuleFields({ config, rule, hasEmergency, draft }: { config: Configuration; rule?: Rule; hasEmergency: boolean; draft?: DraftValues }) {
+/** `onChange` hears edits that raise no `change` event on the form. */
+export function RuleFields({ config, rule, hasEmergency, draft, onChange }: { config: Configuration; rule?: Rule; hasEmergency: boolean; draft?: DraftValues; onChange?: () => void }) {
   const value = (name: string, saved?: string | number | null): string | undefined => draftValue(draft, name) ?? (saved === undefined || saved === null ? undefined : String(saved));
   const [provider, setProvider] = useState(value('provider', rule?.provider) ?? config.providers[0]?.key);
   const [mode, setMode] = useState<Rule['mode']>(value('mode', rule?.mode) === 'required' ? 'required' : 'preferred');
@@ -107,8 +109,7 @@ export function RuleFields({ config, rule, hasEmergency, draft }: { config: Conf
 
   return (
     <>
-      <label>{t('Exact email domain')}<Input name="domain" required maxLength={253} placeholder="example.test" defaultValue={value('domain', rule?.domain)} /></label>
-      <label>{t('Aliases (comma separated)')}<Input name="aliases" defaultValue={value('aliases', rule?.aliases.join(', '))} /></label>
+      <AppliesTo saved={draft ? (draft.applies_to ?? []) : rule?.applies_to ?? []} onChange={onChange} />
       <label>{t('Identity provider')}
         <select name="provider" className={selectStyle} required value={provider} onChange={(event) => setProvider(event.target.value)}>
           {config.providers.map((item) => <option key={item.key} value={item.key}>{item.display_name} ({item.key})</option>)}

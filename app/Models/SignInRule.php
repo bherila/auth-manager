@@ -8,8 +8,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * Routes the email addresses of one domain and its explicit aliases to an upstream provider
- * (docs/federation.md). Routing only: admission and authorization are decided as before.
+ * Routes the email addresses it applies to, whole domains or single addresses, to an upstream
+ * provider (docs/federation.md). Routing only: admission and authorization are decided as before.
  *
  * @property int $id
  * @property int $identity_provider_id
@@ -53,8 +53,8 @@ class SignInRule extends Model
 
     public const REFRESH_WINDOW_MAX_DAYS = 90;
 
-    /** The most domains, its own and aliases, one rule may claim. */
-    public const MAX_DOMAINS = 50;
+    /** The most domains and addresses one rule may claim. */
+    public const MAX_ENTRIES = 50;
 
     protected $fillable = ['identity_provider_id', 'enabled', 'mode', 'upstream_prompt', 'fallback_mode', 'fallback_methods', 'refresh_window_days'];
 
@@ -86,5 +86,11 @@ class SignInRule extends Model
     public function domains(): HasMany
     {
         return $this->hasMany(SignInRuleDomain::class)->orderBy('alias')->orderBy('domain');
+    }
+
+    /** @return list<string> the domains and addresses the rule claims, normalized */
+    public function appliesTo(): array
+    {
+        return $this->domains->map(static fn (SignInRuleDomain $row): string => $row->domain)->values()->all();
     }
 }

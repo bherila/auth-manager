@@ -7,6 +7,7 @@ use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\SignInRuleDomain;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\ProviderAdministrators;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -17,7 +18,7 @@ use InvalidArgumentException;
 /**
  * Administering sign-in rules and resolving the rule for an address (docs/federation.md, "Sign-in
  * rules"). Every change needs recent authentication and is audited with the names of the changed
- * fields. A domain is claimed by at most one rule: a conflict is refused at save, and the unique
+ * fields. A domain or address is claimed by at most one rule: a conflict is refused at save, and the unique
  * index on `sign_in_rule_domains.domain` refuses whatever gets past that.
  */
 final class SignInRules
@@ -34,36 +35,68 @@ final class SignInRules
      */
     public function forEmail(string $email): ?SignInRule
     {
-        if (! app(FederationLimits::class)->enabled()) {
-            return null;
-        }
-        $domain = EmailDomains::domainOf($email);
-        if ($domain === null) {
-            return null;
-        }
-        $claim = SignInRuleDomain::query()->where('domain', $domain)->get()
-            ->first(static fn (SignInRuleDomain $row): bool => $row->domain === $domain);
-        $rule = $claim === null ? null : SignInRule::query()->with('provider')->find($claim->sign_in_rule_id);
-
-        return $rule instanceof SignInRule && $rule->enabled ? $rule : null;
+        return $this->match($email)['rule'] ?? null;
     }
 
     /**
-     * @param  array{domain: string, aliases: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int}  $attributes
+     * {@see forEmail()}, with the entry that matched: the address itself or its domain.
+     *
+     * @return array{rule: SignInRule, entry: string}|null
+     */
+    public function match(string $email): ?array
+    {
+        if (! app(FederationLimits::class)->enabled()) {
+            return null;
+        }
+        $table = $this->table(DomainRouting::entriesFor($email), SignInRule::query()->where('enabled', true));
+        $entry = DomainRouting::match($email, array_keys($table));
+        $rule = $entry === null ? null : SignInRule::query()->with('provider')->find($table[$entry]);
+
+        return $rule instanceof SignInRule && $rule->enabled ? ['rule' => $rule, 'entry' => $entry] : null;
+    }
+
+    /**
+     * Which of these addresses a required rule applies to, in one read. A display hint:
+     * {@see FederationPolicy::required()} decides each protected action.
+     *
+     * @param  list<string>  $emails
+     * @return list<string>
+     */
+    public function requiredAmong(array $emails): array
+    {
+        if ($emails === [] || ! app(FederationLimits::class)->enabled()) {
+            return [];
+        }
+        $table = $this->table(
+            array_values(array_unique(array_merge(...array_map(DomainRouting::entriesFor(...), $emails)))),
+            SignInRule::query()->where('enabled', true),
+        );
+        $entries = array_keys($table);
+        $required = SignInRule::query()->whereIn('id', array_unique(array_values($table)))->where('mode', SignInRule::MODE_REQUIRED)->pluck('id')->all();
+
+        return array_values(array_filter($emails, static function (string $email) use ($table, $entries, $required): bool {
+            $entry = DomainRouting::match($email, $entries);
+
+            return $entry !== null && in_array($table[$entry], $required, true);
+        }));
+    }
+
+    /**
+     * @param  array{applies_to: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int}  $attributes
      */
     public function create(Request $request, User $actor, IdentityProvider $provider, array $attributes): SignInRule
     {
         return DB::transaction(function () use ($request, $actor, $provider, $attributes): SignInRule {
             $users = $this->administrators->lockDirectory();
             $this->administrators->actor($users, $actor, $request, recent: true);
-            $claims = $this->claims($attributes['domain'], $attributes['aliases'], null);
+            $claims = $this->claims($attributes['applies_to'], null);
             $settings = $this->settings($attributes);
             $this->assertPolicy($users, $settings, (int) $provider->getKey());
             $rule = new SignInRule;
             $rule->forceFill(['identity_provider_id' => $provider->getKey(), ...$settings])->save();
             $this->writeClaims($rule, $claims);
             $this->audit->rule($request, $actor, FederationAudit::EVENT_RULE_CREATED, $rule, $provider,
-                ['identity_provider', 'domain', 'aliases', ...array_keys($settings)], array_keys($claims));
+                ['identity_provider', 'applies_to', ...array_keys($settings)], $claims);
 
             return $rule->load('domains', 'provider');
         }, 3);
@@ -78,26 +111,10 @@ final class SignInRules
             $users = $this->administrators->lockDirectory();
             $this->administrators->actor($users, $actor, $request, recent: true);
             $locked = SignInRule::query()->whereKey($rule->getKey())->lockForUpdate()->firstOrFail();
-            $current = $locked->domains()->get();
-            $own = $current->first(static fn (SignInRuleDomain $row): bool => ! $row->alias);
-            $aliases = $current->filter(static fn (SignInRuleDomain $row): bool => $row->alias)->pluck('domain')->values()->all();
-            $changed = [];
-
-            $claims = $this->claims(
-                (string) ($changes['domain'] ?? $own?->domain ?? ''),
-                array_key_exists('aliases', $changes) ? $changes['aliases'] : $aliases,
-                (int) $locked->getKey(),
-            );
-            if (array_key_first($claims) !== $own?->domain) {
-                $changed[] = 'domain';
-            }
-            $newAliases = array_keys(array_filter($claims));
-            sort($newAliases);
-            $oldAliases = $aliases;
-            sort($oldAliases);
-            if ($newAliases !== $oldAliases) {
-                $changed[] = 'aliases';
-            }
+            $current = $locked->appliesTo();
+            $claims = $this->claims($changes['applies_to'] ?? $current, (int) $locked->getKey());
+            // Their order means nothing, so changing it alone changes nothing.
+            $claimsChanged = array_diff($claims, $current) !== [] || array_diff($current, $claims) !== [];
 
             $settings = $this->settings([
                 'enabled' => $changes['enabled'] ?? $locked->enabled,
@@ -112,20 +129,20 @@ final class SignInRules
                 $locked->identity_provider_id = (int) $provider->getKey();
             }
             $dirty = array_keys($locked->getDirty());
-            $changed = [...array_map(static fn (string $field): string => $field === 'identity_provider_id' ? 'identity_provider' : $field, $dirty), ...$changed];
+            $changed = [...array_map(static fn (string $field): string => $field === 'identity_provider_id' ? 'identity_provider' : $field, $dirty), ...($claimsChanged ? ['applies_to'] : [])];
             if ($changed === []) {
                 return $locked->load('domains', 'provider');
             }
             $this->assertPolicy($users, $settings, $locked->identity_provider_id,
                 $locked->getOriginal('mode') !== SignInRule::MODE_REQUIRED || $locked->isDirty('identity_provider_id')
-                || ($locked->enabled && $locked->isDirty('enabled')) || in_array('domain', $changed, true) || in_array('aliases', $changed, true));
+                || ($locked->enabled && $locked->isDirty('enabled')) || $claimsChanged);
             $locked->revision++;
             $locked->save();
-            if (in_array('domain', $changed, true) || in_array('aliases', $changed, true)) {
+            if ($claimsChanged) {
                 $this->writeClaims($locked, $claims);
             }
             $locked->load('domains', 'provider');
-            $this->audit->rule($request, $actor, FederationAudit::EVENT_RULE_UPDATED, $locked, $locked->provider, $changed, array_keys($claims));
+            $this->audit->rule($request, $actor, FederationAudit::EVENT_RULE_UPDATED, $locked, $locked->provider, $changed, $claims);
 
             return $locked;
         }, 3);
@@ -136,61 +153,64 @@ final class SignInRules
         DB::transaction(function () use ($request, $actor, $rule): void {
             $this->administrators->actor($this->administrators->lockDirectory(), $actor, $request, recent: true);
             $locked = SignInRule::query()->with('provider')->whereKey($rule->getKey())->lockForUpdate()->firstOrFail();
-            $domains = $locked->domains()->pluck('domain')->all();
+            $claims = $locked->appliesTo();
             SignInRuleDomain::query()->where('sign_in_rule_id', $locked->getKey())->delete();
             $locked->delete();
-            $this->audit->rule($request, $actor, FederationAudit::EVENT_RULE_DELETED, $locked, $locked->provider, [], $domains);
+            $this->audit->rule($request, $actor, FederationAudit::EVENT_RULE_DELETED, $locked, $locked->provider, [], $claims);
         }, 3);
     }
 
     /**
-     * The normalized domains the rule would claim, refused when invalid or held by another rule.
+     * What the rule would claim, normalized: refused when invalid or held by another rule.
      *
-     * @param  list<string>  $aliases
-     * @return array<string, bool>
+     * @param  list<string>  $entries
+     * @return list<string>
      */
-    private function claims(string $domain, array $aliases, ?int $own): array
+    private function claims(array $entries, ?int $own): array
     {
         try {
-            $claims = DomainRouting::claims($domain, $aliases);
+            $claims = DomainRouting::claims($entries);
         } catch (InvalidArgumentException $invalid) {
-            throw ValidationException::withMessages(['domain' => $invalid->getMessage()]);
+            throw ValidationException::withMessages(['applies_to' => $invalid->getMessage()]);
         }
-        if (count($claims) > SignInRule::MAX_DOMAINS) {
-            throw ValidationException::withMessages(['aliases' => __('A rule may claim at most :count domains.', ['count' => SignInRule::MAX_DOMAINS])]);
+        if (count($claims) > SignInRule::MAX_ENTRIES) {
+            throw ValidationException::withMessages(['applies_to' => __('A rule may list at most :count domains and addresses.', ['count' => SignInRule::MAX_ENTRIES])]);
         }
-        $conflicts = DomainRouting::conflicts($claims, $this->table(array_keys($claims)), $own);
+        $conflicts = DomainRouting::conflicts($claims, $this->table($claims), $own);
         if ($conflicts !== []) {
-            throw ValidationException::withMessages(['domain' => __('Another sign-in rule already claims :domains.', ['domains' => implode(', ', $conflicts)])]);
+            throw ValidationException::withMessages(['applies_to' => __('Another sign-in rule already lists :entries.', ['entries' => implode(', ', $conflicts)])]);
         }
 
         return $claims;
     }
 
     /**
-     * @param  list<string>  $domains
-     * @return array<string, int> normalized domain => rule id, for the given domains
+     * @param  list<string>  $entries  normalized domains and addresses
+     * @param  Builder<SignInRule>|null  $among  only these rules
+     * @return array<string, int> each entry a rule claims => that rule's id
      */
-    private function table(array $domains): array
+    private function table(array $entries, ?Builder $among = null): array
     {
         $table = [];
-        foreach (SignInRuleDomain::query()->whereIn('domain', $domains)->get() as $row) {
+        $rows = $entries === [] ? [] : SignInRuleDomain::query()->whereIn('domain', $entries)
+            ->when($among !== null, static fn (Builder $query) => $query->whereIn('sign_in_rule_id', $among?->select('id')))->get();
+        foreach ($rows as $row) {
             $table[$row->domain] = (int) $row->sign_in_rule_id;
         }
 
         return $table;
     }
 
-    /** @param array<string, bool> $claims */
+    /** @param list<string> $claims */
     private function writeClaims(SignInRule $rule, array $claims): void
     {
         SignInRuleDomain::query()->where('sign_in_rule_id', $rule->getKey())->delete();
         try {
-            foreach ($claims as $domain => $alias) {
-                SignInRuleDomain::query()->create(['sign_in_rule_id' => $rule->getKey(), 'domain' => $domain, 'alias' => $alias]);
+            foreach ($claims as $index => $entry) {
+                SignInRuleDomain::query()->create(['sign_in_rule_id' => $rule->getKey(), 'domain' => $entry, 'alias' => $index > 0]);
             }
         } catch (UniqueConstraintViolationException) {
-            throw ValidationException::withMessages(['domain' => __('Another sign-in rule already claims one of these domains.')]);
+            throw ValidationException::withMessages(['applies_to' => __('Another sign-in rule already lists one of these.')]);
         }
     }
 

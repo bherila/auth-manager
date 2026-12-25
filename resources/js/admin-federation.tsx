@@ -3,17 +3,18 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 
 import { errorText } from '@/admin-directory/types';
+import { EntryBadge } from '@/admin-federation/AppliesTo';
 import { ProviderFields, RuleFields } from '@/admin-federation/Editors';
 import { ApproveConnection, ConnectInstance } from '@/admin-federation/Connect';
 import { type Connection } from '@/admin-federation/connection';
-import { type Configuration, type EmergencyAccess, type Provider, type Rule, changedFields, providerInput, ruleInput, secretExpiresSoon, secretExpiry, secretMissing } from '@/admin-federation/configuration';
+import { type Configuration, type EmergencyAccess, type Provider, type Rule, changedFields, providerInput, ruleInput, ruleName, secretExpiresSoon, secretExpiry, secretMissing } from '@/admin-federation/configuration';
 import { ConfirmProvider, useConfirm } from '@/components/confirm-dialog';
 import { SignInAgainBar, useFreshSignIn } from '@/components/sign-in-again';
 import { Button } from '@/components/ui/button';
 import { useConfirmDiscard, useUnsavedChanges } from '@/components/use-unsaved-changes';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
-import { formatDateTime, formatList, t, tn } from '@/lib/i18n';
+import { formatDateTime, t, tn } from '@/lib/i18n';
 import { tx } from '@/lib/i18n-nodes';
 import { type DraftValues, saveDraft, takeDraft } from '@/lib/form-draft';
 
@@ -197,8 +198,8 @@ function Federation({ initial }: { initial: Configuration }) {
       const input = ruleInput(data);
       const rule = editor.item;
       if ((rule?.mode === 'required' || input.mode === 'required') && !await confirm({
-        title: t('Change required sign-in for :domain?', { domain: String(input.domain) }),
-        description: t('This can change who can sign in locally and when existing connections expire. Check the domain, aliases and recovery options before continuing.'),
+        title: t('Change required sign-in for :entries?', { entries: ruleName(input.applies_to) }),
+        description: t('This can change who can sign in locally and when existing connections expire. Check the domains, addresses and recovery options before continuing.'),
         confirmLabel: t('Save rule'),
       })) return;
       await change(() => rule ? fetchWrapper.patch(path + '/' + rule.id, changedFields(input, rule)) : fetchWrapper.post(path, input), t('Sign-in rule saved.'));
@@ -208,11 +209,11 @@ function Federation({ initial }: { initial: Configuration }) {
   async function remove(target: Editor) {
     if (!target.item || busy || !writable) return;
     const provider = target.kind === 'providers';
-    const name = provider ? target.item.display_name : target.item.domain;
+    const name = provider ? target.item.display_name : ruleName(target.item.applies_to);
     const id = provider ? target.item.key : target.item.id;
     if (!await confirm({
       title: t('Delete :name?', { name }), destructive: true, confirmLabel: provider ? t('Delete provider') : t('Delete rule'),
-      description: provider ? t('A provider with linked people or rules cannot be removed.') : t('Sign-in restrictions for this domain and its aliases will be removed.'),
+      description: provider ? t('A provider with linked people or rules cannot be removed.') : t('Sign-in restrictions for its domains and addresses will be removed.'),
     })) return;
     await change(() => fetchWrapper.delete(api + '/' + target.kind + '/' + id, {}), provider ? t('Identity provider deleted.') : t('Sign-in rule deleted.'));
   }
@@ -256,7 +257,7 @@ function Federation({ initial }: { initial: Configuration }) {
               : editor.item ? t('Edit sign-in rule') : t('Add sign-in rule')}</h2>
             <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
               {editor.kind === 'providers' ? <ProviderFields config={config} provider={editor.item} draft={draft} /> :
-                <RuleFields config={config} rule={editor.item} hasEmergency={hasEmergency} draft={draft} />}
+                <RuleFields config={config} rule={editor.item} hasEmergency={hasEmergency} draft={draft} onChange={() => setDirty(true)} />}
             </fieldset>
             <div className="flex gap-2">
               <Button type="submit" disabled={busy || !writable}>{editor.kind === 'providers' ? t('Save provider') : t('Save rule')}</Button>
@@ -316,13 +317,13 @@ function Federation({ initial }: { initial: Configuration }) {
           <h2 className="text-lg font-semibold">{t('Sign-in rules')}</h2>
           {writable && <Button size="sm" disabled={busy || !config.providers.length} onClick={() => void changeEditor({ kind: 'rules' })}>{t('Add rule')}</Button>}
         </div>
-        <p className={note}>{t('Rules match exact domains and aliases. Only required sign-in restricts local methods and applies the refresh window.')}</p>
+        <p className={note}>{t('Rules match exact domains and email addresses. Only required sign-in restricts local methods and applies the refresh window.')}</p>
         {!config.rules.length && <p>{t('No rules configured.')}</p>}
         {config.rules.map((rule) => (
           <div className={row} key={rule.id}>
             <div className="min-w-0 flex-1 basis-64 space-y-1 [overflow-wrap:anywhere]">
-              <h3 className="font-semibold">{rule.domain} · {!rule.enabled ? t('Disabled') : rule.mode === 'required' ? t('Required') : t('Preferred')}</h3>
-              {!!rule.aliases.length && <p>{t('Aliases: :aliases', { aliases: formatList(rule.aliases) })}</p>}
+              <h3 className="font-semibold">{ruleName(rule.applies_to)} · {!rule.enabled ? t('Disabled') : rule.mode === 'required' ? t('Required') : t('Preferred')}</h3>
+              {rule.applies_to.length > 1 && <ul className="flex flex-wrap gap-1.5 py-1">{rule.applies_to.map((entry) => <li key={entry} className="flex max-w-full"><EntryBadge entry={entry} /></li>)}</ul>}
               <p>{rule.provider} · {rule.upstream_prompt === 'redirect' ? t('Redirect immediately') : t('Ask before continuing')} · {tn(rule.refresh_window_days, ':count day refresh window|:count days refresh window')}</p>
               <p className={note}>{[
                 FALLBACKS[rule.fallback_mode],

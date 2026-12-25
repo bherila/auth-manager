@@ -4,6 +4,7 @@ namespace BWH\AuthManager\Services\Federation\ProviderTypes;
 
 use BWH\Auth\OAuth\OAuthIdentity;
 use BWH\AuthManager\Models\IdentityProvider;
+use BWH\AuthManager\Services\Federation\DomainRouting;
 use BWH\AuthManager\Services\Federation\EmailDomains;
 use Closure;
 
@@ -101,7 +102,7 @@ final class GoogleType implements ProviderType
         return ($identity->idTokenClaims['email_verified'] ?? null) === true;
     }
 
-    public function refuse(IdentityProvider $provider, OAuthIdentity $identity, array $domains): ?ProviderRefusal
+    public function refuse(IdentityProvider $provider, OAuthIdentity $identity, array $entries): ?ProviderRefusal
     {
         $workspace = $provider->type_settings[self::HOSTED_DOMAIN] ?? null;
         $hosted = $identity->idTokenClaims['hd'] ?? null;
@@ -111,10 +112,10 @@ final class GoogleType implements ProviderType
                 __("That isn't a :workspace Google account. Start again and choose your work or school account.", ['workspace' => $workspace]),
             );
         }
-        if (! in_array(EmailDomains::domainOf($identity->email), $domains, true)) {
+        if (DomainRouting::match($identity->email, $entries) === null) {
             return new ProviderRefusal(
-                'Federated sign-in returned an address outside the rule\'s domains',
-                __("That Google account's email address isn't in a domain that signs in here. Ask an administrator."),
+                'Federated sign-in returned an address the rule does not name',
+                __("That Google account's email address isn't one that signs in here. Ask an administrator."),
             );
         }
 

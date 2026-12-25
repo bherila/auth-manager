@@ -1,6 +1,6 @@
 # Identity federation
 
-An installation can delegate sign-in for selected email domains to an upstream identity provider
+An installation can delegate sign-in for selected email domains or addresses to an upstream identity provider
 while keeping its own directory, local subjects, application access and consent. The design and its
 acceptance criteria are in issue #228. Start with a preferred rule and an explicitly linked account.
 A required rule checks the local account at sign-in and again during OAuth authorization and refresh.
@@ -75,7 +75,7 @@ sign-in. An issuer allowlist here still applies.
    who enters it there under **Approve a connection**, checks the address and chooses who may use the
    connection: everyone with an account, one group, or nobody yet. Before it approves, that instance
    asks this one whether the request is its own.
-3. Here, enter the domain and choose **Offer** (a preferred rule that asks first) or **Send straight
+3. Here, enter who signs in there, as whole domains or single addresses, and choose **Offer** (a preferred rule that asks first) or **Send straight
    there** (one that redirects), then **Connect**. This adds the enabled provider and its rule
    together. **Require** comes later, by editing the rule, after a test sign-in and with an
    [emergency administrator](#emergency-access).
@@ -166,8 +166,8 @@ Who can sign in:
 
 - The signed `hd` claim must equal the primary domain. A personal Google account can have a verified
   address in that domain but never has `hd`, so it is refused.
-- The address's domain must be one the rule claims. For a Workspace with secondary domains, list
-  them as the rule's aliases.
+- The rule must name the address or its domain. For a Workspace with secondary domains, list each.
+- A personal account, such as a Gmail one, can't use this provider even if a rule names its address.
 - `hd` and `prompt=select_account` are sent only to help the person choose the right account.
 - `verified_email` is recorded only when Google reports `email_verified`.
 
@@ -236,8 +236,8 @@ sign in to test it, then delete the old secret.
 | Table | Holds |
 | --- | --- |
 | `identity_providers` | One upstream: a stable `key`, `display_name`, `type` (`auth_manager`, `google` or `entra`), the exact `issuer`, `client_id`, `client_secret_reference` or the encrypted `client_secret` of a [connected instance](#connecting-two-instances), `enabled`, `callback_issuer_policy` for the RFC 9207 `iss` on its authorization response (`required`, `advertised` or `when_present`), and `type_settings`, the values its [type](#provider-types) declares. Key and issuer are unique. |
-| `sign_in_rules` | Routing for one domain and its aliases: its provider, `enabled`, `mode` (`preferred` or `required`; the former `optional` always behaved as `preferred` and is now stored as it), `upstream_prompt` (`redirect` straight after the address, or `confirm` first), `fallback_mode` (`always`, `provider_disabled` or `never`) with `fallback_methods` (`passkey`, `email_code`), and `refresh_window_days` (default 7, at most 90). A rule's provider cannot be deleted while the rule exists. |
-| `sign_in_rule_domains` | Every domain a rule claims, its own (`alias` false) and its aliases, normalized. `domain` is unique across all rules. |
+| `sign_in_rules` | Routing for the domains and addresses it applies to: its provider, `enabled`, `mode` (`preferred` or `required`; the former `optional` always behaved as `preferred` and is now stored as it), `upstream_prompt` (`redirect` straight after the address, or `confirm` first), `fallback_mode` (`always`, `provider_disabled` or `never`) with `fallback_methods` (`passkey`, `email_code`), and `refresh_window_days` (default 7, at most 90). A rule's provider cannot be deleted while the rule exists. |
+| `sign_in_rule_domains` | What each rule applies to, normalized: in `domain`, a whole domain or, with an `@`, one address, unique across all rules. The first has `alias` false, which only orders the list. |
 | `linked_identities` | An upstream identity linked to a local account: `user_id`, `identity_provider_id`, `issuer`, `upstream_subject`, `linked_by` (`self` or `admin`), `linked_at`, `last_authenticated_at`, `window_renewed_at`, the verification evidence (`verification_source`, `verified_email`), and `retired_at`/`retired_reason`/`former_user_id`. |
 | `emergency_access_designations` | The accounts designated for emergency access, with who designated them and when. |
 
@@ -277,28 +277,38 @@ only. It never proves the local address: the `email_verified` that relying appli
 applications attach pending invitations by verified address. Nothing copies an upstream's
 verification onto `users`.
 
-## Domain matching
+## Matching
 
-A rule routes an address by its domain only, after normalization: lower case, one trailing dot
-dropped, internationalized labels in punycode (UTS #46 non-transitional processing, as browsers do,
-so `Staff.Example.Test`, `staff.example.test.` and full-width letters all become
-`staff.example.test`, and `bücher.example.test` becomes `xn--bcher-kva.example.test`). Anything that
-does not convert cleanly matches nothing.
+A rule applies to a list (`applies_to`, 1 to 50 entries) of whole domains and single email addresses.
+Use an address where the domain isn't yours to route: `person@mail.example.test` sends that one person
+to the provider and leaves everyone else at `mail.example.test` alone.
 
-- Matching is exact. A subdomain matches only when a rule lists it as an alias; a parent domain
-  never matches.
-- Two rules can never claim one domain or alias: a conflict is refused when the rule is saved, and
-  the unique index refuses whatever gets past that. At most one rule ever matches, so there is no
-  ordering to configure.
+An address is matched after normalization: lower case, one trailing dot dropped, internationalized
+domain labels in punycode (UTS #46 non-transitional processing, as browsers do, so
+`Staff.Example.Test`, `staff.example.test.` and full-width letters all become `staff.example.test`,
+and `bücher.example.test` becomes `xn--bcher-kva.example.test`). Anything that does not convert
+cleanly matches nothing.
+
+- A rule that names the address wins over one that names its domain. If the address's rule is
+  disabled, the domain's rule applies.
+- Matching is exact. A subdomain matches only when a rule lists it; a parent domain never matches.
+- Two rules can never list one entry: a conflict is refused when the rule is saved, and the unique
+  index refuses whatever gets past that. So at most one rule applies, and there is no ordering to
+  configure. An address in one rule and its domain in another is no conflict.
+- A listed address is limited to ASCII letters, digits and the usual punctuation before the `@`.
+- A release from before single addresses matches domains only. **Before rolling back to one**, change
+  each required rule that lists an address to a whole domain, or remove the local passwords of the
+  people it covers. Otherwise that rule stops applying to them and a local password works again.
 - Look-alike domains (a Turkish dotless i, a Cyrillic letter) convert to a different punycode
   domain and match only a rule for exactly that domain.
 - The local part is never altered for routing or comparison beyond lower case:
-  `a+x@staff.example.test` is never `a@staff.example.test`, and dots are kept
-  (`EmailDomains::normalizeAddress()`).
+  `a+x@staff.example.test` is never `a@staff.example.test`, and dots are kept, even where a mail
+  service such as Gmail ignores them (`EmailDomains::normalizeAddress()`). List the address the
+  person types and their account here uses.
 - Routing only. A matching rule admits and authorizes nobody.
 
-`EmailDomains` and `DomainRouting` are pure; `SignInRules::forEmail()` resolves an address against
-the enabled rules, and always answers null while federation is off.
+`EmailDomains` and `DomainRouting` are pure; `SignInRules::match()` resolves an address against the
+enabled rules, with the entry that matched, and always answers null while federation is off.
 
 ## Signing in
 
@@ -307,29 +317,33 @@ While federation is enabled and at least one rule is, `/login` is one form that 
 1. **One form.** The page is the usual email, password and passkey form, so a password manager
    fills both fields and a local person signs in in one step. Its HTML names no provider, issuer,
    domain or rule. Once the text after the `@` has a dot and the field loses focus, or typing pauses
-   for 400 ms, `POST /login/route` asks which provider that domain signs in with. It sends only
-   `routing@<domain>`, answers `provider`, `available`, `required` and `email_code`, writes nothing to the
-   session, and is throttled per IP and per domain (`auth-manager.login-lookup`). Like submitting, it gives
-   every address in a domain the same answer ([Domain matching](#domain-matching)).
-   When the domain is routed, the password row is hidden and disabled and its value cleared. It is
+   for 400 ms, or the browser fills in a saved login, `POST /login/route` asks which provider that
+   address signs in with. It sends the address, because a rule can name one, and answers `provider`,
+   `matched` (the rule's entry: the address or its domain), `available`, `required` and `email_code`. It
+   stores nothing and is throttled per IP and per domain (`auth-manager.login-lookup`). Like
+   submitting, its answer comes from the rules alone ([Matching](#matching)), never from whether the
+   address has an account.
+   When the address is routed, the password row is hidden and disabled and its value cleared. It is
    never removed, so passkey autofill and the browser's field pairing survive. **Keep me signed in**
    is hidden too, and Tab goes from the email straight to the same submit button, now **Continue
    with *provider***, which posts to `POST /login/continue` with `start=1` and goes upstream at once.
-   **Use a password instead** brings the row back where the rule isn't required. Autofill always
-   wins: a password already in the field keeps the row, and the server routes on submit. Nothing
+   **Use a password instead** brings the row back where the rule isn't required. A password
+   the person typed or pasted keeps the row, and the server routes on submit. One the browser filled
+   in doesn't, since browsers fill a saved login before anyone has chosen how to sign in; it is set
+   aside in the page and comes back with **Use a password instead**, for that address only. Nothing
    moves while the person types. The script is `resources/js/auth/login-route.ts`.
    **Email me a sign-in code instead** and the **Forgot password?** button that emails a code are
    hidden where `email_code` is false: a required rule, unless its emailed-code fallback applies now.
    `FederationPolicy::allowsEmailCode()` decides both that answer and whether a requested code is
-   sent. A designated emergency administrator at such a domain uses the emergency page, which always
+   sent. A designated emergency administrator covered by such a rule uses the emergency page, which always
    offers the local methods.
-2. **The server decides on every submit.** `POST /login/continue` resolves the rule on the server,
-   by domain only. An address that matches no rule continues to the existing local methods with the
+2. **The server decides on every submit.** `POST /login/continue` resolves the rule on the server.
+   An address that matches no rule continues to the existing local methods with the
    address filled in. One that matches shows **Continue with *provider*** above the local methods,
    for preferred rules. Required rules show only configured fallback methods when available. A rule whose `upstream_prompt` is `redirect`, or a submit carrying `start`, skips this step and
    goes upstream at once; cancelling there returns to it. **Change email**
    (`POST /login/change-email`) returns to the first step and forgets every pending upstream flow.
-   A password posted to `POST /login` for a domain with a **required** rule (a form without
+   A password posted to `POST /login` for an address with a **required** rule (a form without
    JavaScript, an old autofill) is never checked: the page answers with the routed step. The
    emergency page (`/login?emergency=1`) carries an `emergency` field so a designated administrator's
    local password is still checked.
@@ -370,8 +384,9 @@ they do after a trusted browser skipped the code. The one exception is a first
 [recovery passkey](#recovery-passkeys). A fresh upstream sign-in does count for administrator
 changes and access lists ([Signing in again](account-security.md#signing-in-again)).
 
-Submitting an address at a routed domain reveals that the domain has a rule and which provider it
-uses. That is the documented limit of domain discovery; `auth-manager.login-route` limits it to 20
+Submitting a routed address reveals that a rule names it or its domain, and which provider it uses:
+for a listed address, that this one address is known here. That is the documented limit of
+discovery; `auth-manager.login-route` limits it to 20
 addresses a minute per IP and 5 a minute per address, with the same answer either way.
 
 | Route | Throttle bucket |

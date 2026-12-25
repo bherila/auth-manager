@@ -6,14 +6,11 @@ use BWH\Auth\Models\PasskeyCredential;
 use BWH\AuthManager\Models\EmergencyAccessDesignation;
 use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\PassportClient;
-use BWH\AuthManager\Models\SignInRule;
-use BWH\AuthManager\Models\SignInRuleDomain;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessGroupHierarchy;
 use BWH\AuthManager\Services\DirectoryAdminService;
-use BWH\AuthManager\Services\Federation\EmailDomains;
-use BWH\AuthManager\Services\Federation\FederationLimits;
 use BWH\AuthManager\Services\Federation\LinkedIdentities;
+use BWH\AuthManager\Services\Federation\SignInRules;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use BWH\AuthManager\Support\ProviderSubjects;
 use Closure;
@@ -490,18 +487,9 @@ class DirectoryAdminController extends Controller
             ->map(static fn (mixed $id): int => (int) $id)->all();
 
         // Batched display hint only. FederationPolicy::required rechecks each protected action.
-        $domains = [];
-        if (app(FederationLimits::class)->enabled()) {
-            foreach ($users as $user) {
-                $domains[(int) $user->getKey()] = EmailDomains::domainOf((string) $user->email);
-            }
-        }
-        $requiredDomains = $domains === [] ? [] : SignInRuleDomain::query()
-            ->whereIn('domain', array_values(array_filter($domains)))
-            ->whereIn('sign_in_rule_id', SignInRule::query()->select('id')->where('enabled', true)->where('mode', SignInRule::MODE_REQUIRED))
-            ->pluck('domain')->all();
+        $required = app(SignInRules::class)->requiredAmong(array_values(array_map(static fn (User $user): string => (string) $user->email, $users)));
 
-        return array_map(static function (User $user) use ($domains, $requiredDomains, $grants, $groups, $containing, $optOuts, $passkeys, $administrators, $bounces, $links, $emergency): array {
+        return array_map(static function (User $user) use ($required, $grants, $groups, $containing, $optOuts, $passkeys, $administrators, $bounces, $links, $emergency): array {
             $id = (int) $user->getKey();
             $own = $grants->get($id, collect());
             $joined = $groups->get($id, collect())->map(static fn (object $member): int => (int) $member->access_group_id)->values()->all();
@@ -536,7 +524,7 @@ class DirectoryAdminController extends Controller
                     ->values()
                     ->all(),
                 'linked_identities' => $links[$id] ?? [],
-                'requires_upstream' => ! in_array($id, $emergency, true) && in_array($domains[$id] ?? null, $requiredDomains, true),
+                'requires_upstream' => ! in_array($id, $emergency, true) && in_array((string) $user->email, $required, true),
                 'emergency_access' => in_array($id, $emergency, true),
             ];
         }, $users);

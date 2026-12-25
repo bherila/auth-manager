@@ -27,13 +27,13 @@ export function EmergencyDesignation({ user, busy, confirmThen }: Props) {
     <>
       <p className="text-muted-foreground text-xs">
         {designated ? t('This administrator always signs in locally. Keep at least one emergency administrator able to sign in.') :
-          linked ? t('Unlink upstream identities before designating this administrator.') : t('A designated administrator stays local even when a domain requires upstream sign-in.')}
+          linked ? t('Unlink upstream identities before designating this administrator.') : t('A designated administrator stays local even when a rule requires upstream sign-in.')}
       </p>
       <Button variant="outline" disabled={busy || (!designated && (linked || user.status !== 'active'))} onClick={() => confirmThen(
         {
           title: designated ? t('Remove emergency access?') : t('Designate an emergency administrator?'),
           description: designated
-            ? t(':email will be subject to domain sign-in rules.', { email: user.email })
+            ? t(':email will be subject to sign-in rules.', { email: user.email })
             : t(':email will use local sign-in and cannot link an upstream identity.', { email: user.email }),
           confirmLabel: designated ? t('Remove designation') : t('Designate administrator'),
           destructive: designated,

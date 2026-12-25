@@ -53,8 +53,8 @@ class FederatedSignInController extends Controller
     ) {}
 
     /**
-     * The first step: route the address. The same answer for every address in a domain, whether or
-     * not it has an account; a matching rule only decides which choices the next step shows.
+     * The first step: route the address. The answer depends on the rules alone, never on whether the
+     * address has an account; a matching rule only decides which choices the next step shows.
      */
     public function route(Request $request): RedirectResponse
     {
@@ -74,23 +74,26 @@ class FederatedSignInController extends Controller
     }
 
     /**
-     * Route as you type: which provider an address's domain signs in with, for the sign-in form to
+     * Route as you type: which provider an address signs in with, for the sign-in form to
      * offer "Continue with …" before it is submitted. It reveals no more than submitting the address
      * to `route` does, under its own throttle, and changes nothing: the server still decides on every
-     * submit (docs/federation.md, "Signing in"). `email_code` is the domain's answer to whether a
-     * sign-in code may be emailed, from the policy that decides when one is requested.
+     * submit (docs/federation.md, "Signing in"). `matched` is the rule's entry for it, the
+     * address itself or its domain. `email_code` is whether a sign-in code may be emailed, from the
+     * policy that decides when one is requested.
      */
     public function lookup(Request $request, FederationPolicy $policy): JsonResponse
     {
         $validated = $request->validate(['email' => 'required|string|email|max:254']);
-        $rule = $this->signIn->routingActive() ? app(SignInRules::class)->forEmail(trim($validated['email'])) : null;
+        $match = $this->signIn->routingActive() ? app(SignInRules::class)->match(trim($validated['email'])) : null;
+        $rule = $match['rule'] ?? null;
         $emailCode = config('auth-manager.sign_in.code_only') && $policy->allowsEmailCode($rule);
         if (! $rule instanceof SignInRule || $rule->provider === null) {
-            return response()->json(['provider' => null, 'available' => false, 'required' => false, 'email_code' => $emailCode])->header('Cache-Control', 'no-store');
+            return response()->json(['provider' => null, 'matched' => null, 'available' => false, 'required' => false, 'email_code' => $emailCode])->header('Cache-Control', 'no-store');
         }
 
         return response()->json([
             'provider' => $rule->provider->display_name,
+            'matched' => $match['entry'],
             'available' => $this->signIn->usable($rule->provider),
             'required' => $rule->mode === SignInRule::MODE_REQUIRED,
             'email_code' => $emailCode,

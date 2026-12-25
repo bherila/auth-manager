@@ -131,7 +131,7 @@ final class InstanceConnections
      * together, or give an existing provider its new client. If that fails, finishing again collects
      * a new secret.
      *
-     * @param  array{domain: string, aliases: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int}|null  $rule
+     * @param  array{applies_to: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int}|null  $rule
      * @return array{provider: IdentityProvider, rule: SignInRule|null}
      */
     public function finish(Request $http, User $actor, string $id, ?array $rule): array
@@ -151,7 +151,7 @@ final class InstanceConnections
                         throw ValidationException::withMessages(['issuer' => __('The identity providers here changed since this connection started. Start again.')]);
                     }
                     if ($existing === null && $rule === null) {
-                        throw ValidationException::withMessages(['domain' => __('Enter the domain whose people sign in there.')]);
+                        throw ValidationException::withMessages(['applies_to' => __('Enter who signs in there: a domain or an email address.')]);
                     }
                     $created = $this->collect($http, $actor, $connection, $existing, $rule);
                     $this->cancel($actor, $id);
@@ -165,7 +165,7 @@ final class InstanceConnections
 
     /**
      * @param  Connection  $connection
-     * @param  array{domain: string, aliases: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int}|null  $rule
+     * @param  array{applies_to: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int}|null  $rule
      * @return array{provider: IdentityProvider, rule: SignInRule|null}
      */
     private function collect(Request $http, User $actor, array $connection, ?IdentityProvider $existing, ?array $rule): array
