@@ -12,7 +12,7 @@ enabled, the sign-in page is also unchanged.
 
 An upstream is another Auth Manager instance, signing in through its existing OAuth identity contract
 (`GET /api/oauth/user`), one [Google Workspace](#google-workspace) or one
-[Microsoft Entra ID](#microsoft-entra-id) tenant. Automatic account linking is a separate issue (#230).
+[Microsoft Entra ID](#microsoft-entra-id) tenant. Automatic account linking is a separate issue (#313).
 
 ## Deployment limits
 
