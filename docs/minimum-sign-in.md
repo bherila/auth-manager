@@ -13,6 +13,9 @@ Where the instance doesn't [email a code after the password](deployment.md#sign-
 passkey reaches `mfa`. The rungs are those of
 [the authentication context](api-authorization.md#authentication-context-auth_time-amr-acr-prompt-max_age).
 
+Before setting a minimum, verify that every [recovery release](deployment-engine.md#sign-in-compatibility-and-10-adoption)
+enforces both the sign-in and refresh settings. A code rollback must preserve both choices.
+
 ## Where it applies
 
 - **Signing in to the application**: each authorization request from one of its registered sign-in

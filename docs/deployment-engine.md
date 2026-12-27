@@ -1,4 +1,4 @@
-# Deployment engine contract v1
+# Deployment engine contract v2
 
 `scripts/deployment/deploy.py` activates a prebuilt provider release on an already provisioned, isolated Linux/systemd host. It provides the release transaction: archive checks, migration/cache preparation, atomic `current` switching, public health/revision/release verification, fixed queue restart, rollback and persisted status. It does not provision machines, choose targets, approve schema changes, acquire secrets, build source or configure SSH trust. Existing deployment workflows are not changed by this engine.
 
@@ -22,6 +22,81 @@ ROOT/incoming/RELEASE_ID.engine-ENGINE_SHA.py
 ```
 
 Make this a read-only regular file, for example mode `0400`, readable by the deployment principal. The engine checks its exact canonical per-release path, rejects symlinks and writable copies, and the detached worker executes that same file. Never execute an engine from `current`, the application archive, a moving branch, or a shared filename that another deployment replaces. Operators must not edit or replace this copy while its release is queued or running.
+
+## Sign-in compatibility and 1.0 adoption
+
+This is a breaking change to the isolated engine CLI. The server policy and status
+formats stay at version 3. Adopting the engine does not change sign-in settings.
+Use these requirements when planning a 1.0 upgrade, including recovery to a
+pre-1.0 version.
+
+The minimum source is the published **v0.1.56** commit. It enforces a required
+federation rule for a single address, an application's minimum for new sign-ins,
+and its independently saved minimum for refreshes. A domain-only implementation
+can silently let a local password through. Older code can also issue tokens
+without enforcing a stored minimum. The floor applies even when no rules are
+set. An administrator can strengthen a policy after preflight or while the new
+release is serving. Recovery must enforce it without reading, rewriting or
+restoring a snapshot of the policy database.
+
+1. Inventory every path to activation, including manual rollback, automated
+   recovery, worker restarts and emergency scripts. Pin the engine independently
+   on every path. Disable launchers that can select older tooling.
+2. On an older installation with no incompatible rules in use, first install a
+   verified bridge release such as v0.1.56 or v0.1.57 with the existing deployment
+   process. Keep settings unchanged during this step. Verify its web and worker
+   health and retain a second approved, schema-compatible artifact for recovery.
+   If existing policy already requires newer code, keep incompatible releases
+   out of service and restore a compatible one under maintenance.
+3. Update the controller and engine together. Provision queue stop permission
+   even without the optional operator guard. Test both a refused older target
+   and a failed candidate returning to the approved bridge in staging. Verify
+   address routing, sign-in and refresh behavior, public markers, the queue
+   and the absence of settings changes. Only then consider tightening policy.
+4. Before a later release introduces any stronger requirement, raise the
+   independently pinned floor and repeat this sequence. A version number or
+   ancestry alone cannot establish that a later revert preserved enforcement.
+   Review the exact release, run behavioral tests and verify schema compatibility.
+
+Only installations using this engine and a trusted controller get these checks.
+Embedded providers, the repository's separate automatic deployment jobs and
+other release managers must enforce the same source floor in their own
+controllers. For an embedded installation check the provider revision inside
+each application release, including the actual fallback. Keep a compatible
+emergency artifact available. Refuse the switch or stay in maintenance with
+workers stopped when compatibility cannot be established.
+
+### Controller approval
+
+Run the **engine checkout's** checker on the trusted controller against a fresh,
+verified, full provider history. Authenticate the selected release and its
+provenance separately. Use full commit IDs and supply each proposed recovery
+source with a separate `--previous-sha`.
+
+```sh
+SIGN_IN_APPROVAL=$(python3 "$ENGINE_CHECKOUT/scripts/deployment/deploy.py" approve-sign-in \
+  --repository "$PROVIDER_CHECKOUT" --app-sha "$APPLICATION_SHA" \
+  --previous-sha "$APPROVED_PREVIOUS_SHA") || exit 1
+```
+
+The checker requires the pinned floor to be an ancestor of each source, including
+a manual rollback target. A failed check aborts the launch. Pass its output
+unchanged to `start` over the same protected channel as the archive digest.
+The approval binds the floor, target and exact recovery sources. The engine relies on
+the controller for authenticity. Never assemble it from workflow inputs
+or take it from the host or artifact. A party controlling the launch command can
+also replace the engine. Protect this boundary with reviewed deployment code and
+restricted credentials.
+
+For first installation, omit `--previous-sha`. With an existing release, a
+missing or unapproved predecessor normally aborts before candidate preparation.
+For a reviewed forward recovery with no eligible predecessor, use
+`--require-safe-rollback` and omit the unproved source. A failed migration or
+activation then holds maintenance and stops the queue. Recover with a guarded
+deployment of the retained compatible artifact. Ordinary retries refuse active
+maintenance, including cache-backed maintenance. Confirm the maintenance window
+can end before using `--require-safe-rollback` to recover. This engine never
+searches for a third release on disk.
 
 ## Server-owned policy and layout
 
@@ -95,6 +170,7 @@ Launch from the verified per-release engine file, passing validated orchestratio
 ```sh
 python3 "$ROOT/incoming/$RELEASE_ID.engine-$ENGINE_SHA.py" start \
   --root "$ROOT" --environment "$TARGET" --release-id "$RELEASE_ID" \
+  --sign-in-approval "$SIGN_IN_APPROVAL" \
   --archive-sha256 "$APPROVED_ARCHIVE_SHA256" --app-sha "$APPLICATION_SHA" --engine-sha "$ENGINE_SHA" \
   --url "$IDENTITY_URL" --database "$IDENTITY_DATABASE"
 ```
@@ -103,7 +179,7 @@ The `worker` subcommand is internal to the detached user-systemd service; orches
 
 ## Completion and rollback
 
-Migrations and config/route/view caches complete before switching `current`. Migration failure leaves the old release serving. After switching, `/up`, both public marker values, and queue activation must succeed. A post-switch failure or termination restores the previous pointer, restarts its queue and verifies its public markers. On a failed first deployment the queue is stopped and the new pointer is removed. Schema changes are never rolled back automatically; only reviewed backward-compatible migrations are eligible. With the opt-in `--require-safe-rollback` flag, a failure restores only an approved previous revision and otherwise holds the instance in maintenance; see [guarded rollback](deployment.md#guarded-rollback-across-a-security-floor).
+Migrations and config/route/view caches complete before switching `current`. Migration failure leaves the old release serving. After switching, `/up`, both public marker values, and queue activation must succeed. On post-switch failure or termination the worker checks the actual previous source again under the activation lock. It restores only a matching approved release, restarts its queue and verifies its public markers. Missing or inconsistent evidence causes maintenance and a queue stop. On a failed first deployment the queue is stopped and the new pointer is removed. Schema changes are never rolled back automatically; only reviewed backward-compatible migrations are eligible. With the opt-in `--require-safe-rollback` flag, a failure restores only a previous revision approved by both checks and otherwise holds the instance in maintenance; see [guarded rollback](deployment.md#guarded-rollback-across-a-security-floor).
 
 Poll `ROOT/incoming/RELEASE_ID.status.json`, verifying all identifiers against the approved request:
 

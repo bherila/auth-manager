@@ -198,7 +198,9 @@ and assets stay with the operator.
 Start with [the deployment guide](docs/deployment.md), then use the focused
 [branding guide](docs/deployment-branding.md) and
 [OAuth profile reference](docs/deployment-profiles.md); an operator activating prebuilt releases
-on its own host uses the [deployment engine](docs/deployment-engine.md). The repository's existing
+on its own host uses the [deployment engine](docs/deployment-engine.md). Review
+[sign-in compatibility and 1.0 adoption](docs/deployment-engine.md#sign-in-compatibility-and-10-adoption)
+before changing engine pins or selecting a recovery release. The repository's existing
 automatic deployment jobs serve configured installations; they are not a generic
 onboarding mechanism for another client. Relying deployments can install a pinned,
 attested build instead: see [provider releases](docs/releases.md). Moving people to a new
