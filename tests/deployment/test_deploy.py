@@ -86,8 +86,15 @@ class IdentityDeployTest(unittest.TestCase):
         archive = self.root / 'incoming' / (release_id + '.tar.gz')
         return hashlib.sha256(archive.read_bytes()).hexdigest()
 
+    def invoke(self, operation, *, sha=None, release_id=None, **options):
+        sha = sha or self.sha
+        release_id = release_id or self.release_id
+        options.setdefault('sign_in_approval', f'{MODULE.SIGN_IN_FLOOR}:{sha}:{self.old_sha}')
+        operation(self.root, 'staging', release_id, sha, self.url, 'auth_manager_staging',
+                  self.engine_sha, self.digest(release_id), **options)
+
     def deploy(self, **options):
-        MODULE.deploy(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id), **options)
+        self.invoke(MODULE.deploy, **options)
 
     def inherit_guarded_maintenance(self):
         """A first guarded activation fails before switching with an unapproved predecessor."""
@@ -123,6 +130,106 @@ class IdentityDeployTest(unittest.TestCase):
             if 'down' in args:
                 maintenance.write_text('synthetic maintenance')
         return runner
+
+    def test_orchestrator_proves_each_source_against_the_independent_sign_in_floor(self):
+        history = self.root / 'history'
+        history.mkdir()
+        def git(*args):
+            return subprocess.check_output(['git', '-C', str(history), *args], text=True).strip()
+        git('init', '-q')
+        def commit(name):
+            git('-c', 'user.name=Example', '-c', 'user.email=operator@example.test',
+                'commit', '--allow-empty', '--no-gpg-sign', '-qm', name)
+            return git('rev-parse', 'HEAD')
+        old = commit('Domain rules only')
+        partial = commit('Application minimums')
+        bridge = commit('Required address rules')
+        target = commit('Next release')
+        with patch.object(MODULE, 'SIGN_IN_FLOOR', bridge):
+            self.assertEqual(MODULE.approve_sign_in(history, target, [bridge]), f'{bridge}:{target}:{bridge}')
+            self.assertEqual(MODULE.approve_sign_in(history, bridge, [target]), f'{bridge}:{bridge}:{target}')
+            for incompatible in [old, partial, 'HEAD', bridge[:12]]:
+                with self.subTest(source=incompatible):
+                    with self.assertRaises(RuntimeError):
+                        MODULE.approve_sign_in(history, incompatible, [bridge])
+                    with self.assertRaises(RuntimeError):
+                        MODULE.approve_sign_in(history, target, [bridge, incompatible])
+            # A local replacement must not make an older commit appear compatible.
+            git('replace', old, target)
+            with self.assertRaises(RuntimeError):
+                MODULE.approve_sign_in(history, old, [])
+            (history / '.git/shallow').write_text(bridge + '\n')
+            with self.assertRaisesRegex(RuntimeError, 'full history'):
+                MODULE.approve_sign_in(history, target, [bridge])
+
+    def test_missing_stale_or_retargeted_approval_fails_before_launch_and_activation(self):
+        for approval in [None, '', f'{self.old_sha}:{self.sha}', f'{MODULE.SIGN_IN_FLOOR}:{self.old_sha}',
+                         f'{MODULE.SIGN_IN_FLOOR}:{self.sha}:broken']:
+            with self.subTest(approval=approval), patch.object(MODULE.subprocess, 'run') as launch, \
+                    patch.object(MODULE, 'run') as run, patch.object(MODULE, 'point_current') as switch:
+                with self.assertRaisesRegex(RuntimeError, 'sign-in approval'):
+                    self.invoke(MODULE.launch_worker, sign_in_approval=approval)
+                self.assertFalse(MODULE.status_path(self.root, self.release_id).exists())
+                with self.assertRaisesRegex(RuntimeError, 'sign-in approval'):
+                    self.invoke(MODULE.worker, sign_in_approval=approval)
+                self.assertEqual(json.loads(MODULE.status_path(self.root, self.release_id).read_text())['state'], 'failed')
+                MODULE.status_path(self.root, self.release_id).unlink()
+                launch.assert_not_called()
+                run.assert_not_called()
+                switch.assert_not_called()
+
+    def test_unapproved_bridge_stays_serving_until_recovery_is_proven(self):
+        with patch.object(MODULE, 'run') as run, patch.object(MODULE, 'point_current') as switch:
+            with self.assertRaisesRegex(RuntimeError, 'recovery release'):
+                self.deploy(sign_in_approval=f'{MODULE.SIGN_IN_FLOOR}:{self.sha}')
+            run.assert_not_called()
+            switch.assert_not_called()
+        self.assertEqual((self.root / 'current').resolve(), self.previous)
+        self.assertFalse((self.root / 'releases' / self.release_id).exists())
+
+    def test_sign_in_approval_is_required_even_with_operator_approval_and_changing_policy(self):
+        # The engine must not decide based on a stale preflight read. A policy
+        # can be tightened while the new candidate is serving its first request.
+        settings = self.root / 'shared/storage/synthetic-policies.json'
+        for address, minimum, refresh in [(False, None, None), (True, None, None),
+                                          (False, 'mfa', None), (True, 'mfa', 'mfa')]:
+            for compatible in (True, False):
+                settings.write_text('{}')
+                policy = {'required': ['person@example.test'] if address else [],
+                          'minimum_sign_in': minimum, 'minimum_sign_in_on_refresh': refresh}
+                def health(url, sha, release_id):
+                    if sha == self.sha:
+                        settings.write_text(json.dumps(policy))
+                        raise RuntimeError('synthetic failure')
+                    self.assertEqual(sha, self.old_sha)
+                approval = f'{MODULE.SIGN_IN_FLOOR}:{self.sha}'
+                if compatible:
+                    approval += ':' + self.old_sha
+                with self.subTest(policy=policy, compatible=compatible), patch.object(MODULE, 'run') as run, \
+                        patch.object(MODULE, 'health', health), patch.object(MODULE, 'point_current', wraps=MODULE.point_current) as switch:
+                    with self.assertRaisesRegex(RuntimeError, 'synthetic failure'):
+                        self.deploy(require_safe_rollback=True, safe_rollback_revisions=[self.old_sha],
+                                    sign_in_approval=approval)
+                    candidate = self.root / 'releases' / self.release_id
+                    self.assertEqual([event.args[1] for event in switch.call_args_list],
+                                     [candidate, self.previous] if compatible else [candidate])
+                    self.assertEqual(json.loads(settings.read_text()), policy)
+                    self.assertEqual(any('restart' in call.args for call in run.call_args_list), compatible)
+                    if not compatible:
+                        run.assert_any_call('php', 'artisan', 'down', '--retry=60', '--no-interaction', cwd=candidate)
+                        run.assert_any_call('sudo', '-n', '/usr/bin/systemctl', 'stop', 'auth-manager-queue.service')
+                MODULE.point_current(self.root, self.previous)
+                shutil.rmtree(candidate)
+
+    def test_inconsistent_approved_marker_cannot_restore_an_incompatible_release(self):
+        def health(*args):
+            (self.previous / 'public/deployment-revision.txt').write_text(self.sha)
+            raise RuntimeError('synthetic failure')
+        with patch.object(MODULE, 'run') as run, patch.object(MODULE, 'health', health):
+            with self.assertRaisesRegex(RuntimeError, 'synthetic failure'):
+                self.deploy()
+            self.assertEqual((self.root / 'current').resolve().name, self.release_id)
+            run.assert_any_call('sudo', '-n', '/usr/bin/systemctl', 'stop', 'auth-manager-queue.service')
 
     def test_guarded_stop_permission_is_proved_without_stopping_before_any_schema_or_pointer_change(self):
         commands = []
@@ -252,7 +359,7 @@ class IdentityDeployTest(unittest.TestCase):
                 with patch.object(MODULE, 'run', self.recovery_runner(maintenance, failing, commands)), \
                         patch.object(MODULE, 'health', health):
                     with self.assertRaisesRegex(RuntimeError, 'synthetic second preparation failure'):
-                        MODULE.deploy(self.root, 'staging', release_id, sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(release_id),
+                        self.invoke(MODULE.deploy, release_id=release_id, sha=sha,
                                       require_safe_rollback=True, safe_rollback_revisions=[self.old_sha])
                 self.assertEqual((self.root / 'current').resolve(), self.previous)
                 self.assertFalse(maintenance.exists())
@@ -276,7 +383,7 @@ class IdentityDeployTest(unittest.TestCase):
                 with patch.object(MODULE, 'run', self.recovery_runner(maintenance, 'migrate', commands)), \
                         patch.object(MODULE, 'health') as health:
                     with self.assertRaises(RuntimeError):
-                        MODULE.deploy(self.root, 'staging', release_id, sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(release_id),
+                        self.invoke(MODULE.deploy, release_id=release_id, sha=sha,
                                       require_safe_rollback=True, safe_rollback_revisions=approved)
                 health.assert_not_called()
                 self.assertTrue(maintenance.exists())
@@ -296,7 +403,7 @@ class IdentityDeployTest(unittest.TestCase):
         with patch.object(MODULE, 'run', self.recovery_runner(maintenance, 'migrate', commands)), \
                 patch.object(MODULE, 'health') as health:
             with self.assertRaises(RuntimeError):
-                MODULE.deploy(self.root, 'staging', release_id, sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(release_id),
+                self.invoke(MODULE.deploy, release_id=release_id, sha=sha,
                               require_safe_rollback=True, safe_rollback_revisions=[self.old_sha])
         health.assert_not_called()
         self.assertTrue(maintenance.exists())
@@ -310,7 +417,7 @@ class IdentityDeployTest(unittest.TestCase):
         with patch.object(MODULE, 'run', self.recovery_runner(maintenance, 'migrate', commands, fail_up=True)), \
                 patch.object(MODULE, 'health') as health:
             with self.assertRaisesRegex(RuntimeError, 'synthetic up failure'):
-                MODULE.deploy(self.root, 'staging', release_id, sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(release_id),
+                self.invoke(MODULE.deploy, release_id=release_id, sha=sha,
                               require_safe_rollback=True, safe_rollback_revisions=[self.old_sha])
         health.assert_not_called()
         self.assertTrue(maintenance.exists())
@@ -329,7 +436,7 @@ class IdentityDeployTest(unittest.TestCase):
                 patch.object(MODULE, 'run', self.recovery_runner(maintenance, 'config:cache', commands)), \
                 patch.object(MODULE, 'health') as health:
             with self.assertRaises(RuntimeError):
-                MODULE.worker(self.root, 'staging', release_id, sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(release_id),
+                self.invoke(MODULE.worker, release_id=release_id, sha=sha,
                               require_safe_rollback=True, safe_rollback_revisions=[self.old_sha])
         health.assert_called_once_with(self.url, self.old_sha, self.previous.name)
         self.assertFalse(maintenance.exists())
@@ -341,7 +448,7 @@ class IdentityDeployTest(unittest.TestCase):
         MODULE.reserve_status(self.root, self.release_id, self.sha, self.engine_sha)
         with patch.object(MODULE, 'run'), patch.object(MODULE.signal, 'signal'), patch.object(MODULE, 'health', side_effect=RuntimeError('synthetic failure')):
             with self.assertRaises(RuntimeError):
-                MODULE.worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id),
+                self.invoke(MODULE.worker,
                               require_safe_rollback=True, safe_rollback_revisions=['d' * 40])
         self.assertEqual((self.root / 'current').resolve().name, self.release_id)
         status = json.loads(MODULE.status_path(self.root, self.release_id).read_text())
@@ -349,9 +456,11 @@ class IdentityDeployTest(unittest.TestCase):
 
     def test_guarded_launch_carries_the_approved_source_list_to_the_detached_worker(self):
         with patch.object(MODULE.subprocess, 'run') as process:
-            MODULE.launch_worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id),
+            self.invoke(MODULE.launch_worker,
                                  require_safe_rollback=True, safe_rollback_revisions=[self.old_sha])
         command = process.call_args.args[0]
+        self.assertEqual(command[command.index('--sign-in-approval') + 1],
+                         ':'.join([MODULE.SIGN_IN_FLOOR, self.sha, self.old_sha]))
         self.assertIn('--require-safe-rollback', command)
         self.assertEqual(command[command.index('--safe-rollback-revision') + 1], self.old_sha)
 
@@ -410,7 +519,7 @@ class IdentityDeployTest(unittest.TestCase):
                     self.assertIs(stdout, MODULE.sys.stderr)
             previous = (self.root / 'current').resolve()
             with patch.object(MODULE, 'run', runner), patch.object(MODULE, 'health'):
-                self.deploy()
+                self.deploy(sign_in_approval=f'{MODULE.SIGN_IN_FLOOR}:{self.sha}:{previous.name[:40]}')
             self.assertEqual(commands.count(check), 2 * int(carried))
             if carried:
                 first = commands.index(check)
@@ -518,7 +627,7 @@ class IdentityDeployTest(unittest.TestCase):
     def test_definitive_spawn_failure_is_terminal(self):
         with patch.object(MODULE.subprocess, 'run', side_effect=FileNotFoundError('synthetic missing launcher')):
             with self.assertRaises(FileNotFoundError):
-                MODULE.launch_worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+                self.invoke(MODULE.launch_worker)
         self.assertEqual(json.loads(MODULE.status_path(self.root, self.release_id).read_text())['state'], 'failed')
 
     def test_same_revision_old_release_is_not_healthy(self):
@@ -543,7 +652,7 @@ class IdentityDeployTest(unittest.TestCase):
             original(root, target)
         with patch.object(MODULE, 'run'), patch.object(MODULE, 'health', side_effect=[RuntimeError('unhealthy'), None]), patch.object(MODULE.signal, 'signal', handler), patch.object(MODULE, 'point_current', point):
             with self.assertRaisesRegex(RuntimeError, 'unhealthy'):
-                MODULE.worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+                self.invoke(MODULE.worker)
         self.assertTrue(ignored)
         self.assertEqual((self.root / 'current').resolve(), self.previous)
         self.assertEqual(json.loads(MODULE.status_path(self.root, self.release_id).read_text())['state'], 'failed')
@@ -593,7 +702,8 @@ class IdentityDeployTest(unittest.TestCase):
         with patch.object(MODULE, 'run') as run, patch.object(MODULE.tarfile, 'open') as unpack:
             with self.assertRaisesRegex(RuntimeError, 'digest mismatch'):
                 MODULE.deploy(self.root, 'staging', self.release_id, self.sha, self.url,
-                              'auth_manager_staging', self.engine_sha, approved)
+                              'auth_manager_staging', self.engine_sha, approved,
+                              sign_in_approval=f'{MODULE.SIGN_IN_FLOOR}:{self.sha}:{self.old_sha}')
             unpack.assert_not_called()
             run.assert_not_called()
         self.assertFalse((self.root / 'releases' / self.release_id).exists())
@@ -738,7 +848,7 @@ class IdentityDeployTest(unittest.TestCase):
 
     def test_activation_launch_uses_persistent_systemd_unit_and_reserves_release(self):
         with patch.object(MODULE.subprocess, 'run') as launch:
-            MODULE.launch_worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+            self.invoke(MODULE.launch_worker)
         command = launch.call_args.args[0]
         self.assertEqual(command[:4], ['systemd-run', '--user', '--quiet', '--collect'])
         self.assertIn('--property=RuntimeMaxSec=900', command)
@@ -747,7 +857,7 @@ class IdentityDeployTest(unittest.TestCase):
         self.assertEqual(json.loads(MODULE.status_path(self.root, self.release_id).read_text())['state'], 'queued')
         with patch.object(MODULE.subprocess, 'run') as duplicate:
             with self.assertRaises(FileExistsError):
-                MODULE.launch_worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+                self.invoke(MODULE.launch_worker)
         duplicate.assert_not_called()
         status = MODULE.status_path(self.root, self.release_id)
         self.assertEqual(json.loads(status.read_text())['state'], 'queued')
@@ -762,7 +872,7 @@ class IdentityDeployTest(unittest.TestCase):
 
     def test_worker_persists_health_verified_success_after_launcher_is_gone(self):
         with patch.object(MODULE, 'run'), patch.object(MODULE, 'health'), patch.object(MODULE.signal, 'signal'):
-            MODULE.worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+            self.invoke(MODULE.worker)
         status = json.loads(MODULE.status_path(self.root, self.release_id).read_text())
         self.assertEqual(status, {'contract_version': 3, 'state': 'succeeded', 'revision': self.sha, 'engine_revision': self.engine_sha, 'release_id': self.release_id})
         self.assertEqual((self.root / 'current').resolve().name, self.release_id)
@@ -770,14 +880,14 @@ class IdentityDeployTest(unittest.TestCase):
     def test_interrupted_worker_rolls_back_and_persists_failure(self):
         with patch.object(MODULE, 'run'), patch.object(MODULE, 'health', side_effect=[InterruptedError('synthetic service stop'), None]), patch.object(MODULE.signal, 'signal'):
             with self.assertRaises(InterruptedError):
-                MODULE.worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+                self.invoke(MODULE.worker)
         self.assertEqual((self.root / 'current').resolve(), self.previous)
         self.assertEqual(json.loads(MODULE.status_path(self.root, self.release_id).read_text())['state'], 'failed')
 
     def test_ambiguous_systemd_launch_failure_preserves_reserved_status(self):
         with patch.object(MODULE.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'systemd-run')):
             with self.assertRaises(subprocess.CalledProcessError):
-                MODULE.launch_worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+                self.invoke(MODULE.launch_worker)
         self.assertEqual((self.root / 'current').resolve(), self.previous)
         self.assertEqual(json.loads(MODULE.status_path(self.root, self.release_id).read_text())['state'], 'queued')
 
@@ -789,7 +899,7 @@ class IdentityDeployTest(unittest.TestCase):
             original(root, release_id, sha, state, engine_sha)
         with patch.object(MODULE, 'run'), patch.object(MODULE, 'health'), patch.object(MODULE.signal, 'signal'), patch.object(MODULE, 'write_status', status):
             with self.assertRaises(OSError):
-                MODULE.worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+                self.invoke(MODULE.worker)
         self.assertEqual((self.root / 'current').resolve(), self.previous)
         self.assertEqual(json.loads(MODULE.status_path(self.root, self.release_id).read_text())['state'], 'failed')
 
@@ -803,7 +913,7 @@ class IdentityDeployTest(unittest.TestCase):
             if signum == MODULE.signal.SIGTERM and action == MODULE.signal.SIG_IGN:
                 events.append(('ignore', signum))
         with patch.object(MODULE, 'run'), patch.object(MODULE, 'health'), patch.object(MODULE.signal, 'signal', handler), patch.object(MODULE, 'write_status', status):
-            MODULE.worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+            self.invoke(MODULE.worker)
         self.assertLess(events.index(('ignore', MODULE.signal.SIGTERM)), events.index(('status', 'succeeded')))
         self.assertEqual(events[-1], ('status', 'succeeded'))
 
@@ -815,7 +925,7 @@ class IdentityDeployTest(unittest.TestCase):
                 raise InterruptedError('synthetic stop immediately after startup transition')
         with patch.object(MODULE, 'run') as run, patch.object(MODULE.signal, 'signal'), patch.object(MODULE, 'write_status', status):
             with self.assertRaises(InterruptedError):
-                MODULE.worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+                self.invoke(MODULE.worker)
         run.assert_not_called()
         self.assertEqual((self.root / 'current').resolve(), self.previous)
         self.assertEqual(json.loads(MODULE.status_path(self.root, self.release_id).read_text())['state'], 'failed')
@@ -826,7 +936,7 @@ class IdentityDeployTest(unittest.TestCase):
                 MODULE.write_status(self.root, self.release_id, self.sha, 'queued', self.engine_sha)
                 with patch.object(MODULE, 'validate_target', side_effect=failure('synthetic validation failure')), patch.object(MODULE.signal, 'signal'), patch.object(MODULE, 'deploy') as deploy:
                     with self.assertRaises(failure):
-                        MODULE.worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+                        self.invoke(MODULE.worker)
                 deploy.assert_not_called()
                 self.assertEqual((self.root / 'current').resolve(), self.previous)
                 self.assertEqual(json.loads(MODULE.status_path(self.root, self.release_id).read_text())['state'], 'failed')
@@ -837,7 +947,7 @@ class IdentityDeployTest(unittest.TestCase):
             raise subprocess.TimeoutExpired('systemd-run', 30)
         with patch.object(MODULE.subprocess, 'run', manager):
             with self.assertRaises(subprocess.TimeoutExpired):
-                MODULE.launch_worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+                self.invoke(MODULE.launch_worker)
         self.assertEqual(json.loads(MODULE.status_path(self.root, self.release_id).read_text())['state'], 'succeeded')
 
     def test_signal_finalization_failure_cannot_preserve_success_after_rollback(self):
@@ -850,7 +960,7 @@ class IdentityDeployTest(unittest.TestCase):
                         raise failure('synthetic signal finalization failure')
                 with patch.object(MODULE, 'run'), patch.object(MODULE, 'health'), patch.object(MODULE.signal, 'signal', handler):
                     with self.assertRaises(failure):
-                        MODULE.worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+                        self.invoke(MODULE.worker)
                 self.assertEqual((self.root / 'current').resolve(), self.previous)
                 self.assertEqual(json.loads(MODULE.status_path(self.root, self.release_id).read_text())['state'], 'failed')
 
@@ -865,7 +975,7 @@ class IdentityDeployTest(unittest.TestCase):
                 raise OSError('synthetic signal setup failure')
         with patch.object(MODULE, 'run'), patch.object(MODULE, 'health'), patch.object(MODULE.signal, 'signal', handler), patch.object(MODULE, 'write_status', status):
             with self.assertRaises(OSError):
-                MODULE.worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+                self.invoke(MODULE.worker)
         self.assertEqual(states, ['running', 'failed'])
 
     def test_repeated_termination_during_failure_publication_still_records_failure(self):
@@ -883,7 +993,7 @@ class IdentityDeployTest(unittest.TestCase):
                 events.append(('ignore', signum))
         with patch.object(MODULE, 'run'), patch.object(MODULE, 'health', side_effect=[InterruptedError('synthetic service stop'), None]), patch.object(MODULE.signal, 'signal', handler), patch.object(MODULE, 'write_status', status):
             with self.assertRaises(InterruptedError):
-                MODULE.worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+                self.invoke(MODULE.worker)
         self.assertEqual((self.root / 'current').resolve(), self.previous)
         self.assertEqual(json.loads(MODULE.status_path(self.root, self.release_id).read_text())['state'], 'failed')
         self.assertLess(events.index(('ignore', MODULE.signal.SIGTERM)), events.index(('interrupted', 'failed')))
@@ -895,7 +1005,7 @@ class IdentityDeployTest(unittest.TestCase):
                 raise OSError('synthetic signal disposition failure')
         with patch.object(MODULE, 'run'), patch.object(MODULE, 'health', side_effect=[RuntimeError('synthetic unhealthy candidate'), None]), patch.object(MODULE.signal, 'signal', handler):
             with self.assertRaises(RuntimeError):
-                MODULE.worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+                self.invoke(MODULE.worker)
         self.assertEqual((self.root / 'current').resolve(), self.previous)
         self.assertEqual(json.loads(MODULE.status_path(self.root, self.release_id).read_text())['state'], 'failed')
 
@@ -975,7 +1085,7 @@ class IdentityDeployTest(unittest.TestCase):
 
     def test_engine_and_application_pins_travel_independently_to_worker_and_status(self):
         with patch.object(MODULE.subprocess, 'run') as run:
-            MODULE.launch_worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+            self.invoke(MODULE.launch_worker)
         command = run.call_args.args[0]
         self.assertIn(str(self.engine_path), command)
         self.assertEqual(self.sha, command[command.index('--app-sha') + 1])
@@ -1005,27 +1115,29 @@ class IdentityDeployTest(unittest.TestCase):
 
     def test_worker_uses_one_validated_policy_snapshot(self):
         with patch.object(MODULE, 'load_policy', wraps=MODULE.load_policy) as load, patch.object(MODULE, 'run'), patch.object(MODULE, 'health'), patch.object(MODULE.signal, 'signal'):
-            MODULE.worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+            self.invoke(MODULE.worker)
         load.assert_called_once_with(self.root)
 
     def test_wrong_mutable_or_aliased_engine_never_starts_or_reserves_status(self):
         for engine_sha in ('bad-revision', 'd' * 40):
             with patch.object(MODULE.subprocess, 'run') as run:
                 with self.assertRaises(RuntimeError):
-                    MODULE.launch_worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', engine_sha, self.digest(self.release_id))
+                    MODULE.launch_worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', engine_sha, self.digest(self.release_id),
+                                         sign_in_approval=f'{MODULE.SIGN_IN_FLOOR}:{self.sha}')
             run.assert_not_called()
         self.engine_path.chmod(0o600)
         with self.assertRaises(RuntimeError):
-            MODULE.launch_worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+            self.invoke(MODULE.launch_worker)
         self.engine_path.unlink()
         self.engine_path.symlink_to(self.policy_path)
         with self.assertRaises(RuntimeError):
-            MODULE.launch_worker(self.root, 'staging', self.release_id, self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+            self.invoke(MODULE.launch_worker)
         self.assertFalse(MODULE.status_path(self.root, self.release_id).exists())
 
     def test_invalid_worker_identity_cannot_publish_status_outside_incoming(self):
         with self.assertRaises(RuntimeError):
-            MODULE.worker(self.root, 'staging', '../escaped', self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id))
+            MODULE.worker(self.root, 'staging', '../escaped', self.sha, self.url, 'auth_manager_staging', self.engine_sha, self.digest(self.release_id),
+                                         sign_in_approval=f'{MODULE.SIGN_IN_FLOOR}:{self.sha}')
         self.assertFalse((self.root / 'escaped.status.json').exists())
         self.assertFalse(MODULE.status_path(self.root, self.release_id).exists())
 

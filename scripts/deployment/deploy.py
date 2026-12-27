@@ -256,6 +256,34 @@ def validate_target(root, environment, release_id, sha, url, database, engine_sh
     return root, policy
 
 
+# First published release with required address rules and application minimums
+# at sign-in and refresh (v0.1.56). Never read this pin from the application.
+SIGN_IN_FLOOR = '03b15f0e6362c2ec90449b256e847a513ac295b0'
+
+
+def approve_sign_in(repository, sha, predecessors):
+    """Run only in the trusted orchestrator, against verified provider history."""
+    revisions = [sha, *predecessors]
+    git = ['git', '--no-replace-objects', '-C', str(repository)]
+    if subprocess.check_output([*git, 'rev-parse', '--is-shallow-repository']).strip() != b'false':
+        raise RuntimeError('Sign-in approval requires full history')
+    for revision in revisions:
+        if (not re.fullmatch('[0-9a-f]{40}', revision)
+                or subprocess.check_output([*git, 'cat-file', '-t', revision]).strip() != b'commit'
+                or subprocess.run([*git, 'merge-base', '--is-ancestor', SIGN_IN_FLOOR, revision]).returncode != 0):
+            raise RuntimeError('Revision does not meet the sign-in security floor')
+    return ':'.join([SIGN_IN_FLOOR, *revisions])
+
+
+def approved_predecessors(approval, sha):
+    # Like the archive digest, this comes over the protected launch channel,
+    # never from a marker supplied by the release. Fail closed on older pins.
+    fields = approval.split(':') if isinstance(approval, str) else []
+    if fields[:2] != [SIGN_IN_FLOOR, sha] or not all(re.fullmatch('[0-9a-f]{40}', field) for field in fields):
+        raise RuntimeError('Missing or invalid sign-in approval for this candidate')
+    return fields[2:]
+
+
 def validate_rollback_guard(required, revisions):
     if type(required) is not bool or not isinstance(revisions, (list, tuple)):
         raise ValueError('Invalid safe rollback configuration')
@@ -277,9 +305,15 @@ def previous_source_is_approved(previous, revisions):
             value = source.read(43)
         if re.fullmatch(rb'[a-f0-9]{40}(?:\r?\n)?', value) is None:
             return False
-        return value.strip().decode('ascii') in revisions
-    except (OSError, UnicodeError):
+        sha = value.strip().decode('ascii')
+        return sha in revisions and re.fullmatch(sha + r'-[0-9]+-[0-9]+', previous.name) is not None
+    except (OSError, UnicodeError, RuntimeError):
         return False
+
+
+def check_queue_stop_permission():
+    # A controller must not assume restart permission permits guarded recovery.
+    run('sudo', '-n', '-l', '/usr/bin/systemctl', 'stop', 'auth-manager-queue.service')
 
 
 def hold_in_maintenance(root, candidate):
@@ -299,19 +333,22 @@ def hold_in_maintenance(root, candidate):
 
 
 def deploy(root, environment, release_id, sha, url, database, engine_sha, archive_sha256, on_success=None,
-           require_safe_rollback=False, safe_rollback_revisions=()):
+           require_safe_rollback=False, safe_rollback_revisions=(), sign_in_approval=None):
     safe_rollback_revisions = validate_rollback_guard(require_safe_rollback, safe_rollback_revisions)
     root = validate_location(root, release_id, sha, engine_sha)
     with (root / '.deploy.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         root, policy = validate_target(root, environment, release_id, sha, url, database, engine_sha)
         activate(root, environment, release_id, sha, url, database, engine_sha, archive_sha256, policy, on_success,
-                 require_safe_rollback, safe_rollback_revisions)
+                 require_safe_rollback, safe_rollback_revisions, sign_in_approval)
 
 
 def activate(root, environment, release_id, sha, url, database, engine_sha, archive_sha256, policy, on_success=None,
-             require_safe_rollback=False, safe_rollback_revisions=()):
+             require_safe_rollback=False, safe_rollback_revisions=(), sign_in_approval=None):
     safe_rollback_revisions = validate_rollback_guard(require_safe_rollback, safe_rollback_revisions)
+    approved = approved_predecessors(sign_in_approval, sha)
+    if require_safe_rollback:
+        approved = set(approved).intersection(safe_rollback_revisions)
     shared = root / 'shared'
     if not (shared / '.env').is_file() or (shared / '.env').is_symlink():
         raise RuntimeError('A server-owned environment file is required')
@@ -329,6 +366,8 @@ def activate(root, environment, release_id, sha, url, database, engine_sha, arch
         raise RuntimeError('Persistent directories must not alias another application')
     if previous is not None and (not previous.is_dir() or previous.parent != releases):
         raise RuntimeError('Previous release is outside this instance')
+    if previous is not None and not require_safe_rollback and not previous_source_is_approved(previous, approved):
+        raise RuntimeError('A sign-in compatible recovery release is required before activation')
     for ancestor in (releases, root, *root.parents):
         if not ancestor.is_dir() or not ancestor.stat().st_mode & 0o001:
             raise RuntimeError('Release ancestors require provisioned public traversal')
@@ -336,9 +375,7 @@ def activate(root, environment, release_id, sha, url, database, engine_sha, arch
         if child.is_symlink():
             raise RuntimeError('Persistent storage must not contain aliases')
     if require_safe_rollback:
-        # Query the exact sudo rule without stopping anything. A controller
-        # must not assume restart permission also permits guarded recovery.
-        run('sudo', '-n', '-l', '/usr/bin/systemctl', 'stop', 'auth-manager-queue.service')
+        check_queue_stop_permission()
     candidate = releases / release_id
     candidate.mkdir(exist_ok=False)
     archive = root / 'incoming' / (release_id + '.tar.gz')
@@ -370,6 +407,9 @@ def activate(root, environment, release_id, sha, url, database, engine_sha, arch
         for key, asset in policy['branding'].items():
             if key != 'enabled' and not (candidate / 'public' / asset.lstrip('/')).is_file():
                 raise RuntimeError('Release is missing its configured branding package')
+    if not require_safe_rollback:
+        # Even a previously approved marker can become unreadable during recovery.
+        check_queue_stop_permission()
     # Values are compared inside PHP, never printed. The database/user prefix is
     # deliberately separate from the consumer application's provisioned names.
     verification = r'''
@@ -447,7 +487,7 @@ exit($valid ? 0 : 1);
         ignore_termination()
         if not activation_attempted and not require_safe_rollback:
             raise
-        if require_safe_rollback and not previous_source_is_approved(previous, safe_rollback_revisions):
+        if (require_safe_rollback or previous is not None) and not previous_source_is_approved(previous, approved):
             # Read the actual previous artifact while holding the activation
             # lock: a caller's pre-read pointer is not rollback authorization.
             hold_in_maintenance(root, candidate)
@@ -536,10 +576,13 @@ def reserve_status(root, release_id, sha, engine_sha):
 
 
 def launch_worker(root, environment, release_id, sha, url, database, engine_sha, archive_sha256,
-                  require_safe_rollback=False, safe_rollback_revisions=()):
+                  require_safe_rollback=False, safe_rollback_revisions=(), sign_in_approval=None):
     safe_rollback_revisions = validate_rollback_guard(require_safe_rollback, safe_rollback_revisions)
     validate_digest(archive_sha256)
-    guard_arguments = ['--require-safe-rollback'] if require_safe_rollback else []
+    approved_predecessors(sign_in_approval, sha)
+    guard_arguments = ['--sign-in-approval', sign_in_approval]
+    if require_safe_rollback:
+        guard_arguments.append('--require-safe-rollback')
     for revision in safe_rollback_revisions:
         guard_arguments.extend(['--safe-rollback-revision', revision])
     root, _policy = validate_target(root, environment, release_id, sha, url, database, engine_sha)
@@ -614,7 +657,7 @@ def publish_failure(root, release_id, sha, engine_sha):
 
 
 def worker(root, environment, release_id, sha, url, database, engine_sha, archive_sha256,
-           require_safe_rollback=False, safe_rollback_revisions=()):
+           require_safe_rollback=False, safe_rollback_revisions=(), sign_in_approval=None):
     safe_rollback_revisions = validate_rollback_guard(require_safe_rollback, safe_rollback_revisions)
     root = validate_location(root, release_id, sha, engine_sha)
     validate_engine(root, release_id, engine_sha)
@@ -637,7 +680,8 @@ def worker(root, environment, release_id, sha, url, database, engine_sha, archiv
             root, policy = validate_target(root, environment, release_id, sha, url, database, engine_sha)
             write_status(root, release_id, sha, 'running', engine_sha)
             activate(root, environment, release_id, sha, url, database, engine_sha, archive_sha256, policy, on_success=complete,
-                     require_safe_rollback=require_safe_rollback, safe_rollback_revisions=safe_rollback_revisions)
+                     require_safe_rollback=require_safe_rollback, safe_rollback_revisions=safe_rollback_revisions,
+                     sign_in_approval=sign_in_approval)
     except BaseException:
         if not committed:
             publish_failure(root, release_id, sha, engine_sha)
@@ -646,7 +690,18 @@ def worker(root, environment, release_id, sha, url, database, engine_sha, archiv
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
+    if sys.argv[1:2] == ['approve-sign-in']:
+        parser.prog += ' approve-sign-in'
+        parser.add_argument('--repository', required=True)
+        parser.add_argument('--app-sha', dest='sha', required=True)
+        parser.add_argument('--previous-sha', dest='predecessors', action='append', default=[])
+        try:
+            print(approve_sign_in(**vars(parser.parse_args(sys.argv[2:]))))
+        except (RuntimeError, OSError, subprocess.CalledProcessError) as error:
+            parser.error(str(error))
+        sys.exit(0)
     parser.add_argument('mode', choices=['start', 'worker'])
+    parser.add_argument('--sign-in-approval', required=True)
     for name in ('root', 'environment', 'release-id', 'engine-sha', 'archive-sha256', 'url', 'database'):
         parser.add_argument('--' + name, required=True)
     parser.add_argument('--app-sha', dest='sha', required=True)

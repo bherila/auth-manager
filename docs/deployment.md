@@ -207,8 +207,10 @@ use `BHERILA_AUTH_PASSWORD_RESET_URL`, which defaults to `APP_URL`, so check tha
 A hardened rollout must not restore an older, insecure provider merely because
 new-code health or worker checks fail. The isolated engine supports an opt-in
 `--require-safe-rollback` flag on both `start` and `worker`, with zero or more
-`--safe-rollback-revision <40-character-source-commit>` arguments. Existing
-callers without the flag keep their prior rollback behavior.
+`--safe-rollback-revision <40-character-source-commit>` arguments. This is an additional operator restriction. The isolated engine
+always requires [sign-in compatibility approval](deployment-engine.md#sign-in-compatibility-and-10-adoption)
+for both the target and any restored revision, including manual rollback.
+An operator approval cannot override it.
 
 The trusted operator workflow must verify the target contains its reviewed
 security floor using a full provider Git history. It may approve a previous
@@ -216,7 +218,7 @@ source only after independently proving that same ancestry; unknown, malformed,
 missing or failed Git proof supplies no approved revision. Keep the floor fixed
 in reviewed workflow code, not in a mutable live marker or deployment input.
 
-Before candidate/schema changes, the guarded worker queries the exact stop
+Before schema changes, the worker queries the exact stop
 permission with `sudo -n -l /usr/bin/systemctl stop auth-manager-queue.service`.
 This does not stop production. An unproven/denied rule aborts the deployment;
 restart permission alone is insufficient, and no queue-stop success is claimed.
