@@ -149,6 +149,29 @@ class LanguageTest extends TestCase
         $this->assertSame('fr', app()->getLocale());
     }
 
+    public function test_the_shared_librarys_email_is_translated(): void
+    {
+        $code = function (User $user, string $browser): array {
+            $this->travel(5)->minutes();
+            $this->postJson('/login/email-code', ['email' => $user->email], ['Accept-Language' => $browser])->assertOk();
+            $email = Mail::mailer('array')->getSymfonyTransport()->messages()->last()->getOriginalMessage();
+
+            return [(string) $email->getSubject(), (string) $email->getHtmlBody()];
+        };
+        [$subject, $body] = $code(User::factory()->create(), 'fr');
+        $this->assertStringStartsWith('Vérifiez votre connexion', $subject);
+        $this->assertStringContainsString('Votre code de vérification', $body);
+        // The page behind the email's button.
+        $this->assertSame(1, preg_match('~href="([^"]+/two-factor/confirm/[^"]+)"~', $body, $link));
+        $this->get(html_entity_decode($link[1]), ['Accept-Language' => 'fr'])->assertOk()->assertSee('<html lang="fr"', false);
+
+        $person = User::factory()->create();
+        $person->rememberLocale('zh_Hant');
+        [$subject, $body] = $code($person, 'fr');
+        $this->assertStringStartsWith('驗證你的登入', $subject);
+        $this->assertStringContainsString('你的驗證碼', $body);
+    }
+
     /** The messages Laravel and this provider look up by name, not by sentence. */
     public function test_every_language_has_the_same_named_messages(): void
     {

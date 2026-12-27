@@ -161,16 +161,16 @@
         },
         {
             "name": "bherila/auth-laravel",
-            "version": "v0.35.2",
+            "version": "v0.35.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/auth-laravel.git",
-                "reference": "fc498d52206a4151b899479c898c8424e72a9e20"
+                "reference": "59547064171d965802193a437ea38d0a9728d6bc"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/fc498d52206a4151b899479c898c8424e72a9e20",
-                "reference": "fc498d52206a4151b899479c898c8424e72a9e20",
+                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/59547064171d965802193a437ea38d0a9728d6bc",
+                "reference": "59547064171d965802193a437ea38d0a9728d6bc",
                 "shasum": ""
             },
             "require": {
@@ -222,8 +222,8 @@
                 "issues": "https://github.com/bherila/auth-laravel/issues",
                 "source": "https://github.com/bherila/auth-laravel"
             },
-            "time": "2026-12-24T03:02:04+00:00",
-            "published-time": "2026-12-24T03:02:12+00:00"
+            "time": "2026-12-26T13:06:34+00:00",
+            "published-time": "2026-12-26T13:21:45+00:00"
         },
         {
             "name": "bherila/ui",

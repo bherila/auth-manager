@@ -42,8 +42,7 @@ site. Other sites of the same family can read and write it:
   sign-in code and passkey endpoints, which `resources/js/auth/login-errors.ts` turns into sentences.
 - Console commands, logs, and reasons stored in the audit log. The audit log's page translates the
   names of events.
-- The passkey list, the invitation tree and the sign-in code email, until their shared packages
-  (`bwh-auth`, `bherila/auth-laravel`) are translated.
+- The passkey list and the invitation tree, until their shared package (`bwh-auth`) is translated.
 
 ## Adding or changing a sentence
 
