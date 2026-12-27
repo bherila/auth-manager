@@ -231,6 +231,39 @@ class IdentityDeployTest(unittest.TestCase):
             self.assertEqual((self.root / 'current').resolve().name, self.release_id)
             run.assert_any_call('sudo', '-n', '/usr/bin/systemctl', 'stop', 'auth-manager-queue.service')
 
+    def test_ordinary_retry_after_unproven_rollback_requires_guarded_recovery(self):
+        maintenance = self.root / 'shared/storage/framework/down'
+        def health(*args):
+            (self.previous / 'public/deployment-revision.txt').unlink()
+            raise RuntimeError('synthetic failure')
+        commands = []
+        with patch.object(MODULE, 'run', self.recovery_runner(maintenance, None, commands)), \
+                patch.object(MODULE, 'health', health):
+            with self.assertRaisesRegex(RuntimeError, 'synthetic failure'):
+                self.deploy()
+        self.assertTrue(maintenance.exists())
+        sha, release_id = self.second_release()
+        approval = f'{MODULE.SIGN_IN_FLOOR}:{sha}:{self.sha}'
+        with patch.object(MODULE, 'run') as run, patch.object(MODULE, 'health') as healthy:
+            with self.assertRaisesRegex(RuntimeError, 'require-safe-rollback'):
+                self.invoke(MODULE.deploy, release_id=release_id, sha=sha, sign_in_approval=approval)
+            run.assert_not_called()
+            healthy.assert_not_called()
+        self.assertTrue(maintenance.exists())
+        self.assertEqual((self.root / 'current').resolve().name, self.release_id)
+        with patch.object(MODULE, 'run', self.recovery_runner(maintenance, None, commands)), \
+                patch.object(MODULE, 'health') as healthy:
+            self.invoke(MODULE.deploy, release_id=release_id, sha=sha, sign_in_approval=approval,
+                        require_safe_rollback=True, safe_rollback_revisions=[self.sha])
+            healthy.assert_called_once_with(self.url, sha, release_id)
+        self.assertFalse(maintenance.exists())
+
+    def test_laravel_maintenance_also_requires_guarded_recovery_without_a_file(self):
+        overrides = {'synthetic.maintenance': True}
+        reason = self.assert_php_preflight(overrides, expected_success=False)
+        self.assertIn('require-safe-rollback', reason)
+        self.assert_php_preflight(overrides, expected_success=True, guarded=True)
+
     def test_guarded_stop_permission_is_proved_without_stopping_before_any_schema_or_pointer_change(self):
         commands = []
         def runner(*args, cwd=None):
@@ -789,7 +822,7 @@ class IdentityDeployTest(unittest.TestCase):
             with self.subTest(port=port, socket=socket):
                 self.assert_php_preflight({'database.connections.mysql': {**endpoint, 'port': port, 'unix_socket': socket}}, expected_success=False)
 
-    def assert_php_preflight(self, overrides, expected_success):
+    def assert_php_preflight(self, overrides, expected_success, guarded=False):
         configuration = {
             'app.name': 'Example Identity', 'branding.enabled': True,
             'branding.logo_light': '/branding/logo-light.svg', 'branding.logo_dark': '/branding/logo-dark.svg',
@@ -818,11 +851,11 @@ class IdentityDeployTest(unittest.TestCase):
             shutil.rmtree(release)
         with patch.object(MODULE, 'run', capture):
             with self.assertRaisesRegex(RuntimeError, 'captured'):
-                self.deploy()
+                self.deploy(require_safe_rollback=guarded)
         (release / 'vendor').mkdir()
         (release / 'bootstrap').mkdir(exist_ok=True)
         (release / 'vendor/autoload.php').write_text("<?php function config($key, $default = null) { $data = json_decode(base64_decode('" + encoded + "'), true); return array_key_exists($key, $data) ? $data[$key] : $default; }")
-        (release / 'bootstrap/app.php').write_text("<?php return new class { function make($contract) { return new class { function bootstrap() {} }; } };")
+        (release / 'bootstrap/app.php').write_text("<?php return new class { function isDownForMaintenance() { return config('synthetic.maintenance', false); } function make($contract) { return new class { function bootstrap() {} }; } };")
         result = subprocess.run(captured, cwd=release, capture_output=True)
         self.assertEqual(result.returncode == 0, expected_success, result.stderr.decode())
         return result.stderr.decode()

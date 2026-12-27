@@ -93,8 +93,10 @@ missing or unapproved predecessor normally aborts before candidate preparation.
 For a reviewed forward recovery with no eligible predecessor, use
 `--require-safe-rollback` and omit the unproved source. A failed migration or
 activation then holds maintenance and stops the queue. Recover with a guarded
-deployment of the retained compatible artifact. This engine never searches for
-a third release on disk.
+deployment of the retained compatible artifact. Ordinary retries refuse active
+maintenance, including cache-backed maintenance. Confirm the maintenance window
+can end before using `--require-safe-rollback` to recover. This engine never
+searches for a third release on disk.
 
 ## Server-owned policy and layout
 

@@ -366,6 +366,10 @@ def activate(root, environment, release_id, sha, url, database, engine_sha, arch
         raise RuntimeError('Persistent directories must not alias another application')
     if previous is not None and (not previous.is_dir() or previous.parent != releases):
         raise RuntimeError('Previous release is outside this instance')
+    # Never clear an operator's maintenance implicitly, or report a successful
+    # retry while the instance remains unavailable after an unproven rollback.
+    if not require_safe_rollback and (storage / 'framework/down').exists():
+        raise RuntimeError('Maintenance is active. Recover with --require-safe-rollback.')
     if previous is not None and not require_safe_rollback and not previous_source_is_approved(previous, approved):
         raise RuntimeError('A sign-in compatible recovery release is required before activation')
     for ancestor in (releases, root, *root.parents):
@@ -453,6 +457,11 @@ $valid = config('database.default') === 'mysql'
     && str_starts_with(config('session.cookie', ''), 'auth_manager_')
     && config('session.secure') === true
     && config('session.http_only') === true;
+// Laravel can also store maintenance in a shared cache without a down file.
+if ($valid && $argv[5] !== 'guarded' && $app->isDownForMaintenance()) {
+    fwrite(STDERR, "Maintenance is active. Recover with --require-safe-rollback.\n");
+    $valid = false;
+}
 // A release that carries a catalog must read that file: not an older provider that does not look for
 // one, and not a file or inline catalog named by the environment, even one with the same content.
 if (file_exists($catalog) && realpath((string) (config('auth-manager.api_catalog')['file'] ?? '')) !== realpath($catalog)) {
@@ -462,7 +471,8 @@ if (file_exists($catalog) && realpath((string) (config('auth-manager.api_catalog
 exit($valid ? 0 : 1);
 '''
     run('php', '-r', verification, database, url,
-        'production' if environment == 'prod' else 'staging', json.dumps(policy), cwd=candidate)
+        'production' if environment == 'prod' else 'staging', json.dumps(policy),
+        'guarded' if require_safe_rollback else 'ordinary', cwd=candidate)
     # Before migrations, so a refused catalog leaves the previous release as it was.
     check_api_catalog(candidate)
     # Only reviewed backward-compatible migrations are eligible: failure here
