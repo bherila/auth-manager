@@ -146,6 +146,14 @@ final class SuspiciousSignInLockdown
         $page = (string) config('bherila-auth.password_resets.request_url', '/forgot-password');
 
         // Configuration may name a whole address; a path belongs on the configured application URL.
-        return preg_match('~\Ahttps?://~i', $page) === 1 ? $page : PublicUrl::to($page);
+        if (preg_match('~\Ahttps?://~i', $page) === 1) {
+            return $page;
+        }
+        // `//host/path` names its own host and takes the application URL's scheme.
+        if (str_starts_with($page, '//')) {
+            return (strtolower((string) parse_url((string) config('app.url'), PHP_URL_SCHEME)) === 'http' ? 'http:' : 'https:').$page;
+        }
+
+        return PublicUrl::to($page);
     }
 }

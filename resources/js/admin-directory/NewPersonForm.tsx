@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,23 +7,33 @@ import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 import { t } from '@/lib/i18n';
 
-import type { DirectoryUser, OAuthClient } from './types';
+import type { DirectoryUser, DraftSource, NewPersonDraft, OAuthClient } from './types';
 import { errorText, passwordMinLength } from './types';
 
 interface NewPersonFormProps {
   clients: OAuthClient[];
   onCreated: (user: DirectoryUser, message: string) => Promise<void>;
   onError: (message: string) => void;
+  /** What was typed before a sign-in again, to start from. The passwords are typed again. */
+  draft?: NewPersonDraft;
+  draftSource?: DraftSource<NewPersonDraft>;
 }
 
-export function NewPersonForm({ clients, onCreated, onError }: NewPersonFormProps) {
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+export function NewPersonForm({ clients, onCreated, onError, draft, draftSource }: NewPersonFormProps) {
+  const [name, setName] = useState(draft?.name ?? '');
+  const [email, setEmail] = useState(draft?.email ?? '');
   const [password, setPassword] = useState('');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
-  const [enabled, setEnabled] = useState(true);
-  const [clientIds, setClientIds] = useState<string[]>([]);
+  const [enabled, setEnabled] = useState(draft?.enabled ?? true);
+  const [clientIds, setClientIds] = useState<string[]>(draft?.clientIds ?? []);
   const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    if (!draftSource) return undefined;
+    draftSource.current = () => (name === '' && email === '' && clientIds.length === 0 ? null : { name, email, enabled, clientIds });
+
+    return () => { draftSource.current = null; };
+  }, [draftSource, name, email, enabled, clientIds]);
 
   async function create(event: FormEvent): Promise<void> {
     event.preventDefault();
