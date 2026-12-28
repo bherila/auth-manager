@@ -121,6 +121,7 @@ Read (`200 OK`) changes nothing and is not audited:
     "id": 42,
     "status": "pending",
     "expires_at": "2026-10-19T12:00:00Z",
+    "accepted_by": null,
     "delivery": {
       "state": "bounced",
       "bounce_type": "hard",
@@ -132,6 +133,11 @@ Read (`200 OK`) changes nothing and is not audited:
 
 - `status`: `pending`, `expired`, `revoked` or `accepted`. A superseded invitation is `revoked`.
 - `expires_at`: UTC, as the last create or resend set it.
+- `accepted_by`: the provider subject of the account that accepted this invitation, the same `sub`
+  the application sees when that person signs in. `null` until it is accepted, and once that account
+  is deleted. An application that gives something to whoever accepts binds it to this subject, never
+  to the address: the account's address can change later. Invitations accepted before this member
+  was added report it too.
 - `delivery`: what the mail provider last said about the newest email sent about this invitation
   (the invitation itself or, later, a code that proves the address), or `null` when no email was
   recorded. A resend sends a new email, which replaces it. The link is never returned here.

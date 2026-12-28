@@ -394,7 +394,7 @@ class ApplicationInvitationTest extends TestCase
 
         // Nothing recorded yet (the fake mailer has no transport to report a Message-ID).
         $this->action($created['id'], 'status')->assertOk()->assertHeader('Cache-Control', 'no-store, private')
-            ->assertExactJson(['invitation' => ['id' => $created['id'], 'status' => 'pending', 'expires_at' => $created['expires_at'], 'delivery' => null]]);
+            ->assertExactJson(['invitation' => ['id' => $created['id'], 'status' => 'pending', 'expires_at' => $created['expires_at'], 'accepted_by' => null, 'delivery' => null]]);
 
         $this->travelTo('2026-11-02 03:04:05');
         $this->mail($created['id'], ['state' => OutboundMailMessage::STATE_DELIVERED]);
@@ -409,7 +409,7 @@ class ApplicationInvitationTest extends TestCase
             'bounce_reason' => '550 No such user: person on domain example.test']);
         $this->travelBack();
         $response = $this->action($created['id'], 'status')->assertOk();
-        $this->assertSame(['id', 'status', 'expires_at', 'delivery'], array_keys($response->json('invitation')));
+        $this->assertSame(['id', 'status', 'expires_at', 'accepted_by', 'delivery'], array_keys($response->json('invitation')));
         $response->assertJsonPath('invitation.delivery', ['state' => 'bounced', 'bounce_type' => 'hard', 'at' => '2026-11-03T04:05:06Z']);
         foreach (['recipient_hash', 'message_id', 'synthetic-', str_repeat('a', 64), 'bounce_reason', 'No such user', 'example.test'] as $hidden) {
             $this->assertStringNotContainsString($hidden, $response->getContent());
@@ -429,6 +429,40 @@ class ApplicationInvitationTest extends TestCase
         $this->assertSame($audited, AuthAuditLog::query()->count());
         $this->send("/api/application-invitations/{$created['id']}/status", '{"email":"x@example.test"}')->assertUnprocessable()
             ->assertJsonPath('error', 'invalid_request');
+    }
+
+    public function test_an_application_reads_which_subject_accepted_its_invitation(): void
+    {
+        $person = User::factory()->create(['email' => 'person@example.test', 'subject' => '01JSYNTHETICPERSONBBBBBBBB']);
+        $created = $this->create('person@example.test')->json('invitation');
+        // An account holds the address already; that says nothing until it accepts.
+        $this->action($created['id'], 'status')->assertOk()->assertJsonPath('invitation.status', 'pending')
+            ->assertJsonPath('invitation.accepted_by', null);
+
+        $this->actingAs($person)->withSession([EnsureCredentialVersion::SESSION_KEY => (int) $person->credential_version]);
+        $this->post($this->path($created['link']).'/accept')->assertRedirect('/invitations/accepted');
+        $this->action($created['id'], 'status')->assertOk()->assertJsonPath('invitation.status', 'accepted')
+            ->assertJsonPath('invitation.accepted_by', '01JSYNTHETICPERSONBBBBBBBB');
+
+        // It names the account that accepted, not whoever holds the invited address now.
+        $person->forceFill(['email' => 'moved@example.test'])->save();
+        User::factory()->create(['email' => 'person@example.test']);
+        $this->action($created['id'], 'status')->assertOk()->assertJsonPath('invitation.accepted_by', '01JSYNTHETICPERSONBBBBBBBB');
+        // Another application's client learns nothing.
+        $this->action($created['id'], 'status', 'other-app')->assertNotFound()->assertJsonMissingPath('invitation');
+
+        $person->delete();
+        $this->action($created['id'], 'status')->assertOk()->assertJsonPath('invitation.status', 'accepted')
+            ->assertJsonPath('invitation.accepted_by', null);
+    }
+
+    public function test_the_subject_that_accepted_is_the_new_accounts_when_accepting_created_it(): void
+    {
+        $created = $this->create('person@example.test')->json('invitation');
+        $this->acceptAsNewPerson($created['link']);
+
+        $this->action($created['id'], 'status')->assertOk()->assertJsonPath('invitation.accepted_by',
+            User::query()->where('email', 'person@example.test')->sole()->providerSubject());
     }
 
     public function test_reading_an_invitation_needs_the_same_credentials_as_every_other_call(): void
