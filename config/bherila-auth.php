@@ -40,6 +40,14 @@ return [
         'drop_tables_on_rollback' => false,
     ],
 
+    // Rate limits, login throttling and audit rows key on the client address. Every standalone
+    // deployment sits behind Cloudflare and its origin also answers direct connections, so a
+    // forwarded address counts only from Cloudflare (TRUSTED_PROXIES, default "cloudflare").
+    // Embedded, the proxies are the host's.
+    'trusted_proxies' => [
+        'apply' => ! $embedded,
+    ],
+
     'audit' => [
         'driver' => env('BHERILA_AUTH_AUDIT_DRIVER', 'database'),
         'table' => 'auth_audit_log',
