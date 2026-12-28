@@ -20,9 +20,11 @@ use BWH\AuthManager\Http\Controllers\FederationAdminController;
 use BWH\AuthManager\Http\Controllers\FederationConnectionAdminController;
 use BWH\AuthManager\Http\Controllers\HomeController;
 use BWH\AuthManager\Http\Controllers\IdentityLifecycleController;
+use BWH\AuthManager\Http\Controllers\IdentityMergeAdminController;
 use BWH\AuthManager\Http\Controllers\ImpersonationAdminController;
 use BWH\AuthManager\Http\Controllers\InvitationAcceptanceController;
 use BWH\AuthManager\Http\Controllers\InvitationAgentController;
+use BWH\AuthManager\Http\Controllers\InvitationGroupsController;
 use BWH\AuthManager\Http\Controllers\InviteCodeController;
 use BWH\AuthManager\Http\Controllers\LinkedIdentityAdminController;
 use BWH\AuthManager\Http\Controllers\LinkedIdentityController;
@@ -163,6 +165,10 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
         Route::post('/users/{user}/email-proof', [DirectoryAdminController::class, 'sendEmailProof'])->middleware('throttle:10,1,auth-manager.admin.users.email-proof');
         Route::put('/users/{user}/email-confirmation', [DirectoryAdminController::class, 'updateEmailConfirmation'])->middleware('throttle:20,1,auth-manager.admin.users.email-confirmation');
         Route::delete('/users/{user}', [DirectoryAdminController::class, 'destroy']);
+        // Two accounts, one person (docs/identity-merges.md). {user} is the account that is kept.
+        Route::get('/users/{user}/merges', [IdentityMergeAdminController::class, 'index'])->whereNumber('user');
+        Route::post('/users/{user}/merges/preview', [IdentityMergeAdminController::class, 'preview'])->whereNumber('user')->middleware('throttle:30,1,auth-manager.admin.users.merge-preview');
+        Route::post('/users/{user}/merges', [IdentityMergeAdminController::class, 'store'])->whereNumber('user')->middleware('throttle:10,1,auth-manager.admin.users.merge');
         Route::put('/users/{user}/clients/{client}', [DirectoryAdminController::class, 'grantClient']);
         Route::delete('/users/{user}/clients/{client}', [DirectoryAdminController::class, 'revokeClient']);
         // "View as…" (docs/impersonation.md): off unless AUTH_MANAGER_IMPERSONATION_APPLICATIONS.
@@ -255,6 +261,8 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
             Route::put('/invite-settings', [AccessListAdminController::class, 'updateInviteSettings']);
             Route::put('/allowances/{user}', [AccessListAdminController::class, 'updateAllowance'])->whereNumber('user');
             Route::delete('/allowances/{user}', [AccessListAdminController::class, 'destroyAllowance'])->whereNumber('user');
+            Route::get('/invitations', [InvitationGroupsController::class, 'index']);
+            Route::put('/invitations/{invitation}/groups', [InvitationGroupsController::class, 'update'])->whereNumber('invitation');
             Route::post('/codes', [AccessListAdminController::class, 'storeCode']);
             Route::delete('/codes/{code}', [AccessListAdminController::class, 'revokeCode'])->whereNumber('code');
         });
@@ -283,6 +291,8 @@ Route::middleware([Authenticate::class, RequireActiveUser::class, ApplicationAcc
         Route::post('/provision', [ApplicationAccessController::class, 'provision'])->name('applications.access.provision');
         // Invitations by email; off unless AUTH_MANAGER_INVITATIONS_ENABLED.
         Route::post('/invitations', [AccessInvitationController::class, 'store'])->name('applications.access.invitations.store');
+        Route::post('/invitations/{invitation}/access', [AccessInvitationController::class, 'update'])
+            ->whereNumber('invitation')->name('applications.access.invitations.update');
         Route::post('/invitations/{invitation}/resend', [AccessInvitationController::class, 'resend'])
             ->whereNumber('invitation')->name('applications.access.invitations.resend');
         Route::post('/invitations/{invitation}/revoke', [AccessInvitationController::class, 'revoke'])

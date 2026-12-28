@@ -52,8 +52,9 @@ final class WebDestination
         return new self(
             $scheme.'://'.$host.($port === null ? '' : ':'.$port),
             ($url->getPath() === '' ? '/' : $url->getPath())
-                .($query === null || $query === '' ? '' : '?'.$query)
-                .($fragment === null || $fragment === '' ? '' : '#'.$fragment),
+                // Null is absent; an empty one was written out (`?`, `#`) and stays.
+                .($query === null ? '' : '?'.$query)
+                .($fragment === null ? '' : '#'.$fragment),
         );
     }
 

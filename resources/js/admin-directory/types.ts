@@ -22,7 +22,9 @@ export interface DirectoryUser {
   email_bounced_at: string | null;
   /** The mail service's sanitized reason for that bounce: plain text, rendered escaped. */
   email_bounce_reason: string | null;
-  status: 'active' | 'disabled';
+  /** `merged`: kept only to hold its address and subject; `merged_into` is the account to manage. */
+  status: 'active' | 'disabled' | 'merged';
+  merged_into: { id: number; name: string; email: string } | null;
   roles: string[];
   administration_revision: string;
   disabled_at: string | null;
@@ -217,3 +219,29 @@ export function errorText(error: unknown): string {
 }
 
 export const passwordMinLength = Number(document.getElementById('directory-admin-mount')?.dataset.passwordMinLength);
+
+/**
+ * What the directory keeps in this tab while its administrator signs in again
+ * (docs/account-security.md#signing-in-again). Never a password.
+ */
+export interface PersonDraft {
+  userId: number;
+  email: string;
+  groups: Record<number, boolean>;
+  clients: Record<string, boolean>;
+}
+
+export interface NewPersonDraft {
+  name: string;
+  email: string;
+  enabled: boolean;
+  clientIds: string[];
+}
+
+export interface DirectoryDraft {
+  person?: PersonDraft;
+  created?: NewPersonDraft;
+}
+
+/** Set by a form while it is mounted: what it would keep now, or null when nothing is unsaved. */
+export type DraftSource<Draft> = { current: (() => Draft | null) | null };

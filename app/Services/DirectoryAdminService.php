@@ -71,7 +71,7 @@ class DirectoryAdminService
         $clientIds = $this->activeClientIds($attributes['client_ids']);
 
         return DB::transaction(function () use ($request, $actor, $attributes, $clientIds): User {
-            $this->administrators->actor($this->administrators->lockDirectory(), $actor, $request);
+            $this->administrators->actor($this->administrators->lockDirectory(), $actor, $request, recent: true, refusal: self::recentSignInRefusal());
             $user = User::query()->create([
                 'name' => $attributes['name'],
                 'email' => $attributes['email'],
@@ -122,7 +122,7 @@ class DirectoryAdminService
     public function changeEmail(Request $request, User $actor, User $target, string $email): User
     {
         return DB::transaction(function () use ($request, $actor, $target, $email): User {
-            $locked = $this->lock($request, $actor, $target);
+            $locked = $this->lock($request, $actor, $target, recent: true);
 
             if ($locked->email !== $email) {
                 $formerEmail = (string) $locked->email;
@@ -203,7 +203,7 @@ class DirectoryAdminService
     public function enable(Request $request, User $actor, User $target): User
     {
         return DB::transaction(function () use ($request, $actor, $target): User {
-            $locked = $this->lock($request, $actor, $target);
+            $locked = $this->lock($request, $actor, $target, recent: true);
 
             if ($locked->canLogin()) {
                 return $locked;
@@ -224,7 +224,7 @@ class DirectoryAdminService
     public function resetPassword(Request $request, User $actor, User $target, string $password): User
     {
         return DB::transaction(function () use ($request, $actor, $target, $password): User {
-            $locked = $this->lock($request, $actor, $target);
+            $locked = $this->lock($request, $actor, $target, recent: true);
             if (app(FederationPolicy::class)->required($locked)) {
                 throw ValidationException::withMessages(['password' => __('This account requires upstream sign-in.')]);
             }
@@ -405,7 +405,7 @@ class DirectoryAdminService
         $this->assertActiveClient($client);
 
         return DB::transaction(function () use ($request, $actor, $target, $client): User {
-            $locked = $this->lock($request, $actor, $target);
+            $locked = $this->lock($request, $actor, $target, recent: true);
 
             if ($this->grants->grant((string) $locked->getKey(), (string) $client->getKey(), ApplicationAccessEntry::SOURCE_ADMINISTRATOR, (int) $actor->getKey())) {
                 $this->audit->record($request, $actor, $locked, self::EVENT_CLIENT_GRANTED, [
@@ -433,12 +433,23 @@ class DirectoryAdminService
         }, 3);
     }
 
-    private function lock(Request $request, User $actor, User $target): User
+    /**
+     * The target, locked, for an administrator who may act. `$recent` asks for a recent sign-in as
+     * well: giving someone a credential, an address, a working account or access is as much as
+     * making them an administrator would be, so it asks for the same proof. Taking any of those
+     * away asks for none, so an account can always be stopped at once.
+     */
+    private function lock(Request $request, User $actor, User $target, bool $recent = false): User
     {
         $users = $this->administrators->lockDirectory();
-        $this->administrators->actor($users, $actor, $request);
+        $this->administrators->actor($users, $actor, $request, $recent, self::recentSignInRefusal());
 
         return $this->administrators->target($users, $target);
+    }
+
+    private static function recentSignInRefusal(): string
+    {
+        return __("Sign in again before changing a person's sign-in or giving access.");
     }
 
     /**

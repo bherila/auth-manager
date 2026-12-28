@@ -123,7 +123,7 @@ class AccessGroupTest extends TestCase
         $person = User::factory()->create(['user_role' => 'user']);
         $this->group('Staff', clients: [$clientId], members: [$person]);
 
-        $this->asAdmin()->putJson("/api/admin/users/{$person->id}/clients/{$clientId}")
+        $this->recentlySignedIn($this->admin)->putJson("/api/admin/users/{$person->id}/clients/{$clientId}")
             ->assertOk()
             ->assertJsonPath('user.direct_client_ids', [$clientId]);
 

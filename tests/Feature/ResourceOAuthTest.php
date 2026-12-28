@@ -308,7 +308,8 @@ class ResourceOAuthTest extends TestCase
             ->assertSee('Use the protected MCP service')
             ->assertSee('Read protected offer data')
             ->assertSee('Only continue if you recognize and trust this application.')
-            ->assertSee('This application registered automatically.')
+            ->assertSee('This client registered itself automatically and chose its own name. Allow access only if you recognize where it sends you back:')
+            ->assertDontSee('requesting access to your account identity')
             ->assertSee('http://127.0.0.1:39053/callback');
 
         $authToken = session('authToken');

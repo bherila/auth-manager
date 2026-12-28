@@ -3,6 +3,7 @@
 use BWH\AuthManager\Http\Controllers\ApplicationAdmissionsController;
 use BWH\AuthManager\Http\Controllers\ApplicationCodeRedemptionsController;
 use BWH\AuthManager\Http\Controllers\ApplicationIconController;
+use BWH\AuthManager\Http\Controllers\IdentityMergeFeedController;
 use BWH\AuthManager\Http\Controllers\IdentityProfileController;
 use BWH\AuthManager\Http\Controllers\IdentityReconciliationController;
 use BWH\AuthManager\Http\Controllers\IdentityStatusController;
@@ -39,6 +40,15 @@ Route::prefix('/api/reconciliation')
             ->middleware(AuthenticateReconciliationClient::class.':tombstones')
             ->whereUuid('tombstone')
             ->name('reconciliation.identity-tombstones.acknowledge');
+        // Accounts merged into another (docs/identity-merges.md). Apart from deletions on purpose:
+        // an application that knows only the tombstone feed would delete the person's records.
+        Route::get('/identity-merges', [IdentityMergeFeedController::class, 'index'])
+            ->middleware(AuthenticateReconciliationClient::class.':tombstones')
+            ->name('reconciliation.identity-merges.index');
+        Route::put('/identity-merges/{merge}/acknowledgement', [IdentityMergeFeedController::class, 'acknowledge'])
+            ->middleware(AuthenticateReconciliationClient::class.':tombstones')
+            ->whereUuid('merge')
+            ->name('reconciliation.identity-merges.acknowledge');
         Route::get('/admissions', ApplicationAdmissionsController::class)
             ->middleware(AuthenticateReconciliationClient::class.':admissions')
             ->name('reconciliation.admissions');

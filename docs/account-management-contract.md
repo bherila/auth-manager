@@ -106,6 +106,36 @@ its own session at its next [identity status](identity-status.md) check, and a
 connected assistant has to be connected again. Changing only the capitalization
 ends nothing. An administrator who changes their own address signs in again.
 
+### Changes that need a recent sign-in
+
+Giving another account a credential, an address, a working sign-in or access asks for
+the same recent sign-in as an administrator change (see
+[Signing in again](account-security.md#signing-in-again)):
+
+| Request | What it does |
+| --- | --- |
+| `POST /api/admin/users` | creates an account with a password |
+| `PUT /api/admin/users/{user}/password` | sets a password |
+| `PATCH /api/admin/users/{user}/email` | changes the address sign-in codes and reset links go to |
+| `POST /api/admin/users/{user}/enable` | reactivates an account |
+| `PUT /api/admin/users/{user}/clients/{client}` | gives access to an application |
+
+So do removing passkeys, marking an address confirmed, the provider-administrator role
+and emergency access, each described in its own section. A refusal is HTTP 403 with
+`error: fresh_sign_in_required` and `purpose: admin`, and changes nothing. A federated
+administrator's fresh upstream sign-in counts. The People and groups page offers
+**Sign in again** and keeps what was typed, except a password, for the return.
+
+Taking away needs none, so an administrator can always stop an account: disabling
+(`POST …/disable`), deleting, and removing access (`DELETE …/clients/{client}`) work in
+any signed-in administrator session, as do a name change, a confirmation link and a
+password reset link, which goes only to the person's own address and returns nothing to
+the administrator. The management MCP already asks for a recent sign-in before a
+browser applies a plan, and the console acts on the operator's own authority.
+
+These endpoints are for this provider's own page. A relying application links an
+administrator here (see below) and doesn't call them.
+
 These actions are audited with the acting administrator. `GET /api/admin/users`
 reports each person's `subject`, `passkey_count` and `email_verified`, and
 `password_reset_available` for the instance.
@@ -341,7 +371,7 @@ reaches the same account.
 The migration that adds the key
 (`2026_12_14_000000_add_users_email_key`) refuses, before changing anything,
 when existing accounts already share an address apart from capitalization, and
-names their account ids. Accounts are never merged: each has its own subject,
+names their account ids. The migration never merges accounts: each has its own subject,
 grants, links and credentials. Resolve each group by giving all but one account
 another address, then migrate again. Deleting an account is not enough: a
 deleted account keeps its row, and its address, until its identity is purged.
@@ -362,7 +392,9 @@ accounts, for conflicts using the trimmed, lower-cased addresses. Resolve
 conflicts before repairing the affected records. Saving a complete user model
 recomputes its key. Keep the fallback and nullable column until a follow-up
 migration has recomputed all remaining keys and verified that every key
-matches its address. Never combine accounts to clear a conflict.
+matches its address. Never combine accounts in the database to clear a conflict:
+an administrator [merges two accounts of one person](identity-merges.md), which
+also tells applications.
 
 ## Identity and session lifecycle
 

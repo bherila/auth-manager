@@ -2,8 +2,10 @@
 
 namespace BWH\AuthManager\Http\Middleware;
 
+use BWH\Auth\Contracts\AuthAuditLogger;
 use BWH\Auth\Http\Controllers\TwoFactorController;
 use BWH\Auth\Models\TwoFactorAttempt;
+use BWH\Auth\Support\Translation;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\TypedCodeBudget;
 use Closure;
@@ -19,6 +21,11 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class ProviderChallengePolicy
 {
+    /** The package's `size:6` rule, which counts characters. */
+    private const CODE_LENGTH = 6;
+
+    private const WRONG_CODE = 'The verification code is incorrect. Please try again.';
+
     public function handle(Request $request, Closure $next): Response
     {
         $route = $request->route();
@@ -50,13 +57,19 @@ final class ProviderChallengePolicy
     }
 
     /**
-     * A code-only challenge spends its account's allowance of typed codes ({@see TypedCodeBudget})
-     * before the package compares anything. With none left the submitted code is replaced by one
-     * that cannot match, so the package gives its own wrong-code answer, counts it against the
-     * challenge and audits it exactly as it would any other wrong code.
+     * A code-only challenge takes each typed code from its account's allowance
+     * ({@see TypedCodeBudget}) before anything is compared. With none left the code is answered
+     * here as the package answers a wrong one, and is never compared, so it costs the challenge
+     * nothing: the link in the same email still finishes the sign-in.
      */
     private function withinTypedCodeBudget(Request $request, string $token, Closure $next): Response
     {
+        // A value the package turns away for its shape was never a guess at a code.
+        $code = $request->input('code');
+        if (! is_string($code) || mb_strlen($code) !== self::CODE_LENGTH) {
+            return $next($request);
+        }
+
         $attempt = TwoFactorAttempt::where('token', TwoFactorAttempt::tokenIndex($token))->first();
         $user = $attempt?->isValid() ? $attempt->getRelationValue('user') : null;
         $budget = app(TypedCodeBudget::class);
@@ -74,13 +87,24 @@ final class ProviderChallengePolicy
         }
 
         try {
-            if (! $budget->take($request, $user)) {
-                $request->merge(['code' => TypedCodeBudget::NEVER_A_CODE]);
-            }
-
-            return $next($request);
+            return $budget->take($request, $user) ? $next($request) : $this->wrongCode($request, $user, $attempt);
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * The package's own answer to a wrong code that leaves the challenge standing: its audit
+     * entry, status, body and redirect (TwoFactorController::failure()).
+     */
+    private function wrongCode(Request $request, User $user, TwoFactorAttempt $attempt): Response
+    {
+        app(AuthAuditLogger::class)->twoFactorLoginFailed($request, $user, $attempt, self::WRONG_CODE);
+
+        if ($request->expectsJson()) {
+            return response()->json(['success' => false, 'message' => self::WRONG_CODE], 422);
+        }
+
+        return redirect(config('bherila-auth.two_factor.login_url', '/login'))->withErrors(['code' => Translation::of(self::WRONG_CODE)]);
     }
 }

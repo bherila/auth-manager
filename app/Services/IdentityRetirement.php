@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Services;
 
 use BWH\Auth\OAuth\Session\RememberedProviderLogins;
+use BWH\AuthManager\Models\IdentityMerge;
 use BWH\AuthManager\Models\IdentityTombstone;
 use BWH\AuthManager\Models\IdentityTombstoneClient;
 use BWH\AuthManager\Models\OutboundMailMessage;
@@ -27,6 +28,12 @@ final class IdentityRetirement
         if (DB::transactionLevel() < 1) {
             throw new LogicException('Identity retirement requires a locked directory transaction.');
         }
+        // Accounts merged into this one are the same person: applications that still hold records
+        // under those subjects must delete them too (docs/identity-merges.md).
+        foreach (User::query()->where('merged_into_id', $locked->getKey())->orderBy('id')->lockForUpdate()->get() as $former) {
+            $this->retire($former);
+        }
+        IdentityMerge::query()->where('user_id', $locked->getKey())->delete();
         $now = now();
         $tombstone = IdentityTombstone::query()->create([
             'public_id' => (string) Str::uuid(),

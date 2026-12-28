@@ -67,7 +67,7 @@ final class DefaultAccessTest extends TestCase
         $default = $this->group('Everyone', true, $this->defaultClient);
         $ordinary = $this->group('Specialists', false, $this->otherClient);
 
-        $response = $this->actingAs($this->admin)->postJson('/api/admin/users', [
+        $response = $this->recentlySignedIn($this->admin)->postJson('/api/admin/users', [
             'name' => 'Synthetic Newcomer', 'email' => 'newcomer@example.test',
             'password' => 'synthetic-password-1', 'password_confirmation' => 'synthetic-password-1',
             'enabled' => false, 'client_ids' => [],

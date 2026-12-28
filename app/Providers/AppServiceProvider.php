@@ -42,6 +42,7 @@ use BWH\AuthManager\Support\DelegatedAccessApplications;
 use BWH\AuthManager\Support\DelegatedAccessKeys;
 use BWH\AuthManager\Support\Locales;
 use BWH\AuthManager\Support\Mount;
+use BWH\AuthManager\Support\OAuthConsentPage;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\StatefulGuard;
@@ -292,9 +293,6 @@ class AppServiceProvider extends ServiceProvider
         // Only presenting a credential records how the person authenticated. Login events
         // don't, because restoring a remember-me cookie fires them too.
         Event::listen(PasskeyLoginSucceeded::class, static function (PasskeyLoginSucceeded $event): void {
-            if ($event->user instanceof User) {
-                app(TypedCodeBudget::class)->restore($event->user);
-            }
             if ($event->user instanceof User && request()->hasSession()) {
                 AuthenticationContext::recordPasskey(request(), $event->user, $event->credential, $event->userVerified);
                 if ($event->userVerified) {
@@ -302,12 +300,20 @@ class AppServiceProvider extends ServiceProvider
                 }
                 app(FederationPolicy::class)->signedInLocally(request(), $event->user, SignInRule::FALLBACK_PASSKEY, $event->userVerified);
             }
-        });
-        Event::listen(TwoFactorLoginSucceeded::class, static function (TwoFactorLoginSucceeded $event): void {
+            // Last, and never able to interrupt: the evidence of this sign-in is already recorded.
             if ($event->user instanceof User) {
                 app(TypedCodeBudget::class)->restore($event->user);
             }
-            if (! $event->user instanceof User || ! request()->hasSession()) {
+        });
+        Event::listen(TwoFactorLoginSucceeded::class, static function (TwoFactorLoginSucceeded $event): void {
+            if (! $event->user instanceof User) {
+                return;
+            }
+            // Runs last, and can never interrupt: by then the evidence of this sign-in is recorded.
+            $allowance = static fn () => app(TypedCodeBudget::class)->restore($event->user);
+            if (! request()->hasSession()) {
+                $allowance();
+
                 return;
             }
 
@@ -344,6 +350,7 @@ class AppServiceProvider extends ServiceProvider
             if ($afterPassword && TrustedDevices::enabled() && request()->boolean('trust_device')) {
                 app(TrustedDevices::class)->trust(request(), $event->user);
             }
+            $allowance();
         });
 
         // Keys live under the private storage root, which the deploy excludes from its
@@ -365,10 +372,14 @@ class AppServiceProvider extends ServiceProvider
             : 'oauth.authorize');
         // The consent page shows each scope's description in the reader's language.
         View::composer(['bherila-auth::oauth.authorize', 'oauth.authorize'], static function (ViewContract $view): void {
-            $view->with('scopes', array_map(
+            $view->with('scopes', $scopes = array_map(
                 static fn (Scope $scope): Scope => new Scope($scope->id, __($scope->description)),
                 [...$view->getData()['scopes'] ?? []],
             ));
+            // The provider's own page says what was asked for and where the browser goes next.
+            if ($view->name() === 'oauth.authorize') {
+                $view->with('consentPage', app(OAuthConsentPage::class)->describe(request(), $view->getData()['client'] ?? null, array_values($scopes)));
+            }
         });
         // The admission invitation scope is Passport's only: it is not in the profile's catalog, so
         // it is never advertised, offered to a person or registered by a dynamic client, and

@@ -23,7 +23,7 @@ final class DirectoryTransfer
 {
     /** No session, live OAuth credential, recovery token or APP_KEY material is included. */
     public const COLUMNS = [
-        'users' => ['id', 'subject', 'name', 'email', 'email_verified_at', 'password', 'user_role', 'last_login_date', 'disabled_at', 'credential_version', 'deleted_at', 'created_at', 'updated_at', 'password_removed_at', 'locale'],
+        'users' => ['id', 'subject', 'name', 'email', 'email_verified_at', 'password', 'user_role', 'last_login_date', 'disabled_at', 'credential_version', 'deleted_at', 'created_at', 'updated_at', 'password_removed_at', 'locale', 'merged_into_id'],
         'oauth_clients' => ['id', 'owner_type', 'owner_id', 'name', 'secret', 'provider', 'redirect_uris', 'grant_types', 'revoked', 'dynamically_registered_at', 'last_used_at', 'scopes', 'created_at', 'updated_at'],
         'passkeys' => ['id', 'user_id', 'credential_id', 'credential_id_hash', 'public_key', 'counter', 'aaguid', 'name', 'transports', 'last_used_at', 'rp_id', 'backup_eligible', 'created_at', 'updated_at'],
         'oauth_client_grants' => ['oauth_client_id', 'subject', 'direct', 'created_at', 'updated_at'],
@@ -39,10 +39,12 @@ final class DirectoryTransfer
         'application_invite_allowances' => ['id', 'registered_application_id', 'subject', 'remaining', 'expires_at', 'issued_by', 'created_at', 'updated_at'],
         'application_invite_codes' => ['id', 'registered_application_id', 'code_hash', 'hint', 'label', 'owner', 'max_uses', 'uses', 'expires_at', 'revoked_at', 'revoked_by', 'created_by', 'payload', 'personal', 'allowance_subject', 'allowance_expires_at', 'allowance_settled_at', 'created_at', 'updated_at'],
         'application_invite_code_redemptions' => ['id', 'application_invite_code_id', 'user_id', 'redeemed_at'],
-        'access_invitations' => ['id', 'application', 'email', 'email_normalized', 'token_hash', 'pending_key', 'inviter_id', 'inviter_credential_version', 'access', 'expires_at', 'last_sent_at', 'link_handed_over', 'send_count', 'revoked_at', 'revoked_by', 'accepted_at', 'accepted_user_id', 'roles_status', 'roles_outcome', 'roles_request_id', 'roles_operation_id', 'roles_checked_at', 'requesting_client_id', 'invite_code_id', 'registration', 'allowance_subject', 'allowance_expires_at', 'allowance_settled_at', 'created_at', 'updated_at'],
+        'access_invitations' => ['id', 'application', 'email', 'email_normalized', 'token_hash', 'pending_key', 'inviter_id', 'inviter_credential_version', 'access', 'access_group_ids', 'groups_chosen_by', 'groups_chooser_credential_version', 'groups_outcome', 'expires_at', 'last_sent_at', 'link_handed_over', 'send_count', 'revoked_at', 'revoked_by', 'accepted_at', 'accepted_user_id', 'roles_status', 'roles_outcome', 'roles_request_id', 'roles_operation_id', 'roles_checked_at', 'requesting_client_id', 'invite_code_id', 'registration', 'allowance_subject', 'allowance_expires_at', 'allowance_settled_at', 'created_at', 'updated_at'],
         'identity_tombstones' => ['id', 'public_id', 'subject', 'provider_subject', 'tombstoned_at', 'purge_after', 'provider_purged_at', 'purge_reason', 'unacknowledged_clients', 'created_at', 'updated_at'],
         'identity_tombstone_clients' => ['id', 'identity_tombstone_id', 'oauth_client_id', 'oauth_client_name', 'acknowledged_at', 'created_at', 'updated_at'],
         ...FederationArchive::COLUMNS,
+        'identity_merges' => ['id', 'public_id', 'user_id', 'into_user_id', 'subject', 'into_subject', 'merged_by', 'merged_at', 'created_at', 'updated_at'],
+        'identity_merge_clients' => ['id', 'identity_merge_id', 'oauth_client_id', 'oauth_client_name', 'acknowledged_at', 'created_at', 'updated_at'],
     ];
 
     /** Boolean columns carried as '0' or '1', whichever form the driver returns. */
@@ -231,7 +233,7 @@ final class DirectoryTransfer
                 if ($name === 'users') {
                     // Derived here, never carried in the archive: the key is how this directory
                     // keeps one account per address (User::emailKey()).
-                    $rows = array_map(static fn (array $row): array => $row + ['email_key' => User::emailKey((string) $row['email'])], $rows);
+                    $rows = array_map(static fn (array $row): array => $row + ['email_key' => User::emailKey((string) $row['email']), 'mailbox_key' => User::mailboxKey((string) $row['email'])], $rows);
                 }
                 foreach (array_chunk($rows, 100) as $chunk) {
                     $db->table($this->table($name))->insert($chunk);
@@ -294,6 +296,9 @@ final class DirectoryTransfer
                 if ($name === 'users' && is_array($packed) && ! array_key_exists('locale', $packed)) {
                     $packed['locale'] = null; // Archives before languages.
                 }
+                if ($name === 'users' && is_array($packed) && ! array_key_exists('merged_into_id', $packed)) {
+                    $packed['merged_into_id'] = null; // Archives before merged accounts.
+                }
                 if (! is_array($packed) || array_keys($packed) !== $columns) {
                     throw new InvalidArgumentException('Directory archive has unexpected row fields.');
                 }
@@ -327,6 +332,9 @@ final class DirectoryTransfer
                 }
                 if ($name === 'application_admissions' && ($row['source'] === null || $row['source'] === '' || strlen($row['source']) > 32 || $row['admitted_at'] === null)) {
                     throw new InvalidArgumentException('Directory archive has an invalid application admission.');
+                }
+                if ($name === 'access_invitations') {
+                    $this->assertInvitationGroups($row, $payload['sequence_floors']['access_groups'] ?? null);
                 }
                 if ($name === 'users' && (! ctype_digit((string) $row['credential_version'])
                     || strlen((string) $row['credential_version']) > strlen((string) PHP_INT_MAX)
@@ -363,6 +371,27 @@ final class DirectoryTransfer
         $this->assertGroupNesting($tables['access_group_nestings']);
 
         return $tables;
+    }
+
+    /**
+     * An invitation names groups by id, and keeps the id of one deleted since. Such an id must be
+     * below the allocation floor, so no group created later can take it and gain the person.
+     *
+     * @param  array<string, string|null>  $row
+     */
+    private function assertInvitationGroups(array $row, mixed $floor): void
+    {
+        $decode = static fn (?string $json): mixed => $json === null ? [] : json_decode($json, true, 8);
+        $ids = $decode($row['access_group_ids']);
+        $outcomes = $decode($row['groups_outcome']);
+        $valid = is_array($ids) && array_is_list($ids)
+            && array_filter($ids, static fn (mixed $id): bool => ! is_int($id) || $id < 1 || ! is_int($floor) || $id >= $floor) === []
+            && is_array($outcomes) && array_is_list($outcomes)
+            && array_filter($outcomes, static fn (mixed $group): bool => ! is_array($group) || ! is_int($group['id'] ?? null) || ! is_string($group['outcome'] ?? null)) === []
+            && ($row['groups_chooser_credential_version'] === null || ctype_digit($row['groups_chooser_credential_version']));
+        if (! $valid) {
+            throw new InvalidArgumentException('Directory archive has invalid access groups on an invitation.');
+        }
     }
 
     /**
@@ -492,12 +521,15 @@ final class DirectoryTransfer
             'application_invite_allowances' => ['registered_application_id' => 'registered_applications', 'subject' => 'users', 'issued_by' => 'users'],
             'application_invite_codes' => ['registered_application_id' => 'registered_applications', 'owner' => 'users', 'revoked_by' => 'users', 'created_by' => 'users', 'allowance_subject' => 'users'],
             'application_invite_code_redemptions' => ['application_invite_code_id' => 'application_invite_codes', 'user_id' => 'users'],
-            'access_invitations' => ['inviter_id' => 'users', 'revoked_by' => 'users', 'accepted_user_id' => 'users', 'requesting_client_id' => 'oauth_clients', 'invite_code_id' => 'application_invite_codes', 'allowance_subject' => 'users'],
+            'access_invitations' => ['inviter_id' => 'users', 'groups_chosen_by' => 'users', 'revoked_by' => 'users', 'accepted_user_id' => 'users', 'requesting_client_id' => 'oauth_clients', 'invite_code_id' => 'application_invite_codes', 'allowance_subject' => 'users'],
             'identity_tombstone_clients' => ['identity_tombstone_id' => 'identity_tombstones'],
             'sign_in_rules' => ['identity_provider_id' => 'identity_providers'],
             'sign_in_rule_domains' => ['sign_in_rule_id' => 'sign_in_rules'],
             'linked_identities' => ['identity_provider_id' => 'identity_providers', 'user_id' => 'users'],
             'emergency_access_designations' => ['user_id' => 'users', 'designated_by' => 'users'],
+            'users' => ['merged_into_id' => 'users'],
+            'identity_merges' => ['user_id' => 'users', 'into_user_id' => 'users'],
+            'identity_merge_clients' => ['identity_merge_id' => 'identity_merges'],
         ];
         foreach ($references as $table => $columns) {
             foreach ($tables[$table] as $row) {

@@ -6,6 +6,7 @@ use BWH\AuthManager\Http\Controllers\Concerns\ReadsApplicationRequests;
 use BWH\AuthManager\Http\Middleware\AuthenticateApplicationInvitationRequest;
 use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\OutboundMailMessage;
+use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\InviteAuthority;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
 use BWH\AuthManager\Services\Invitations\ApplicationInvitationRefused;
@@ -79,8 +80,8 @@ class ApplicationInvitationController extends Controller
     }
 
     /**
-     * One of the calling client's own invitations as it stands now, with what the mail provider
-     * last said about its newest email. Changes nothing.
+     * One of the calling client's own invitations as it stands now, with who accepted it and what
+     * the mail provider last said about its newest email. Changes nothing.
      */
     public function show(Request $request, string $invitation): JsonResponse
     {
@@ -92,6 +93,7 @@ class ApplicationInvitationController extends Controller
             'id' => $found->getKey(),
             'status' => $found->status(),
             'expires_at' => self::time($found->expires_at),
+            'accepted_by' => self::acceptedBy($found),
             'delivery' => self::delivery($found->latestMail),
         ]]);
     }
@@ -153,6 +155,17 @@ class ApplicationInvitationController extends Controller
             'bounce_type' => $bounced ? $mail->bounce_type : null,
             'at' => self::time($mail->state_changed_at),
         ];
+    }
+
+    /**
+     * The provider subject of the account that accepted, the `sub` the application sees when that
+     * person signs in; null while nobody has, or once the account is deleted.
+     */
+    private static function acceptedBy(AccessInvitation $invitation): ?string
+    {
+        return $invitation->status() === AccessInvitation::STATUS_ACCEPTED && $invitation->accepted_user_id !== null
+            ? User::query()->find($invitation->accepted_user_id)?->providerSubject()
+            : null;
     }
 
     private static function time(CarbonInterface $time): string
