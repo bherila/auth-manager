@@ -18,9 +18,13 @@ final class AccountSettingsService
 {
     public function __construct(private readonly OAuthTokenRevocationService $tokens) {}
 
-    public function changePassword(Request $request, ?string $currentPassword, string $password): void
+    /**
+     * @return User|null the person as saved, when an emailed code stood in for a password they had
+     *                   forgotten; null for every other change
+     */
+    public function changePassword(Request $request, ?string $currentPassword, string $password): ?User
     {
-        DB::transaction(function () use ($request, $currentPassword, $password): void {
+        return DB::transaction(function () use ($request, $currentPassword, $password): ?User {
             // Recheck under the same lock as credential rotation: an administrator
             // may have disabled the account or reset its password since middleware.
             $user = User::query()->lockForUpdate()->findOrFail($request->user()->getAuthIdentifier());
@@ -36,6 +40,8 @@ final class AccountSettingsService
                 throw ValidationException::withMessages(['password' => __('Choose a different password.')]);
             }
             $this->rotate($request, $user, $password, $method, 'self_password_changed');
+
+            return $method === 'email_code' ? $user : null;
         });
     }
 

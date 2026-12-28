@@ -51,8 +51,8 @@ client mapped to an enabled registered application. The reset form and email
 carry only that identifier, including when the email opens in a new browser.
 Recovery reached from an existing authorization request also captures its client
 only when the callback is registered and the intended URL is this provider's
-authorization endpoint. Completing the reset still creates no session and requires
-ordinary sign-in with its configured second factor. After sign-in,
+authorization endpoint. Completing the reset signs in that browser as an emailed code
+alone would, and may [offer a passkey](account-security.md#after-a-forgotten-password). Then
 `GET /sign-in-return?client_id=...` rechecks the current client, application and
 user grant, then opens the registry's trusted launch URL. Configure that URL as
 the application's SSO entry point so it starts fresh state/PKCE and establishes

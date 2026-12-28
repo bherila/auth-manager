@@ -1,4 +1,4 @@
-import { isAbortError } from 'bwh-auth';
+import { FreshSignInRequiredError, isAbortError, PasswordConfirmationRequiredError } from 'bwh-auth';
 
 import { t } from '../lib/i18n.ts';
 
@@ -39,6 +39,19 @@ export function mapPasskeyError(error: unknown): string {
   if (message.includes('csrf') || message.includes('419')) return sessionMessage();
 
   return t("We couldn't verify that passkey. Try again, or sign in with your email below.");
+}
+
+/** The same for adding one, where the page always leaves a way on without it. */
+export function mapPasskeyAddError(error: unknown): string {
+  if (isPasskeyCancellation(error)) return t('No passkey was added. The request was cancelled or timed out.');
+  if (error instanceof FreshSignInRequiredError || error instanceof PasswordConfirmationRequiredError) {
+    return t("It's been a while since you signed in. Continue without a passkey, and add one later in Account and security.");
+  }
+  if (error instanceof TypeError) return connectionMessage();
+  const message = messageOf(error).toLowerCase();
+  if (message.includes('csrf') || message.includes('419')) return sessionMessage();
+
+  return t("We couldn't add a passkey. Try again, or continue without one.");
 }
 
 /** Whether a failure means this code takes no more attempts: only a new one can continue. */
