@@ -227,16 +227,16 @@
         },
         {
             "name": "bherila/ui",
-            "version": "v0.3.0",
+            "version": "v0.3.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/ui.git",
-                "reference": "b94d0c183cafae3b5cce015686a03d955db2fcbf"
+                "reference": "792bb89f1fb96897529fda8d6f8fba5d2e1d27e2"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bherila/ui/zipball/b94d0c183cafae3b5cce015686a03d955db2fcbf",
-                "reference": "b94d0c183cafae3b5cce015686a03d955db2fcbf",
+                "url": "https://api.github.com/repos/bherila/ui/zipball/792bb89f1fb96897529fda8d6f8fba5d2e1d27e2",
+                "reference": "792bb89f1fb96897529fda8d6f8fba5d2e1d27e2",
                 "shasum": ""
             },
             "require": {
@@ -271,8 +271,8 @@
                 "issues": "https://github.com/bherila/ui/issues",
                 "source": "https://github.com/bherila/ui"
             },
-            "time": "2026-12-26T01:30:06+00:00",
-            "published-time": "2026-12-27T19:15:43+00:00"
+            "time": "2026-12-28T07:21:23+00:00",
+            "published-time": "2026-12-28T07:58:54+00:00"
         },
         {
             "name": "brick/math",
