@@ -46,6 +46,9 @@ return [
     // Embedded, the proxies are the host's.
     'trusted_proxies' => [
         'apply' => ! $embedded,
+        'trusted' => env('TRUSTED_PROXIES', 'cloudflare'),
+        // Null uses the ranges shipped with the package.
+        'cloudflare' => null,
     ],
 
     'audit' => [
