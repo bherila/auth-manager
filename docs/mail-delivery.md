@@ -1,6 +1,6 @@
 # Mail delivery and bounces
 
-The provider sends seven kinds of email itself, synchronously, on the default mailer:
+The provider sends eight kinds of email itself, synchronously, on the default mailer:
 
 | Kind | Sent by | About |
 |---|---|---|
@@ -11,6 +11,7 @@ The provider sends seven kinds of email itself, synchronously, on the default ma
 | `impersonation_notice` | the notice that an administrator started a [view as](impersonation.md) session | the account |
 | `suspicious_sign_in_notice` | the notice after a person reported an emailed sign-in code ([account security](account-security.md)) | the account |
 | `automatic_link_notice` | the notice that a Google Workspace identity was linked to the account at its first sign-in ([automatic linking](federation.md#automatic-linking)) | the account |
+| `passkey_added_notice` | the notice that a passkey was added ([account security](account-security.md#passkeys-and-return-destinations)) | the account |
 
 Every one a transport accepts is recorded in `outbound_mail_messages`, so the mail provider can
 later say whether it arrived. Nothing else about sending changes: a send the transport refuses is
@@ -255,7 +256,7 @@ configuration-set event publishing (`eventType`).
   email bounced shows **Bounced**, hard or soft, with the sanitized reason, and one reported as spam
   shows **Reported as spam**. **Send again with a new link** sends a new message, which replaces it.
 - **Accounts.** A hard bounce of mail about the account's own address (`email_proof`,
-  `password_reset_confirmation`, `impersonation_notice`, `suspicious_sign_in_notice`, `automatic_link_notice`, and the sign-in library's kinds, an emailed
+  `password_reset_confirmation`, `impersonation_notice`, `suspicious_sign_in_notice`, `automatic_link_notice`, `passkey_added_notice`, and the sign-in library's kinds, an emailed
   `sign_in_code` above all) flags the account (`users.email_bounced_at`) if it still has the
   address the message went to. The People and groups page shows **Mail bounced** on the person, with the reason. The flag clears when the
   address changes, when the person proves the address (a confirmation link, an emailed sign-in code,

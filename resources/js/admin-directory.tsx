@@ -63,11 +63,10 @@ function DirectoryAdminPage() {
   const newPersonDraft = useRef<(() => NewPersonDraft | null) | null>(null);
   const [message, setMessage] = useState<string | null>(() => draft === null ? null : t('You signed in again. What you had typed is still here: save it to finish.'));
 
-  // The forms now hold their own edits. Drop the initial values after the selected
-  // person loads so reopening their detail cannot bring discarded changes back.
-  useEffect(() => {
-    if (draft !== null && (query.subject === null || selected !== null)) setDraft(null);
-  }, [draft, query.subject, selected]);
+  /** Once a person's draft is back in their form, opening them again shows what is saved. */
+  const forgetPersonDraft = useCallback((): void => {
+    setDraft((current) => (current === null ? null : { ...current, person: undefined }));
+  }, []);
 
   /** Keep what is unsaved in this tab while the administrator signs in again. Never a password. */
   function stageDraft(): void {
@@ -253,7 +252,7 @@ function DirectoryAdminPage() {
             {selected !== null ? (
               <PersonDetail key={selected.id} user={selected} clients={data.clients} groups={groups}
                 passwordResetAvailable={data.password_reset_available} tab={personTab} onTab={setPersonTab} onBack={() => void confirmDiscard().then((discard) => { if (discard) { open(null); focusAfterRender(`person-${selected.id}`); } })}
-                draft={draft?.person} draftSource={personDraft} onChanged={changed} onError={reportError} />
+                draft={draft?.person} onDraftRestored={forgetPersonDraft} draftSource={personDraft} onChanged={changed} onError={reportError} />
             ) : (
               <p className="text-muted-foreground border-border rounded-md border border-dashed p-8 text-center text-sm">
                 {t('Choose a person to see their sign-in, applications and groups.')}

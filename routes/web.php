@@ -33,6 +33,7 @@ use BWH\AuthManager\Http\Controllers\LoginController;
 use BWH\AuthManager\Http\Controllers\MailDeliveryController;
 use BWH\AuthManager\Http\Controllers\ManagementController;
 use BWH\AuthManager\Http\Controllers\OAuthUserController;
+use BWH\AuthManager\Http\Controllers\PasskeyOfferController;
 use BWH\AuthManager\Http\Controllers\PasswordResetController;
 use BWH\AuthManager\Http\Controllers\SignInAgainController;
 use BWH\AuthManager\Http\Controllers\SignUpController;
@@ -89,6 +90,8 @@ Route::post('/logout', function (Request $request) {
 Route::middleware([Authenticate::class, RequireActiveUser::class])->group(function (): void {
     Route::get('/applications', HomeController::class)->name('applications');
     Route::get('/sign-in-return', ApplicationSignInReturnController::class)->name('sign-in-return');
+    // Offered once after a forgotten password was replaced (docs/account-security.md).
+    Route::get('/passkey-offer', PasskeyOfferController::class)->name('passkey-offer');
     Route::get('/settings', [AccountSettingsController::class, 'show'])->name('settings.account');
     Route::post('/settings/password/verify', [AccountSettingsController::class, 'verifyPasswordChange'])->middleware('throttle:5,1,auth-manager.settings.password.verify')->name('settings.password.verify');
     Route::delete('/settings/password', [AccountSettingsController::class, 'removePassword'])->middleware('throttle:5,1,auth-manager.settings.password.remove')->name('settings.password.remove');

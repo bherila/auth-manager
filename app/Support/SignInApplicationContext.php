@@ -49,7 +49,7 @@ final readonly class SignInApplicationContext
     /** Where a completed sign-in lands when nothing asked to be returned to. */
     public function landingUrl(Request $request): string
     {
-        $clientId = $this->pending($request);
+        $clientId = $this->clientId($request);
 
         return $clientId === null
             ? route('auth-manager.home', absolute: false)
@@ -59,7 +59,7 @@ final readonly class SignInApplicationContext
     /** The registered application this sign-in was started for, while the context lasts. */
     public function application(Request $request): ?RegisteredApplication
     {
-        $clientId = $this->pending($request);
+        $clientId = $this->clientId($request);
 
         return $clientId === null ? null : $this->returns->application($clientId);
     }
@@ -69,7 +69,8 @@ final readonly class SignInApplicationContext
         $request->session()->forget(self::SESSION_KEY);
     }
 
-    private function pending(Request $request): ?string
+    /** Its client identifier, while the context lasts. */
+    public function clientId(Request $request): ?string
     {
         if (! $request->hasSession()) {
             return null;

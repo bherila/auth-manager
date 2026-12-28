@@ -51,6 +51,8 @@ interface PersonDetailProps extends Outcome {
   onBack: () => void;
   /** What was unsaved before a sign-in again; used only when it is this person's. */
   draft?: PersonDraft;
+  /** The draft is in the form now, so the page must not offer it again. */
+  onDraftRestored?: () => void;
   draftSource?: DraftSource<PersonDraft>;
 }
 
@@ -75,7 +77,7 @@ function Unsaved() {
  * unregistered clients) are staged and saved together with Apply; buttons that name an
  * action, such as Set password or Delete account, act at once after any confirmation.
  */
-export function PersonDetail({ user, clients, groups, passwordResetAvailable, tab, onTab, onBack, onChanged, onError, draft, draftSource }: PersonDetailProps) {
+export function PersonDetail({ user, clients, groups, passwordResetAvailable, tab, onTab, onBack, onChanged, onError, draft, onDraftRestored, draftSource }: PersonDetailProps) {
   // Only this person's own draft, and only the address and access they had staged.
   const restored = draft?.userId === user.id ? draft : undefined;
   const [name, setName] = useState(user.name);
@@ -91,6 +93,11 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
   const unregistered = clients.filter((client) => client.application_key === null);
   const heading = useRef<HTMLHeadingElement>(null);
   const key = `person-${user.id}`;
+
+  const wasRestored = restored !== undefined;
+  useEffect(() => {
+    if (wasRestored) onDraftRestored?.();
+  }, [wasRestored, onDraftRestored]);
 
   useEffect(() => setName(user.name), [user.name]);
   const shownEmail = useRef(user.email);
@@ -203,18 +210,19 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
 
   const isAdministrator = user.roles.includes('admin');
   const pending = stagedCount(staged);
-  useUnsavedChanges(leaving ? 0 : pending);
+  const emailChanged = email !== user.email ? 1 : 0;
+  useUnsavedChanges(leaving ? 0 : pending + emailChanged);
   useEffect(() => {
     if (!draftSource) return undefined;
     draftSource.current = () => {
-      if (email === user.email && pending === 0) return null;
+      if (emailChanged === 0 && pending === 0) return null;
       flushSync(() => setLeaving(true));
 
       return { userId: user.id, email, groups: staged.groups, clients: staged.clients };
     };
 
     return () => { draftSource.current = null; };
-  }, [draftSource, email, pending, staged, user.id, user.email]);
+  }, [draftSource, email, emailChanged, pending, staged, user.id]);
   const ids = (id: PersonTab) => tabIds(key, id);
 
   return (

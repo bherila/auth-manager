@@ -37,11 +37,16 @@ class VerifiedPasswordChangeTest extends TestCase
         $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $token, 'code' => $code])
             ->assertOk()->assertJsonPath('redirect', route('auth-manager.settings.account'));
         $this->get('/settings')->assertOk()->assertSee('data-verified="email_code"', false);
-        $this->putJson('/settings/password', self::CHANGE)->assertOk();
-        $this->assertGuest();
+        $signedInAt = session(AuthenticationContext::SESSION_KEY.'.auth_time');
+        $this->travel(60)->seconds();
+        $this->putJson('/settings/password', self::CHANGE)->assertOk()->assertJsonPath('redirect', route('auth-manager.passkey-offer'));
+        // Still signed in here, with the code's own time, and nothing left to change the password with.
+        $this->assertAuthenticatedAs($user);
+        $this->assertSame($signedInAt, session(AuthenticationContext::SESSION_KEY.'.auth_time'));
+        $this->get('/passkey-offer')->assertOk();
         $this->assertTrue(Hash::check(self::CHANGE['password'], $user->fresh()->password));
         $this->assertDatabaseHas('auth_audit_log', ['event' => 'self_password_changed', 'auth_method' => 'email_code']);
-        $this->putJson('/settings/password', self::CHANGE)->assertUnauthorized();
+        $this->putJson('/settings/password', self::CHANGE)->assertUnprocessable();
     }
 
     public function test_only_recent_user_verified_local_passkey_qualifies_and_explicit_wrong_password_is_rejected(): void
@@ -54,7 +59,8 @@ class VerifiedPasswordChangeTest extends TestCase
         $this->get('/settings')->assertSee('data-verified="passkey"', false);
         $this->putJson('/settings/password', self::CHANGE + ['current_password' => 'wrong'])->assertUnprocessable();
         $this->putJson('/settings/password', ['password' => 'old-example-password', 'password_confirmation' => 'old-example-password'])->assertJsonValidationErrors('password');
-        $this->putJson('/settings/password', self::CHANGE)->assertOk();
+        $this->putJson('/settings/password', self::CHANGE)->assertOk()->assertJsonMissingPath('redirect');
+        $this->assertGuest();
         $this->assertDatabaseHas('auth_audit_log', ['event' => 'self_password_changed', 'auth_method' => 'passkey']);
     }
 

@@ -40,6 +40,17 @@ return [
         'drop_tables_on_rollback' => false,
     ],
 
+    // Rate limits, login throttling and audit rows key on the client address. Every standalone
+    // deployment sits behind Cloudflare and its origin also answers direct connections, so a
+    // forwarded address counts only from Cloudflare (TRUSTED_PROXIES, default "cloudflare").
+    // Embedded, the proxies are the host's.
+    'trusted_proxies' => [
+        'apply' => ! $embedded,
+        'trusted' => env('TRUSTED_PROXIES', 'cloudflare'),
+        // Null uses the ranges shipped with the package.
+        'cloudflare' => null,
+    ],
+
     'audit' => [
         'driver' => env('BHERILA_AUTH_AUDIT_DRIVER', 'database'),
         'table' => 'auth_audit_log',
@@ -214,6 +225,10 @@ return [
             'policy_notice' => 'Your current permissions still apply to every request.',
             'approve_label' => 'Authorize',
             'deny_label' => 'Cancel',
+            // Granting less than an application asked for stays off.
+            'choose_access' => false,
+            'choose_access_heading' => 'What may :client do?',
+            'everything_label' => 'Everything it asked for',
             'ungrouped_label' => 'Other permissions',
             'sensitive_notice' => 'These permissions allow sensitive actions. Only approve them if you need them.',
         ],
