@@ -1443,6 +1443,7 @@
   "The password must use at most 72 UTF-8 bytes.": "密码最多为 72 个 UTF-8 字节。",
   "The password of :name was reset and existing sessions and tokens were revoked.": ":name 的密码已重置，现有会话和令牌已撤销。",
   "The payload is too large.": "内容过大。",
+  "The payload must be an object with named members.": "内容必须是带有命名成员的对象。",
   "The person can sign in to the application; give them access above.": "此人可以登录该应用；请在上方授予访问权限。",
   "The primary domain in the Google Admin console, in lower case. Only accounts of this Workspace can sign in.": "Google 管理控制台中的主域名，使用小写字母。只有此 Workspace 的账号可以登录。",
   "The provider account was created. A link to confirm their address was emailed to :email.": "提供方账号已创建。已向 :email 发送用于确认邮箱的链接。",

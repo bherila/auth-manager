@@ -64,6 +64,19 @@ class ApplicationInviteCodeTest extends TestCase
         $this->assertDatabaseHas('auth_audit_log', ['event' => InviteCodes::EVENT_CREATED, 'acting_user_id' => $this->admin->id]);
     }
 
+    public function test_a_payload_that_would_be_returned_as_a_list_is_refused(): void
+    {
+        foreach ([[1], ['0' => 'a', '1' => 'b'], (object) ['0' => 'a']] as $payload) {
+            $this->actingAs($this->admin)->postJson(self::CODES, ['max_uses' => 1, 'payload' => $payload])
+                ->assertUnprocessable()->assertJsonValidationErrors(['payload' => 'The payload must be an object with named members.']);
+        }
+        $this->assertSame(0, ApplicationInviteCode::query()->count());
+        // Other numbers as keys stay an object, and clients accept an empty payload.
+        foreach ([(object) ['7' => 'a'], (object) [], null] as $payload) {
+            $this->actingAs($this->admin)->postJson(self::CODES, ['max_uses' => 1, 'payload' => $payload])->assertCreated();
+        }
+    }
+
     public function test_chosen_codes_are_validated_and_unique(): void
     {
         $this->actingAs($this->admin)->postJson(self::CODES, ['code' => 'spring-2027', 'max_uses' => 5])->assertCreated()->assertJsonPath('created_code', 'spring-2027');

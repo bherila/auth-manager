@@ -345,7 +345,8 @@ the provider's daily per-recipient limit.
 - **Personal links** are codes a person makes through the application to invite one other. Those do
   spend their allowance: see [Personal links](application-invitations.md#personal-links). An
   administrator sees them here after the application's own codes, and can revoke them.
-- **Payload.** Up to 2 KB of JSON the application chooses (a season, a practice), opaque to the
+- **Payload.** A JSON object of up to 2 KB that the application chooses (a season, a practice),
+  with named members (a list, or an object with keys 0, 1 and so on, is refused), opaque to the
   provider and returned with each admission and redemption the code made, so the application needs
   no side table.
 

@@ -68,6 +68,11 @@ class InviteCodes
         if (preg_match(ApplicationInviteCode::PATTERN, $normalized) !== 1) {
             throw ValidationException::withMessages(['code' => __('A code is 6 to 32 letters and digits; dashes and spaces are ignored.')]);
         }
+        // An object with keys 0, 1, … would be stored and returned as a list, which clients refuse.
+        // They read an empty one as an empty object.
+        if ($payload !== null && $payload !== [] && array_is_list($payload)) {
+            throw ValidationException::withMessages(['payload' => __('The payload must be an object with named members.')]);
+        }
         if ($payload !== null && strlen((string) json_encode($payload)) > self::MAX_PAYLOAD_BYTES) {
             throw ValidationException::withMessages(['payload' => __('The payload is too large.')]);
         }
