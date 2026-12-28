@@ -313,11 +313,13 @@ class AppServiceProvider extends ServiceProvider
 
             app(FederationPolicy::class)->signedInLocally(request(), $event->user, SignInRule::FALLBACK_EMAIL_CODE);
             $afterPassword = request()->session()->get(LoginController::PASSWORD_CHALLENGE_SESSION_KEY.'.token') === (string) $event->attempt->getAttribute('token');
+            // After a reset, the link and the code both came from the mailbox: one factor, not two.
+            $twoFactors = $afterPassword && request()->session()->get(LoginController::PASSWORD_CHALLENGE_SESSION_KEY.'.recovery') !== true;
             AuthenticationContext::record(
                 request(),
                 $event->user,
-                $afterPassword ? ['pwd', 'otp', 'mfa'] : ['otp'],
-                $afterPassword ? AuthenticationRequirement::ACR_MFA : AuthenticationRequirement::ACR_SINGLE,
+                $twoFactors ? ['pwd', 'otp', 'mfa'] : ['otp'],
+                $twoFactors ? AuthenticationRequirement::ACR_MFA : AuthenticationRequirement::ACR_SINGLE,
             );
             // The emailed link finishes with a redirect, not the JSON response the passkey
             // middleware recognizes, so the account-bound sign-in proof (the recent sign-in a

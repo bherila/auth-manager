@@ -1021,6 +1021,7 @@
   "Password removed. Sign in with a passkey or an emailed code.": "Mot de passe supprimé. Connectez-vous avec une clé d’accès ou un code reçu par e-mail.",
   "Password reset completed": "Réinitialisation du mot de passe terminée",
   "Password reset requested": "Réinitialisation du mot de passe demandée",
+  "Password reset. Enter the emailed code to finish signing in.": "Mot de passe réinitialisé. Saisissez le code reçu par e-mail pour terminer la connexion.",
   "Password reset. You're signed in.": "Mot de passe réinitialisé. Vous êtes connecté.",
   "Password sign-in is off. Setting a password will turn it back on.": "La connexion par mot de passe est désactivée. Définir un mot de passe la réactivera.",
   "Password, then an email code": "Mot de passe, puis code par e-mail",

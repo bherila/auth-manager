@@ -43,15 +43,6 @@ final class PasskeyOfferTest extends TestCase
         $this->postJson('/api/passkeys/register/options')->assertOk()->assertJsonStructure(['challenge']);
     }
 
-    public function test_the_offered_passkey_can_be_added_where_trusted_browsers_ask_for_more_than_a_password(): void
-    {
-        config(['auth-manager.sign_in.code_after_password' => true, 'auth-manager.sign_in.trusted_devices' => true]);
-
-        $this->reset($this->person())->assertRedirect('/passkey-offer');
-
-        $this->postJson('/api/passkeys/register/options')->assertOk();
-    }
-
     public function test_someone_with_a_passkey_goes_straight_on(): void
     {
         $user = $this->person();

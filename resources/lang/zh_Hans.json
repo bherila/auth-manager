@@ -1021,6 +1021,7 @@
   "Password removed. Sign in with a passkey or an emailed code.": "密码已移除。请使用通行密钥或邮件验证码登录。",
   "Password reset completed": "完成了密码重置",
   "Password reset requested": "申请了密码重置",
+  "Password reset. Enter the emailed code to finish signing in.": "密码已重置。请输入邮件中的验证码以完成登录。",
   "Password reset. You're signed in.": "密码已重置，你已登录。",
   "Password sign-in is off. Setting a password will turn it back on.": "密码登录已关闭。设置密码后会重新开启。",
   "Password, then an email code": "密码，然后是邮件验证码",

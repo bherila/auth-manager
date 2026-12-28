@@ -169,10 +169,10 @@ request is limited by these settings: `urn:auth-manager:acr:mfa` takes only a pa
 code after the password is on, `urn:auth-manager:amr:pwd` is refused while that code is required, and
 `urn:auth-manager:amr:otp` needs one of the two code settings.
 
-A completed reset signs in the browser that completed it, without the code an instance
-requires after a password: the link has just proved the same mailbox. That session reports
-one factor, so an application that asks for `urn:auth-manager:acr:mfa` still gets the code or
-a passkey. See [After a forgotten password](account-security.md#after-a-forgotten-password).
+A completed reset signs in the browser that completed it. Where an instance requires a code
+after a password, the reset emails one, and the person is signed in once it is entered. Either
+way the session reports one factor, because the link and the code prove the same mailbox, so an
+application that asks for `urn:auth-manager:acr:mfa` still asks for more. See [After a forgotten password](account-security.md#after-a-forgotten-password).
 The reset also ends every earlier session, remember-me cookie and OAuth credential for that
 account. Links expire after 60 minutes and
 use `BHERILA_AUTH_PASSWORD_RESET_URL`, which defaults to `APP_URL`, so check that

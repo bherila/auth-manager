@@ -7,7 +7,6 @@ use BWH\Auth\Contracts\LocalCredentialPolicy;
 use BWH\Auth\Mail\PasswordResetConfirmationMail;
 use BWH\Auth\Mail\PasswordResetNoticeMail;
 use BWH\Auth\Models\TwoFactorAttempt;
-use BWH\Auth\OAuth\AuthenticationRequirement;
 use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\EmailProof;
@@ -168,11 +167,8 @@ final class PasswordResetController
         $this->sendQuietly($resetUser, new PasswordResetNoticeMail($resetUser, (string) config('app.name')));
         event(new PasswordReset($resetUser));
 
-        // The link proves the mailbox, as an emailed code alone does, so it signs in as one.
         $clientId = $this->returns->clientId($request);
-        $next = $this->signIn->begin($request, $resetUser, [
-            'auth_time' => now()->getTimestamp(), 'amr' => ['otp'], 'acr' => AuthenticationRequirement::ACR_SINGLE,
-        ], $clientId);
+        $next = $this->signIn->afterReset($request, $resetUser, $clientId);
         if ($next !== null) {
             return redirect()->to($next);
         }

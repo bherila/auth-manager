@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use BWH\Auth\Mail\PasswordResetConfirmationMail;
+use BWH\Auth\Mail\TwoFactorLoginMail;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
@@ -49,7 +50,11 @@ final class ApplicationRecoveryReturnTest extends TestCase
         $token = basename(parse_url($mail->resetUrl, PHP_URL_PATH));
         $this->post('/reset-password', ['email' => $user->email, 'token' => $token,
             'password' => self::PASSWORD, 'password_confirmation' => self::PASSWORD, 'client_id' => $query['client_id']])
-            ->assertRedirect('/passkey-offer');
+            ->assertRedirect('/login');
+        $this->assertGuest();
+        $challenge = Mail::sent(TwoFactorLoginMail::class)->sole()->attempt;
+        $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $challenge->token, 'code' => $challenge->code])
+            ->assertOk()->assertJsonPath('redirect', route('auth-manager.passkey-offer'));
         $this->assertAuthenticatedAs($user);
         $destination = route('auth-manager.sign-in-return', ['client_id' => $client->id]);
         $this->get('/passkey-offer')->assertOk()
