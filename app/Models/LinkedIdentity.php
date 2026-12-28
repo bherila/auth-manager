@@ -49,6 +49,8 @@ class LinkedIdentity extends Model
 
     public const RETIRED_ACCOUNT_DELETED = 'account_deleted';
 
+    public const RETIRED_ACCOUNT_MERGED = 'account_merged';
+
     public const RETIRED_PROVIDER_DELETED = 'provider_deleted';
 
     /** Bounded at storage and refused beyond, never truncated. */

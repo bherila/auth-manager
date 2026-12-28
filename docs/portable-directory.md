@@ -46,7 +46,10 @@ first-party. `historical_client_owners` reports these preserved references.
 
 ## Protect the material
 
-Archive version 13 carries the [access groups an invitation gives](access-groups.md#joining-by-invitation),
+Archive version 14 carries [merged accounts](identity-merges.md) and which applications have
+confirmed them; an older archive has none.
+
+Version 13 carries the [access groups an invitation gives](access-groups.md#joining-by-invitation),
 who chose them and what became of each. A version 12 archive imports with none. An invitation that
 names a group id not yet allocated is refused, since a later group could take that id.
 

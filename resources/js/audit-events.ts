@@ -66,6 +66,8 @@ const EVENT_LABELS: Record<string, string> = {
   federation_fallback_sign_in: t('Federation fallback sign in'),
   federation_first_passkey_added: t('Federation first passkey added'),
   identity_copied_in: t('Identity copied in'),
+  identity_merged: t('Account merged into this one'),
+  identity_merged_into: t('Merged into another account'),
   identity_provider_created: t('Identity provider created'),
   identity_provider_deleted: t('Identity provider deleted'),
   identity_provider_updated: t('Identity provider updated'),

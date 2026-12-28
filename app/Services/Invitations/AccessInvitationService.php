@@ -562,12 +562,18 @@ final class AccessInvitationService
         if ($lock) {
             $query->lockForUpdate();
         }
-        $matches = User::holdingEmail($query, $invitation->email_normalized);
+        $matches = User::holdingEmail(clone $query, $invitation->email_normalized);
         if ($matches->count() > 1) {
             throw new InvitationUnavailable('ambiguous_account');
         }
 
-        return $matches->first();
+        // None holds it: another spelling of someone's mailbox. Merged: the account that was kept.
+        $account = $matches->first();
+        if ($account === null && count(User::mailboxHolders(clone $query, $invitation->email_normalized)) > 1) {
+            throw new InvitationUnavailable('ambiguous_account');
+        }
+
+        return $account === null || $account->isMerged() ? User::reachedBy($query, $invitation->email_normalized) : $account;
     }
 
     /**

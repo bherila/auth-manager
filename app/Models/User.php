@@ -29,7 +29,7 @@ use Laravel\Passport\HasApiTokens;
 use RuntimeException;
 
 #[Fillable(['name', 'email', 'password', 'user_role', 'disabled_at', 'last_login_date'])]
-#[Hidden(['password', 'password_removed_at', 'remember_token', 'is_test_login', 'test_login_expires_at', 'email_key'])]
+#[Hidden(['password', 'password_removed_at', 'remember_token', 'is_test_login', 'test_login_expires_at', 'email_key', 'mailbox_key', 'merged_into_id'])]
 #[UseFactory(UserFactory::class)]
 class User extends Authenticatable implements HasLocalePreference, OAuthenticatable
 {
@@ -72,6 +72,7 @@ class User extends Authenticatable implements HasLocalePreference, OAuthenticata
             // On every save, so a key the previous release left missing or stale is repaired.
             if (array_key_exists('email', $user->attributes)) {
                 $user->attributes['email_key'] = self::emailKey((string) $user->attributes['email']);
+                $user->attributes['mailbox_key'] = self::mailboxKey((string) $user->attributes['email']);
             }
         });
 
@@ -107,6 +108,65 @@ class User extends Authenticatable implements HasLocalePreference, OAuthenticata
     public static function emailKey(string $email): string
     {
         return mb_strtolower(trim($email));
+    }
+
+    /**
+     * The mailbox behind an address whose provider delivers several spellings to one mailbox, or
+     * null when only the address itself says. Gmail ignores dots before the `@` and answers for
+     * googlemail.com. A `+tag` is kept: it reaches the same mailbox, but people use it to hold
+     * separate accounts on purpose.
+     */
+    public static function mailboxKey(string $email): ?string
+    {
+        $key = self::emailKey($email);
+        $at = strrpos($key, '@');
+        if ($at === false || ! in_array(substr($key, $at + 1), ['gmail.com', 'googlemail.com'], true)) {
+            return null;
+        }
+        [$name, $tag] = array_pad(explode('+', substr($key, 0, $at), 2), 2, null);
+        $name = str_replace('.', '', $name);
+
+        return $name === '' ? null : $name.($tag === null ? '' : '+'.$tag).'@gmail.com';
+    }
+
+    /**
+     * The account a person means by `$email`: the one that holds it, else the only one whose
+     * mailbox it reaches ({@see mailboxKey()}), and for an account that was merged, the one kept
+     * (docs/identity-merges.md). This only identifies the account. It proves nothing: codes and
+     * reset links still go to that account's own address.
+     *
+     * @param  Builder<User>  $query
+     */
+    public static function reachedBy(Builder $query, string $email): ?self
+    {
+        $user = self::firstHoldingEmail(clone $query, $email);
+        if ($user === null) {
+            $holders = self::mailboxHolders(clone $query, $email);
+
+            return count($holders) === 1 ? (clone $query)->whereKey($holders[0])->first() : null;
+        }
+
+        return $user->isMerged() ? (clone $query)->whereKey($user->getAttribute('merged_into_id'))->first() : $user;
+    }
+
+    /**
+     * The accounts that `$email`'s mailbox leads to, counting a merged account as the one kept.
+     *
+     * @param  Builder<User>  $query
+     * @return list<int>
+     */
+    public static function mailboxHolders(Builder $query, string $email): array
+    {
+        $mailbox = self::mailboxKey($email);
+
+        return $mailbox === null ? [] : array_values($query->where('mailbox_key', $mailbox)->get()
+            ->map(static fn (self $user): int => (int) ($user->getAttribute('merged_into_id') ?? $user->getKey()))->unique()->all());
+    }
+
+    /** Whether this account was merged into another and is kept only to hold its address and subject. */
+    public function isMerged(): bool
+    {
+        return ($this->attributes['merged_into_id'] ?? null) !== null;
     }
 
     /**
@@ -329,6 +389,7 @@ class User extends Authenticatable implements HasLocalePreference, OAuthenticata
     public function canLogin(): bool
     {
         return ($this->attributes['deleted_at'] ?? null) === null
+            && ! $this->isMerged()
             && ($this->attributes['disabled_at'] ?? null) === null
             && ($this->hasRole('user') || $this->hasRole('admin'))
             && (! $this->isTestLogin() || (! $this->hasRole('admin') && ! $this->testLoginHasExpired()

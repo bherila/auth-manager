@@ -371,7 +371,7 @@ reaches the same account.
 The migration that adds the key
 (`2026_12_14_000000_add_users_email_key`) refuses, before changing anything,
 when existing accounts already share an address apart from capitalization, and
-names their account ids. Accounts are never merged: each has its own subject,
+names their account ids. The migration never merges accounts: each has its own subject,
 grants, links and credentials. Resolve each group by giving all but one account
 another address, then migrate again. Deleting an account is not enough: a
 deleted account keeps its row, and its address, until its identity is purged.
@@ -392,7 +392,9 @@ accounts, for conflicts using the trimmed, lower-cased addresses. Resolve
 conflicts before repairing the affected records. Saving a complete user model
 recomputes its key. Keep the fallback and nullable column until a follow-up
 migration has recomputed all remaining keys and verified that every key
-matches its address. Never combine accounts to clear a conflict.
+matches its address. Never combine accounts in the database to clear a conflict:
+an administrator [merges two accounts of one person](identity-merges.md), which
+also tells applications.
 
 ## Identity and session lifecycle
 

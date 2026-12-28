@@ -22,7 +22,9 @@ export interface DirectoryUser {
   email_bounced_at: string | null;
   /** The mail service's sanitized reason for that bounce: plain text, rendered escaped. */
   email_bounce_reason: string | null;
-  status: 'active' | 'disabled';
+  /** `merged`: kept only to hold its address and subject; `merged_into` is the account to manage. */
+  status: 'active' | 'disabled' | 'merged';
+  merged_into: { id: number; name: string; email: string } | null;
   roles: string[];
   administration_revision: string;
   disabled_at: string | null;

@@ -423,6 +423,7 @@ class HostIdentityImport
             'id' => $id, 'subject' => (string) $id,
             'name' => $this->value($user, 'name'), 'email' => $this->value($user, 'email'),
             'email_key' => User::emailKey((string) $this->value($user, 'email')),
+            'mailbox_key' => User::mailboxKey((string) $this->value($user, 'email')),
             'email_verified_at' => $this->value($user, 'email_verified_at'),
             'password' => $this->value($user, 'password'), 'remember_token' => null,
             'user_role' => 'user', 'disabled_at' => $disabled === [] ? null : $now,

@@ -34,6 +34,8 @@ final class ProviderAdministrators
     {
         $locked = $users->first(static fn (User $user): bool => $user->getKey() === $target->getKey());
         abort_unless($locked instanceof User && ! $locked->trashed(), 404);
+        // Kept only to hold its address and subject: nothing about it is managed any more.
+        abort_if($locked->isMerged(), 409, __('This account was merged into another. Manage the account that was kept.'));
 
         return $locked;
     }

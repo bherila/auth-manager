@@ -23,7 +23,7 @@ final class DirectoryTransfer
 {
     /** No session, live OAuth credential, recovery token or APP_KEY material is included. */
     public const COLUMNS = [
-        'users' => ['id', 'subject', 'name', 'email', 'email_verified_at', 'password', 'user_role', 'last_login_date', 'disabled_at', 'credential_version', 'deleted_at', 'created_at', 'updated_at', 'password_removed_at', 'locale'],
+        'users' => ['id', 'subject', 'name', 'email', 'email_verified_at', 'password', 'user_role', 'last_login_date', 'disabled_at', 'credential_version', 'deleted_at', 'created_at', 'updated_at', 'password_removed_at', 'locale', 'merged_into_id'],
         'oauth_clients' => ['id', 'owner_type', 'owner_id', 'name', 'secret', 'provider', 'redirect_uris', 'grant_types', 'revoked', 'dynamically_registered_at', 'last_used_at', 'scopes', 'created_at', 'updated_at'],
         'passkeys' => ['id', 'user_id', 'credential_id', 'credential_id_hash', 'public_key', 'counter', 'aaguid', 'name', 'transports', 'last_used_at', 'rp_id', 'backup_eligible', 'created_at', 'updated_at'],
         'oauth_client_grants' => ['oauth_client_id', 'subject', 'direct', 'created_at', 'updated_at'],
@@ -43,6 +43,8 @@ final class DirectoryTransfer
         'identity_tombstones' => ['id', 'public_id', 'subject', 'provider_subject', 'tombstoned_at', 'purge_after', 'provider_purged_at', 'purge_reason', 'unacknowledged_clients', 'created_at', 'updated_at'],
         'identity_tombstone_clients' => ['id', 'identity_tombstone_id', 'oauth_client_id', 'oauth_client_name', 'acknowledged_at', 'created_at', 'updated_at'],
         ...FederationArchive::COLUMNS,
+        'identity_merges' => ['id', 'public_id', 'user_id', 'into_user_id', 'subject', 'into_subject', 'merged_by', 'merged_at', 'created_at', 'updated_at'],
+        'identity_merge_clients' => ['id', 'identity_merge_id', 'oauth_client_id', 'oauth_client_name', 'acknowledged_at', 'created_at', 'updated_at'],
     ];
 
     /** Boolean columns carried as '0' or '1', whichever form the driver returns. */
@@ -231,7 +233,7 @@ final class DirectoryTransfer
                 if ($name === 'users') {
                     // Derived here, never carried in the archive: the key is how this directory
                     // keeps one account per address (User::emailKey()).
-                    $rows = array_map(static fn (array $row): array => $row + ['email_key' => User::emailKey((string) $row['email'])], $rows);
+                    $rows = array_map(static fn (array $row): array => $row + ['email_key' => User::emailKey((string) $row['email']), 'mailbox_key' => User::mailboxKey((string) $row['email'])], $rows);
                 }
                 foreach (array_chunk($rows, 100) as $chunk) {
                     $db->table($this->table($name))->insert($chunk);
@@ -293,6 +295,9 @@ final class DirectoryTransfer
                 }
                 if ($name === 'users' && is_array($packed) && ! array_key_exists('locale', $packed)) {
                     $packed['locale'] = null; // Archives before languages.
+                }
+                if ($name === 'users' && is_array($packed) && ! array_key_exists('merged_into_id', $packed)) {
+                    $packed['merged_into_id'] = null; // Archives before merged accounts.
                 }
                 if (! is_array($packed) || array_keys($packed) !== $columns) {
                     throw new InvalidArgumentException('Directory archive has unexpected row fields.');
@@ -522,6 +527,9 @@ final class DirectoryTransfer
             'sign_in_rule_domains' => ['sign_in_rule_id' => 'sign_in_rules'],
             'linked_identities' => ['identity_provider_id' => 'identity_providers', 'user_id' => 'users'],
             'emergency_access_designations' => ['user_id' => 'users', 'designated_by' => 'users'],
+            'users' => ['merged_into_id' => 'users'],
+            'identity_merges' => ['user_id' => 'users', 'into_user_id' => 'users'],
+            'identity_merge_clients' => ['identity_merge_id' => 'identity_merges'],
         ];
         foreach ($references as $table => $columns) {
             foreach ($tables[$table] as $row) {
