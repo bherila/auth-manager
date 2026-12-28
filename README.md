@@ -108,7 +108,7 @@ compatibility before enforcing a rule.
 
 Laravel 13 on PHP 8.5, with [`bherila/auth-laravel`](https://github.com/bherila/auth-laravel)
 providing the shared authentication services and
-[`bherila/auth-react`](https://github.com/bherila/auth-react) (`bwh-auth`) the browser-side
+[`bwh-auth`](https://github.com/bherila/ui/tree/main/packages/auth) providing browser-side
 WebAuthn helpers and shared components such as the application switcher.
 
 ## Local development
