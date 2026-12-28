@@ -339,6 +339,13 @@ as `invite_code_rejected`. Attempts are limited per client IP to five a minute a
 `AUTH_MANAGER_INVITE_CODES_PER_IP_PER_HOUR` (default 20) an hour, and invitations to one address to
 the provider's daily per-recipient limit.
 
+**Sharing a code as a link.** A generated code cannot be guessed, so `/codes?code=` with one is a
+link to give a group, printed as a QR code, say: the page names the application and asks for no
+code. Guests at one venue share an address, so a live one counts against
+`AUTH_MANAGER_INVITE_LINKS_PER_IP_PER_HOUR` (default 300) instead of the limits above, and each can
+be entered three times a day per use it allows (from 20 to 1500). A chosen code, and one created
+before the provider recorded which were generated, keeps the tighter limits and must be typed.
+
 - **Owner.** A code may name an owner: the admission records them as the inviter, and the code
   works only while the owner can sign in and, when [invite rules](#inviting) are in force, may
   invite. A code spends its own uses, never the owner's allowance.

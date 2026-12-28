@@ -316,6 +316,59 @@ class ApplicationInviteCodeTest extends TestCase
         $this->post('/codes', ['code' => 'GUESS9XYZ', 'email' => 'someone@example.test'])->assertTooManyRequests();
     }
 
+    public function test_a_generated_code_is_a_link_for_a_room_of_guests_and_a_chosen_one_is_not(): void
+    {
+        $shared = $this->code(['max_uses' => 30, 'payload' => ['event' => 'synthetic-7']]);
+        $this->code(['code' => 'CHOSENCODE22', 'max_uses' => 30]);
+
+        $this->get('/codes?code='.$shared)->assertOk()->assertSee('Join Synthetic Application')->assertDontSee('id="invite-code"', false);
+        $this->get('/codes?code=CHOSENCODE22')->assertOk()->assertDontSee('Synthetic Application')->assertSee('id="invite-code"', false);
+        $this->get('/codes/sign-in?code='.$shared)->assertSessionHas('url.intended');
+        for ($i = 0; $i < 25; $i++) {
+            $this->post('/codes', ['code' => $shared, 'email' => "guest{$i}@example.test"])->assertRedirect(route('auth-manager.invite-codes.show', ['code' => $shared]))->assertSessionHasNoErrors();
+        }
+        Mail::assertSent(AccessInvitationMail::class, 25);
+
+        for ($i = 0; $i < 5; $i++) {
+            $this->post('/codes', ['code' => 'CHOSENCODE22', 'email' => "other{$i}@example.test"])->assertSessionHasNoErrors();
+        }
+        $this->post('/codes', ['code' => 'CHOSENCODE22', 'email' => 'last@example.test'])->assertTooManyRequests();
+    }
+
+    public function test_a_shared_link_that_is_over_says_so_and_falls_back_to_the_tighter_limit(): void
+    {
+        $shared = $this->code(['max_uses' => 1]);
+        ApplicationInviteCode::query()->update(['revoked_at' => now()]);
+
+        $this->get('/codes?code='.$shared)->assertOk()->assertSee('can no longer be used')->assertDontSee('Synthetic Application');
+        for ($i = 0; $i < 5; $i++) {
+            $this->post('/codes', ['code' => $shared, 'email' => 'guest@example.test'])->assertSessionHasErrors('code');
+        }
+        $this->post('/codes', ['code' => $shared, 'email' => 'guest@example.test'])->assertTooManyRequests();
+    }
+
+    public function test_the_tries_a_link_allows_follow_how_many_it_is_for(): void
+    {
+        $tries = static fn (int $uses): int => (new ApplicationInviteCode)->forceFill(['max_uses' => $uses])->triesPerDay();
+
+        $this->assertSame([20, 20, 21, 450, 1500, 1500], array_map($tries, [1, 6, 7, 150, 500, InviteCodes::MAX_USES]));
+    }
+
+    public function test_an_archive_from_before_generated_codes_were_recorded_still_reads(): void
+    {
+        $this->code(['max_uses' => 2]);
+        $payload = app(DirectoryTransfer::class)->snapshot();
+        $this->assertSame(base64_encode('1'), $payload['tables']['application_invite_codes'][0]['generated']);
+        unset($payload['tables']['application_invite_codes'][0]['generated']);
+        $bytes = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+
+        $read = DirectoryArchive::decode(json_encode(['format' => DirectoryArchive::FORMAT, 'version' => 11, 'sha256' => hash('sha256', $bytes), 'payload' => base64_encode($bytes)], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES))['payload'];
+
+        $row = $read['tables']['application_invite_codes'][0];
+        $this->assertSame(DirectoryTransfer::COLUMNS['application_invite_codes'], array_keys($row));
+        $this->assertSame(base64_encode('0'), $row['generated']);
+    }
+
     public function test_a_directory_copy_carries_codes_and_the_invitations_they_minted(): void
     {
         $this->code(['code' => 'COPYTHIS1', 'max_uses' => 2, 'payload' => ['k' => 'v']]);

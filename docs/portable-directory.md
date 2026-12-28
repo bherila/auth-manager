@@ -46,7 +46,11 @@ first-party. `historical_client_owners` reports these preserved references.
 
 ## Protect the material
 
-Archive version 11 carries each application's [minimum sign-in](minimum-sign-in.md). A version 10
+Archive version 12 carries whether each [invite code](application-access-lists.md#invite-codes) was
+generated. A version 11 archive still imports, with its codes treated as chosen ones, except
+personal links.
+
+Version 11 carries each application's [minimum sign-in](minimum-sign-in.md). A version 10
 archive still imports, with every application accepting any sign-in.
 
 Version 9 carries each identity provider's

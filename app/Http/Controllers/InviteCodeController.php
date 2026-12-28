@@ -27,13 +27,13 @@ class InviteCodeController extends Controller
         return view('invite-codes.show', [
             'signedIn' => $person !== null,
             'code' => $code,
-            // A personal link needs no code typed: it names the application, or says it is over.
+            // A link needs no code typed: it names the application, or says it is over.
             'link' => $link !== null,
             'application' => $usable === null ? null : $application?->name,
         ]);
     }
 
-    /** Come back to a personal link after signing in. */
+    /** Come back to a link after signing in. */
     public function signIn(Request $request): RedirectResponse
     {
         $code = $request->query('code');

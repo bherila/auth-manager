@@ -27,6 +27,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property int|null $created_by
  * @property array<string, mixed>|null $payload
  * @property bool $personal the owner made it and manages it
+ * @property bool $generated the provider chose its text, so it cannot be guessed; a chosen one can
  * @property int|null $allowance_subject who paid for it from their invite allowance
  * @property CarbonImmutable|null $allowance_expires_at
  * @property CarbonImmutable|null $allowance_settled_at
@@ -43,6 +44,8 @@ class ApplicationInviteCode extends Model
 
     /** Letters and digits; dashes and spaces are ignored, case does not matter. */
     public const PATTERN = '/^[A-Z0-9]{6,32}$/';
+
+    private const MAX_TRIES_PER_DAY = 1500;
 
     /** Generated codes avoid characters that are easy to misread: no 0, O, 1, I or L. */
     private const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -63,6 +66,7 @@ class ApplicationInviteCode extends Model
             'created_by' => 'integer',
             'payload' => 'array',
             'personal' => 'boolean',
+            'generated' => 'boolean',
             'allowance_subject' => 'integer',
             'allowance_expires_at' => 'immutable_datetime',
             'allowance_settled_at' => 'immutable_datetime',
@@ -116,6 +120,15 @@ class ApplicationInviteCode extends Model
         $this->forceFill(['uses' => $this->uses + 1])->save();
 
         return true;
+    }
+
+    /**
+     * How many times a day it may be entered by people not signed in: each try can send an email.
+     * A link for one person allows a few retries; one for many, a few for each of them.
+     */
+    public function triesPerDay(): int
+    {
+        return min(self::MAX_TRIES_PER_DAY, max(20, 3 * $this->max_uses));
     }
 
     /** Whether this person has redeemed the code before. */

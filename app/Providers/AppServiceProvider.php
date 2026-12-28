@@ -227,10 +227,11 @@ class AppServiceProvider extends ServiceProvider
         ]);
 
         // Invitation links, per client IP: opening one, accepting one, signing in or out from one.
-        RateLimiter::for('auth-manager.invitations', static fn (Request $request): Limit => Limit::perMinute(30)->by('invitations:'.$request->ip()));
+        // Their tokens cannot be guessed, and guests arriving together may share one address.
+        RateLimiter::for('auth-manager.invitations', static fn (Request $request): Limit => Limit::perMinute(120)->by('invitations:'.$request->ip()));
 
         // Entering an invite code, per client IP: a chosen code may be short, so guesses are scarce.
-        // A live personal link cannot be guessed, and a room of guests may share one address, so those
+        // A live link's code cannot be guessed, and a room of guests may share one address, so links
         // have a wider budget there and one of their own per link, since each try can send an email.
         RateLimiter::for('auth-manager.invite-codes', static function (Request $request): array {
             $code = $request->input('code');
@@ -238,7 +239,7 @@ class AppServiceProvider extends ServiceProvider
             if ($link !== null && $link->unavailable() === null) {
                 return [
                     Limit::perHour((int) config('auth-manager.invite_codes.links_per_ip_per_hour', 300))->by('invite-links-hour:'.$request->ip()),
-                    Limit::perDay(20)->by('invite-link-day:'.$link->id),
+                    Limit::perDay($link->triesPerDay())->by('invite-link-day:'.$link->id),
                 ];
             }
 
