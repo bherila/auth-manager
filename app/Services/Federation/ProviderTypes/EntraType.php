@@ -117,6 +117,11 @@ final class EntraType implements ProviderType
         return ($identity->idTokenClaims['xms_edov'] ?? null) === true;
     }
 
+    public function linksAutomatically(): bool
+    {
+        return false;
+    }
+
     public function refuse(IdentityProvider $provider, OAuthIdentity $identity, array $entries): ?ProviderRefusal
     {
         $tenant = $provider->type_settings[self::TENANT_ID] ?? null;

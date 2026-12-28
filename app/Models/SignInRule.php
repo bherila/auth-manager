@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $fallback_mode
  * @property list<string>|null $fallback_methods
  * @property int $refresh_window_days
+ * @property bool $automatic_linking
  * @property-read IdentityProvider $provider
  */
 class SignInRule extends Model
@@ -56,12 +57,12 @@ class SignInRule extends Model
     /** The most domains and addresses one rule may claim. */
     public const MAX_ENTRIES = 50;
 
-    protected $fillable = ['identity_provider_id', 'enabled', 'mode', 'upstream_prompt', 'fallback_mode', 'fallback_methods', 'refresh_window_days'];
+    protected $fillable = ['identity_provider_id', 'enabled', 'mode', 'upstream_prompt', 'fallback_mode', 'fallback_methods', 'refresh_window_days', 'automatic_linking'];
 
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['revision' => 'integer', 'enabled' => 'boolean', 'fallback_methods' => 'array', 'refresh_window_days' => 'integer', 'identity_provider_id' => 'integer'];
+        return ['revision' => 'integer', 'enabled' => 'boolean', 'fallback_methods' => 'array', 'refresh_window_days' => 'integer', 'automatic_linking' => 'boolean', 'identity_provider_id' => 'integer'];
     }
 
     /** A mode as this release names it: `optional`, from an earlier release or its archive, is `preferred`. */

@@ -35,6 +35,7 @@ export interface DirectoryUser {
     provider: { key: string; display_name: string } | null;
     issuer: string;
     upstream_subject: string;
+    linked_by: string;
     verification_source: string;
     last_authenticated_at: string | null;
   }[];

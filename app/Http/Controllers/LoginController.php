@@ -20,6 +20,7 @@ use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\TrustedDevices;
+use BWH\AuthManager\Services\TypedCodeBudget;
 use BWH\AuthManager\Support\ApplicationRegistration;
 use BWH\AuthManager\Support\SignInApplicationContext;
 use Illuminate\Contracts\View\View;
@@ -256,6 +257,7 @@ class LoginController extends Controller
         $attempt->update(['is_used' => true]);
         $remember = (bool) $request->session()->get((string) config('bherila-auth.two_factor.session_remember_key'), false);
         $next = $twoFactor->startChallenge($user, $request, $remember);
+        app(TypedCodeBudget::class)->followsPassword($next);
         $request->session()->put(self::PASSWORD_CHALLENGE_SESSION_KEY.'.token', (string) $next->getAttribute('token'));
 
         return response()->json(['success' => true, 'attempt_token' => (string) $next->getAttribute('token')]);
@@ -286,6 +288,7 @@ class LoginController extends Controller
 
         $request->session()->regenerate();
         $attempt = $twoFactor->startChallenge($user, $request, $remember);
+        app(TypedCodeBudget::class)->followsPassword($attempt);
         $request->session()->put(self::PASSWORD_CHALLENGE_SESSION_KEY, [
             'token' => (string) $attempt->getAttribute('token'),
             'email' => (string) $user->getAttribute('email'),

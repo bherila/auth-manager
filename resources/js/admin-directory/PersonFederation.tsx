@@ -67,7 +67,7 @@ export function PersonFederation({ user, busy, confirmThen }: Props) {
         <li key={link.id} className="space-y-2 break-all text-sm">
           <p className="font-medium">{link.provider?.display_name ?? t('Removed provider')} · {link.issuer}</p>
           <p>{tx('Upstream subject :subject', { subject: <code>{link.upstream_subject}</code> })}</p>
-          <p className="text-muted-foreground text-xs">{link.verification_source === 'administrator' ? t('Linked by an administrator') : t('Confirmed by upstream sign-in')}
+          <p className="text-muted-foreground text-xs">{link.verification_source === 'administrator' ? t('Linked by an administrator') : link.linked_by === 'auto' ? t('Linked automatically at first sign-in') : t('Confirmed by upstream sign-in')}
             {' · '}{link.last_authenticated_at ? t('Last used :date', { date: formatDateTime(link.last_authenticated_at) }) : t('Never used')}</p>
           <Button variant="outline" disabled={busy} onClick={() => confirmThen(
             {

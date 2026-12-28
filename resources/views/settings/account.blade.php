@@ -178,7 +178,7 @@
                 @else
                     <ul class="mt-4 space-y-2">
                         @foreach ($linkedIdentities as $linked)
-                            <li class="text-sm"><span class="font-medium">{{ $linked['provider']['display_name'] ?? __('Removed provider') }}</span> <span class="text-muted-foreground">· {{ __('Linked :date', ['date' => $linked['linked_at']]) }} · {{ $linked['verification_source'] === 'administrator' ? __('Approved by an administrator') : __('Confirmed by upstream sign-in') }}</span></li>
+                            <li class="text-sm"><span class="font-medium">{{ $linked['provider']['display_name'] ?? __('Removed provider') }}</span> <span class="text-muted-foreground">· {{ __('Linked :date', ['date' => $linked['linked_at']]) }} · {{ $linked['verification_source'] === 'administrator' ? __('Approved by an administrator') : ($linked['linked_by'] === 'auto' ? __('Linked automatically at first sign-in') : __('Confirmed by upstream sign-in')) }}</span></li>
                         @endforeach
                     </ul>
                 @endif

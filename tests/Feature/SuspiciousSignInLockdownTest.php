@@ -36,6 +36,18 @@ final class SuspiciousSignInLockdownTest extends TestCase
         config(['auth-manager.security_alerts.recipients' => ['security-one@example.test', 'security-two@example.test']]);
     }
 
+    public function test_the_notice_links_to_the_configured_application_url_whatever_host_the_report_names(): void
+    {
+        $this->requireLibraryEvent();
+        config(['auth-manager.sign_in.password_reset' => true, 'app.url' => 'https://id.example.test']);
+        $attempt = $this->challenge($this->person('owner@example.test'));
+        $report = (string) parse_url($this->emailedReportUrl($attempt), PHP_URL_PATH).'?'.parse_url($this->emailedReportUrl($attempt), PHP_URL_QUERY);
+
+        $this->post('https://other.example.test'.$report)->assertOk();
+
+        Mail::assertSent(SuspiciousSignInNoticeMail::class, fn (SuspiciousSignInNoticeMail $mail): bool => $mail->passwordResetUrl === 'https://id.example.test/forgot-password');
+    }
+
     public function test_the_emailed_report_link_signs_the_account_out_everywhere_and_tells_everyone(): void
     {
         $this->requireLibraryEvent();
