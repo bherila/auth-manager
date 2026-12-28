@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use BWH\AuthManager\Http\Middleware\ProviderChallengePolicy;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Router;
 use Symfony\Component\HttpFoundation\Response;
@@ -10,6 +11,9 @@ use Tests\TestCase;
 
 final class ProviderChallengePolicyTest extends TestCase
 {
+    // The policy reads the challenge a token names before the package does.
+    use RefreshDatabase;
+
     public function test_the_provider_disables_the_unused_resend_handler_before_validation(): void
     {
         $this->postJson('/api/auth/two-factor/resend')->assertNotFound();

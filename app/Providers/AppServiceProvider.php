@@ -33,6 +33,7 @@ use BWH\AuthManager\Services\OAuthAuthenticationContextCarrier;
 use BWH\AuthManager\Services\OAuthCredentialGenerationContext;
 use BWH\AuthManager\Services\PasswordChangeProof;
 use BWH\AuthManager\Services\TrustedDevices;
+use BWH\AuthManager\Services\TypedCodeBudget;
 use BWH\AuthManager\Support\ApplicationInvitationKeys;
 use BWH\AuthManager\Support\ApplicationInvitations;
 use BWH\AuthManager\Support\DelegatedAccessApplications;
@@ -286,6 +287,9 @@ class AppServiceProvider extends ServiceProvider
         // Only presenting a credential records how the person authenticated. Login events
         // don't, because restoring a remember-me cookie fires them too.
         Event::listen(PasskeyLoginSucceeded::class, static function (PasskeyLoginSucceeded $event): void {
+            if ($event->user instanceof User) {
+                app(TypedCodeBudget::class)->restore($event->user);
+            }
             if ($event->user instanceof User && request()->hasSession()) {
                 AuthenticationContext::recordPasskey(request(), $event->user, $event->credential, $event->userVerified);
                 if ($event->userVerified) {
@@ -295,6 +299,9 @@ class AppServiceProvider extends ServiceProvider
             }
         });
         Event::listen(TwoFactorLoginSucceeded::class, static function (TwoFactorLoginSucceeded $event): void {
+            if ($event->user instanceof User) {
+                app(TypedCodeBudget::class)->restore($event->user);
+            }
             if (! $event->user instanceof User || ! request()->hasSession()) {
                 return;
             }
