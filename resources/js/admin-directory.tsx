@@ -58,10 +58,16 @@ function DirectoryAdminPage() {
   const [error, setError] = useState<string | null>(null);
   const fresh = useFreshSignIn('admin');
   // What was unsaved when the administrator left to sign in again, read once as the page opens.
-  const [draft] = useState<DirectoryDraft | null>(() => directoryDraft(takeDraft<unknown>(DRAFT_KEY)?.meta));
+  const [draft, setDraft] = useState<DirectoryDraft | null>(() => directoryDraft(takeDraft<unknown>(DRAFT_KEY)?.meta));
   const personDraft = useRef<(() => PersonDraft | null) | null>(null);
   const newPersonDraft = useRef<(() => NewPersonDraft | null) | null>(null);
   const [message, setMessage] = useState<string | null>(() => draft === null ? null : t('You signed in again. What you had typed is still here: save it to finish.'));
+
+  // The forms now hold their own edits. Drop the initial values after the selected
+  // person loads so reopening their detail cannot bring discarded changes back.
+  useEffect(() => {
+    if (draft !== null && (query.subject === null || selected !== null)) setDraft(null);
+  }, [draft, query.subject, selected]);
 
   /** Keep what is unsaved in this tab while the administrator signs in again. Never a password. */
   function stageDraft(): void {
