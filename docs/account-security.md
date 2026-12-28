@@ -24,7 +24,7 @@ An instance can change both sign-in methods; see [Sign-in methods](deployment.md
 
 Email-code requests are limited independently to three per normalized email address per five minutes and ten per IP per minute. Limits run before lookup, including for unknown and disabled addresses. Successful request responses always contain an opaque 64-character attempt token; throttled responses always use the same JSON error shape and retry headers. Only eligible accounts receive mail.
 
-Where the emailed code is the only factor, an account takes ten wrong typed codes an hour and thirty a day across all its challenges, whichever address or browser sends them. After that a typed code for a code-only challenge is answered as a wrong code, right or not, until the hour or day has passed. Codes are still sent and the link in the email still signs the person in, so the limit can't be used to keep someone out; a code that follows a password, a passkey and a password sign-in aren't affected, and a completed code or passkey sign-in gives the allowance back. The first code turned away in each window is audited as `two_factor_typed_codes_paused`. The counts live in the cache store, so clearing it starts them again.
+Where the emailed code is the only factor, an account takes ten wrong typed codes an hour and thirty a day across all its challenges, whichever address or browser sends them. After that a typed code for a code-only challenge is answered as a wrong code, right or not, until the hour or day has passed. A code turned away is not compared and doesn't count against its challenge, and one the form itself rejects (not six characters) is not counted at all. Codes are still sent and the link in every email still signs the person in, so the limit can't be used to keep someone out; a code that follows a password, a passkey and a password sign-in aren't affected, and a completed code or passkey sign-in gives the allowance back. The first code turned away in each window is audited as `two_factor_typed_codes_paused`. The counts live in the cache store, so clearing it starts them again.
 
 Password sign-in has three limits. Five wrong passwords for an address from one IP lock that pair for 15 minutes (`BHERILA_AUTH_THROTTLE_*`). One IP may submit 20 passwords a minute. One address takes 30 wrong passwords in five minutes from all IPs together, whether or not it has an account; a correct password and an attempt the lockout refused don't count toward it. Each answers on the sign-in form with the seconds to wait. Passkeys, emailed codes and password resets have their own limits, so they keep working.
 
@@ -59,6 +59,10 @@ what needs it and shows **Sign in again**, which runs the ordinary sign-in and c
   account signing in ends the session. An account whose rule requires an upstream provider can sign
   in again only for administration, access lists and adding a
   [first recovery passkey](federation.md#recovery-passkeys). The request lasts 15 minutes.
+- **People and groups.** Creating or reactivating an account, changing an address or password and
+  giving access need it, as administrator changes do; taking access away doesn't. The page keeps
+  what was typed, except a password, across the round trip
+  ([contract](account-management-contract.md#changes-that-need-a-recent-sign-in)).
 
 ## "This wasn't me" on an emailed code
 

@@ -335,7 +335,7 @@ final class MailDeliveryTest extends TestCase
         $this->feedback([$this->event('hard_bounce', 1)]);
         $this->assertNotNull($person->fresh()->email_bounced_at);
 
-        $this->actingAs($admin)->patchJson("/api/admin/users/{$person->id}/email", ['email' => 'corrected@example.test'])->assertOk();
+        $this->recentlySignedIn($admin)->patchJson("/api/admin/users/{$person->id}/email", ['email' => 'corrected@example.test'])->assertOk();
         $this->assertNull($person->fresh()->email_bounced_at);
 
         $this->feedback([$this->event('hard_bounce', 2)]);
