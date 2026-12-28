@@ -8,6 +8,7 @@ use BWH\Auth\OAuth\DelegatedAccess\DelegatedContract;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Mail\AccessInvitationMail;
+use BWH\AuthManager\Models\AccessGroup;
 use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\OutboundMailMessage;
@@ -1077,6 +1078,57 @@ class AccessInvitationTest extends TestCase
         $this->assertDatabaseHas('auth_audit_log', ['event' => InvitationAudit::SENT, 'succeeded' => false]);
         $this->assertDatabaseHas('auth_audit_log', ['event' => InvitationAudit::LINK_SHOWN]);
         $this->assertDatabaseHas('auth_audit_log', ['event' => InvitationAudit::CREATED, 'acting_user_id' => $this->inviter->id]);
+    }
+
+    public function test_a_provider_administrator_chooses_groups_on_the_form_and_sees_what_became_of_them(): void
+    {
+        $staff = AccessGroup::query()->create(['name' => 'Synthetic Staff']);
+        $gone = AccessGroup::query()->create(['name' => 'Synthetic Gone']);
+        $admin = $this->inviterWithRole('admin');
+        $this->get('/applications/example-app/access')->assertOk()->assertSee('Access groups (optional)')->assertSee('Synthetic Staff');
+
+        $this->invite('person@example.test', access: ['application_admin' => '0', 'groups' => [(string) $staff->id, (string) $gone->id],
+            'workspaces' => [['id' => 'workspace-a', 'role' => 'sender']]])->assertSessionHasNoErrors();
+        $link = $this->lastMailedLink();
+        $this->assertSame([$staff->id, $gone->id], AccessInvitation::query()->sole()->groupIds());
+        $this->get('/applications/example-app/access')->assertSeeText('Groups: Synthetic Staff; Synthetic Gone');
+
+        $gone->delete();
+        $person = $this->acceptAsNewPerson($link);
+        $this->assertSame([$staff->id], DB::table('access_group_members')->where('subject', $person->id)->pluck('access_group_id')->all());
+        $this->signIn($admin);
+        $this->get('/applications/example-app/access')->assertSeeText('Groups: Synthetic Staff; Deleted group')
+            ->assertSeeText('Not added to Deleted group')->assertSeeText('The group was deleted before they accepted.');
+    }
+
+    public function test_a_delegated_manager_neither_chooses_groups_nor_learns_their_names(): void
+    {
+        $group = AccessGroup::query()->create(['name' => 'Synthetic Staff']);
+        $this->confirm();
+        $this->get('/applications/example-app/access')->assertOk()->assertDontSee('Synthetic Staff')->assertDontSee('Access groups');
+
+        // Posting them anyway sends nothing, rather than an invitation that quietly lacks them.
+        $access = ['application_admin' => '0', 'workspaces' => [['id' => 'workspace-a', 'role' => 'sender']]];
+        $this->invite('person@example.test', access: [...$access, 'groups' => [$group->id]])->assertForbidden();
+        $this->assertSame(0, AccessInvitation::query()->count());
+        Mail::assertNothingSent();
+
+        $this->invite('person@example.test', access: $access)->assertSessionHasNoErrors();
+        AccessInvitation::query()->sole()->forceFill(['access_group_ids' => [$group->id]])->save();
+        $this->get('/applications/example-app/access')->assertDontSee('Synthetic Staff')
+            ->assertSee('A provider administrator also chose access groups for this person.');
+    }
+
+    /** Sign in someone with this provider role who may invite to the example application, recently. */
+    private function inviterWithRole(string $role): User
+    {
+        $person = User::factory()->create(['user_role' => $role]);
+        $this->delegate($person, 'access-manage:example-app,access-invite:example-app');
+        $this->grant($person, 'example-app');
+        $this->signIn($person);
+        $this->confirm();
+
+        return $person;
     }
 
     private function fakeApplications(): void

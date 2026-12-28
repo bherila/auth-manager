@@ -63,6 +63,9 @@
                     @endfor
                 </fieldset>
             @endif
+            @if($invitations['groups'])
+                @include('applications.invitation-groups', ['groups' => $invitations['groups'], 'chosen' => []])
+            @endif
             <button class="rounded border px-4 py-2 disabled:opacity-50" @disabled($signInAgain)>{{ __('Send invitation') }}</button>
             <p class="text-sm">{{ __('The answer is the same whether or not the address already has an account.') }}</p>
         </form>
@@ -84,6 +87,7 @@
                             ($invitation->access['application_admin'] ?? false) ? __('Application administrator') : null,
                             ...array_map(fn (array $m): string => ($workspaceLabels[$m['id']] ?? $m['id']).': '.($roleLabels[$m['role']] ?? $m['role']), $invitation->access['workspaces'] ?? []),
                         ])->filter()->implode('; ') ?: __('An account, without administration') }}</p>
+                    @include('applications.invitation-group-outcome')
                     <p>
                         @switch($status)
                             @case('pending') {{ __('Pending until :date', ['date' => $invitation->expires_at->isoFormat('ll')]) }} @break

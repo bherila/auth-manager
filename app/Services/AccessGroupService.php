@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Services;
 use BWH\Auth\Models\AuthAuditLog;
 use BWH\Auth\Support\ClientIp;
 use BWH\AuthManager\Models\AccessGroup;
+use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
@@ -54,6 +55,16 @@ class AccessGroupService
     public const JOINED_BY_APPLICATION_REGISTRATION = 'application_registration';
 
     public const JOINED_BY_BACKFILL = 'backfill';
+
+    /** Chosen for them on their invitation, not a default group. */
+    public const JOINED_BY_INVITATION_CHOICE = 'invitation_choice';
+
+    /** What became of joining a group without an administrator adding the person there and then. */
+    public const JOINED = 'joined';
+
+    public const ALREADY_MEMBER = 'already_member';
+
+    public const OPTED_OUT = 'opted_out';
 
     public function __construct(
         private readonly ProviderAdministrators $administrators,
@@ -242,7 +253,7 @@ class AccessGroupService
         return DB::transaction(function () use ($person, $via): array {
             $joined = [];
             foreach (AccessGroup::query()->where('auto_join', true)->orderBy('id')->lockForUpdate()->get() as $group) {
-                if ($this->join($group, $person, $via)) {
+                if ($this->join($group, $person, $via) === self::JOINED) {
                     $joined[] = (int) $group->getKey();
                 }
             }
@@ -303,8 +314,28 @@ class AccessGroupService
         }, 3);
     }
 
-    /** Add one person to a default group they have not been taken out of, grant its applications and audit it. */
-    private function join(AccessGroup $group, User $person, string $via): bool
+    /**
+     * Put someone in a group an administrator chose on their invitation, as that administrator. Call
+     * it inside the acceptance, holding the directory lock and the group's. An opt-out wins: the
+     * invitation never looked at who the person was.
+     *
+     * @return self::JOINED|self::ALREADY_MEMBER|self::OPTED_OUT
+     */
+    public function joinInvited(AccessGroup $group, User $person, User $chooser, AccessInvitation $invitation): string
+    {
+        return $this->join($group, $person, self::JOINED_BY_INVITATION_CHOICE, [
+            'acting_user_id' => $chooser->getKey(), 'auth_method' => 'invitation',
+        ], ['invitation_id' => $invitation->getKey()]);
+    }
+
+    /**
+     * Add one person to a group they have not been taken out of, grant its applications and audit it.
+     *
+     * @param  array<string, mixed>  $audit
+     * @param  array<string, mixed>  $metadata
+     * @return self::JOINED|self::ALREADY_MEMBER|self::OPTED_OUT
+     */
+    private function join(AccessGroup $group, User $person, string $via, array $audit = [], array $metadata = []): string
     {
         // Locking reads throughout: the creating transaction may have taken its repeatable-read
         // snapshot (for example its email check) before this group's lock, and must still see
@@ -315,7 +346,7 @@ class AccessGroupService
             ->sharedLock()
             ->exists();
         if ($optedOut) {
-            return false;
+            return self::OPTED_OUT;
         }
         $added = DB::table('access_group_members')->insertOrIgnore([
             'access_group_id' => $group->getKey(),
@@ -324,7 +355,7 @@ class AccessGroupService
             'updated_at' => now(),
         ]) === 1;
         if (! $added) {
-            return false;
+            return self::ALREADY_MEMBER;
         }
 
         $changes = $this->reconcileGoverned($group, (string) $person->getKey());
@@ -334,7 +365,9 @@ class AccessGroupService
             'event' => self::EVENT_MEMBER_ADDED,
             'auth_method' => 'default_access',
             'succeeded' => true,
+            ...$audit,
             'metadata' => [
+                ...$metadata,
                 'access_group_id' => $group->getKey(),
                 'access_group_name' => $group->name,
                 'granted_oauth_client_ids' => $changes['granted'],
@@ -343,7 +376,7 @@ class AccessGroupService
             ],
         ]);
 
-        return true;
+        return self::JOINED;
     }
 
     /**

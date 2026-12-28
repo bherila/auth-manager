@@ -2,6 +2,7 @@
 
 namespace BWH\AuthManager\Models;
 
+use BWH\AuthManager\Services\Invitations\InvitationGroups;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -21,10 +22,18 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * The token is never stored: {@see hashToken()} is what `token_hash` holds. Status is derived, so an
  * expired invitation needs no job to mark it.
  *
+ * `access_group_ids` are the access groups the person joins on acceptance, `groups_chosen_by` the
+ * administrator who chose them last, and `groups_outcome` what became of each
+ * ({@see InvitationGroups}).
+ *
  * `allowance_subject` is who paid for it from their invite allowance; `allowance_settled_at` is set
  * once that has been given back or no longer can be, and at once when nobody paid. Neither is set on
  * an invitation from a release that did not record them.
  *
+ * @property list<int>|null $access_group_ids
+ * @property int|null $groups_chosen_by
+ * @property int|null $groups_chooser_credential_version
+ * @property list<array{id: int, outcome: string}>|null $groups_outcome
  * @property int|null $allowance_subject
  * @property CarbonImmutable|null $allowance_expires_at
  * @property CarbonImmutable|null $allowance_settled_at
@@ -55,6 +64,10 @@ class AccessInvitation extends Model
     {
         return [
             'access' => 'array',
+            'access_group_ids' => 'array',
+            'groups_chosen_by' => 'integer',
+            'groups_chooser_credential_version' => 'integer',
+            'groups_outcome' => 'array',
             'expires_at' => 'datetime',
             'last_sent_at' => 'datetime',
             'revoked_at' => 'datetime',
@@ -109,6 +122,12 @@ class AccessInvitation extends Model
     public function fromCode(): bool
     {
         return $this->invite_code_id !== null;
+    }
+
+    /** @return list<int> the access groups the person joins on acceptance */
+    public function groupIds(): array
+    {
+        return array_map(intval(...), $this->access_group_ids ?? []);
     }
 
     /** Requested by an application for itself, through its own client, rather than from these pages. */

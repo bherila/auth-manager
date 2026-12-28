@@ -5,12 +5,14 @@ namespace BWH\AuthManager\Http\Controllers;
 use BWH\Auth\OAuth\DelegatedAccess\DelegatedAccessException;
 use BWH\Auth\OAuth\DelegatedAccess\DelegatedContract;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
+use BWH\AuthManager\Models\AccessGroup;
 use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\DelegatedAccess\DelegatedAccessTransport;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
+use BWH\AuthManager\Services\Invitations\InvitationGroups;
 use BWH\AuthManager\Support\ApplicationGrantHolders;
 use BWH\AuthManager\Support\DelegatedAccessApplications;
 use BWH\AuthManager\Support\DelegatedAccessPermissions;
@@ -496,7 +498,10 @@ class ApplicationAccessController extends Controller
      * The invitations panel, for people the list allows `view` or `manage` here; null otherwise or
      * while invitations are switched off. Only this application's invitations are listed.
      *
-     * @return array{list: Collection<int, AccessInvitation>, can_invite: bool, form: bool, link: string|null, unavailable: string|null}|null
+     * `groups` holds the names of the access groups an invitation can name, by id, for a provider
+     * administrator; null for anyone else, who may neither choose them nor see their names.
+     *
+     * @return array{list: Collection<int, AccessInvitation>, groups: array<int, string>|null, can_invite: bool, form: bool, link: string|null, unavailable: string|null}|null
      */
     private function invitations(Request $request, User $actor, string $application, bool $provisioning, array $capabilities): ?array
     {
@@ -523,6 +528,7 @@ class ApplicationAccessController extends Controller
 
         return [
             'list' => $list, 'link' => $this->flashedLink($request),
+            'groups' => app(InvitationGroups::class)->mayChoose($actor) ? AccessGroup::query()->orderBy('name')->pluck('name', 'id')->all() : null,
             'can_invite' => $canInvite, 'form' => $canInvite && $unavailable === null, 'unavailable' => $canInvite ? $unavailable : null,
         ];
     }

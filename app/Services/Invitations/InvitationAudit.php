@@ -40,6 +40,12 @@ final class InvitationAudit
 
     public const ROLES_NOT_APPLIED = 'access_invitation_roles_not_applied';
 
+    /** The person is in every group chosen for them. */
+    public const GROUPS_JOINED = 'access_invitation_groups_joined';
+
+    /** The person was not put in at least one of the groups; `access_groups` says why, by group id. */
+    public const GROUPS_NOT_JOINED = 'access_invitation_groups_not_joined';
+
     /**
      * @param  array<string, mixed>  $metadata
      */

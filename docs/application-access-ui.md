@@ -141,7 +141,8 @@ a workspace-scoped administrator, only the invitations they sent or last resent.
 **What the inviter chooses.** The email address, and the access to apply: the application
 administrator flag (always chosen, never defaulted, offered only when the application lets this
 actor grant it) and, for a workspace application, up to three workspaces each with an explicitly
-chosen role. Roles must be ones the application advertises.
+chosen role. Roles must be ones the application advertises. A provider administrator can also choose
+access groups for the person to join ([joining by invitation](access-groups.md#joining-by-invitation)).
 
 **What the inviter learns.** Always **Invitation sent.** Creating an invitation never looks the
 address up, and the email is the same in every case, so neither the answer nor its timing says
@@ -170,7 +171,9 @@ the page says nothing was changed.
 - A disabled or deleted account with that address cannot accept.
 
 Acceptance, in order: the invitation is marked used under a lock, the person is granted the
-application's sign-in clients, and then the access is applied.
+application's sign-in clients and put in the invitation's groups, and then the access is applied. All
+but the last are one transaction; the access is applied by another system, so it follows once that
+has committed.
 
 **Applying the access.** As if the inviter made the change at that moment. The provider re-checks
 that the inviter is still active, has had no credential reset or revocation since creating (or last resending) the invitation, still holds Invite with roles and Administer for the
@@ -207,7 +210,7 @@ provider administrators are alerted; see [mail delivery and bounces](mail-delive
 **Enabling, per instance:**
 
 1. Configure a mailer that delivers, and a `MAIL_FROM_ADDRESS` the mail service accepts.
-2. Migrate (`access_invitations`, with its `roles_operation_id` column).
+2. Migrate (`access_invitations`, with its `roles_operation_id` and `access_group_ids` columns).
 3. Set `AUTH_MANAGER_INVITATIONS_ENABLED=true` and rebuild the configuration cache. The
    application must already advertise provisioning and be listed in
    `AUTH_MANAGER_DELEGATED_ACCESS_WRITES_APPLICATIONS`.

@@ -55,6 +55,35 @@ A group can be marked so that every account created from then on joins it automa
 people join only through a previewed backfill, and taking someone out of such a group records an
 opt-out that a backfill respects. See [default access](default-access.md).
 
+## Joining by invitation
+
+A provider administrator who [invites someone](application-access-ui.md#invitations) can choose
+access groups with the invitation. The person joins them when they accept, and gets what the groups
+give in every application, so nobody has to come back once they have signed in.
+
+- **Who may choose.** Whoever may add a member to a group: an active provider administrator. Someone
+  who only manages the application is not offered the choice, sees only that groups were chosen,
+  never which, and is refused (403) if they send any.
+- **Checked again on acceptance.** Whoever chose the groups last must still be an active provider
+  administrator whose credentials have not been reset since. An invitation therefore does nothing
+  its chooser couldn't do to an existing account, and since a group never makes anyone a provider
+  administrator, neither does an invitation.
+- **The groups as they are then.** The invitation holds group ids. What a group gives is decided on
+  acceptance, a deleted group is skipped, and an explicit deny still wins. Someone an administrator
+  took out of a [default group](default-access.md#opt-outs) stays out of it.
+- **Whose account.** The account that accepts, never one that merely has the address. When someone
+  besides the recipient held the link (the inviter, because the email failed, or the application that
+  requested it), the account's address must also be confirmed.
+- **All or nothing.** Joining, the access it gives and marking the invitation accepted are one
+  transaction. A failure leaves the invitation pending, to be accepted again. A group the person
+  can't join is no failure: they are accepted without it, and the pending list says why.
+- **Once.** Taking the person out of a group later is not undone. An invitation that is revoked,
+  expired or replaced gives nothing, a new invitation starts without the old one's groups, and sending
+  one again keeps them, as the choice of whoever made it.
+
+An application never chooses groups: its [own invitations](application-invitations.md) can't carry
+any through its API, and the API never mentions them.
+
 ## Who can be a member
 
 Any provider account except a test login: test logins are matched only by an entry for that person
@@ -74,6 +103,13 @@ Every change is recorded in the authentication audit log with the acting adminis
 | `access_group_nested`, `access_group_unnested` | The outer group, with `member_group_id` and the people granted or revoked |
 | `directory_client_granted`, `directory_client_revoked` | Each person whose access changed because a group gained or lost a group inside it, or was deleted |
 | `access_group_client_added`, `access_group_client_removed`, `access_group_links_retired` | Earlier records only: group links before 2026-12, and their retirement |
+
+Joining by invitation is recorded as `access_group_member_added` with `auth_method` `invitation`,
+the administrator who chose the group as the one acting, and the `invitation_id`. The invitation's
+own rows name groups by id only: `access_invitation_created` lists `access_group_ids`, and
+`access_invitation_groups_joined` or `access_invitation_groups_not_joined` gives what became of each:
+`joined`, `already_member`, `opted_out`, `group_deleted`, `chooser_not_authorized`,
+`address_not_proven` or `test_login`.
 
 Group events carry `access_group_id` and `access_group_name` in their metadata.
 

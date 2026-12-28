@@ -8,6 +8,7 @@ use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Services\DelegatedAccess\DelegatedAccessTransport;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
+use BWH\AuthManager\Services\Invitations\InvitationGroups;
 use BWH\AuthManager\Services\Invitations\IssuedInvitation;
 use BWH\AuthManager\Support\DelegatedAccessApplications;
 use BWH\AuthManager\Support\DelegatedAccessPermissions;
@@ -23,7 +24,8 @@ use Illuminate\Validation\ValidationException;
  * a write needs (a current grant, writes enabled for it, a recent confirmation). Revoking needs the
  * permissions only: it removes access that was never used. The access an invitation carries is
  * chosen explicitly from what the application advertises, and only an application that advertises
- * provisioning can be offered at all, since acceptance may have to create the account there.
+ * provisioning can be offered at all, since acceptance may have to create the account there. A
+ * provider administrator may also choose access groups ({@see InvitationGroups}).
  */
 class AccessInvitationController extends Controller
 {
@@ -58,6 +60,7 @@ class AccessInvitationController extends Controller
             'workspaces' => [$accountOnly ? 'prohibited' : 'sometimes', 'array', 'max:10'],
             'workspaces.*.id' => ['nullable', 'string', 'max:191'],
             'workspaces.*.role' => ['nullable', 'string', 'max:64'],
+            ...InvitationGroups::RULES,
         ]);
 
         $workspaces = [];
@@ -88,7 +91,8 @@ class AccessInvitationController extends Controller
 
         $registration = RegisteredApplication::query()->where('key', $application)->where('enabled', true)->firstOrFail();
 
-        return $this->issued($back, $this->invitations->create($request, $request->user(), $registration, $input['email'], $access));
+        return $this->issued($back, $this->invitations->create($request, $request->user(), $registration, $input['email'], $access,
+            groupIds: array_map(intval(...), $input['groups'] ?? [])));
     }
 
     public function resend(Request $request, string $application, AccessInvitation $invitation): RedirectResponse
