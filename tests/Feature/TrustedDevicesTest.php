@@ -404,7 +404,7 @@ final class TrustedDevicesTest extends TestCase
         $token = $this->confirmBrowser($user);
 
         $administrator = $this->administrator();
-        app(DirectoryAdminService::class)->resetPassword($this->sessionRequest($administrator), $administrator, $user, self::NEW_PASSWORD);
+        app(DirectoryAdminService::class)->resetPassword($this->recentRequest($administrator), $administrator, $user, self::NEW_PASSWORD);
         $this->newBrowser();
 
         $this->withCookie(TrustedDevices::COOKIE, $token);
@@ -424,7 +424,7 @@ final class TrustedDevicesTest extends TestCase
         $this->post('/login', $this->credentials($user))->assertSessionHasErrors('email');
         $this->assertGuest();
 
-        $directory->enable($this->sessionRequest($administrator), $administrator, $user->fresh());
+        $directory->enable($this->recentRequest($administrator), $administrator, $user->fresh());
         $this->newBrowser();
         $this->withCookie(TrustedDevices::COOKIE, $token);
         $this->assertAskedForCode($user);
@@ -807,6 +807,15 @@ final class TrustedDevicesTest extends TestCase
             $request->setUserResolver(static fn (): User => $user);
             $request->session()->put(EnsureCredentialVersion::SESSION_KEY, (int) $user->credential_version);
         }
+
+        return $request;
+    }
+
+    /** A request from an administrator who signed in just now, as changing a person's sign-in asks. */
+    private function recentRequest(User $administrator): Request
+    {
+        $request = $this->sessionRequest($administrator);
+        $request->session()->put(RequireRecentPasskeyAuthentication::SESSION_KEY, ['user_id' => (string) $administrator->id, 'authenticated_at' => now()->timestamp]);
 
         return $request;
     }

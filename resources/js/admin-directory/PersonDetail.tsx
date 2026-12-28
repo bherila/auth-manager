@@ -1,6 +1,7 @@
 import { tabIds, Tabs } from 'bwh-ui';
 import { ArrowLeft } from 'lucide-react';
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import { type ConfirmOptions, useConfirm } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
@@ -19,7 +20,7 @@ import { NOTHING_STAGED, planAccessChanges, type StagedAccess, stagedCount, unst
 import { EmergencyDesignation, PersonFederation } from './PersonFederation';
 import { PersonApplications } from './PersonApplications';
 import { StatusPill } from './StatusPill';
-import type { AccessGroup, DirectoryUser, OAuthClient, Outcome } from './types';
+import type { AccessGroup, DirectoryUser, DraftSource, OAuthClient, Outcome, PersonDraft } from './types';
 import { errorText, passwordMinLength } from './types';
 
 export type PersonTab = 'access' | 'profile' | 'sign-in' | 'administration';
@@ -47,6 +48,9 @@ interface PersonDetailProps extends Outcome {
   tab: PersonTab;
   onTab: (tab: PersonTab) => void;
   onBack: () => void;
+  /** What was unsaved before a sign-in again; used only when it is this person's. */
+  draft?: PersonDraft;
+  draftSource?: DraftSource<PersonDraft>;
 }
 
 function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
@@ -70,21 +74,31 @@ function Unsaved() {
  * unregistered clients) are staged and saved together with Apply; buttons that name an
  * action, such as Set password or Delete account, act at once after any confirmation.
  */
-export function PersonDetail({ user, clients, groups, passwordResetAvailable, tab, onTab, onBack, onChanged, onError }: PersonDetailProps) {
+export function PersonDetail({ user, clients, groups, passwordResetAvailable, tab, onTab, onBack, onChanged, onError, draft, draftSource }: PersonDetailProps) {
+  // Only this person's own draft, and only the address and access they had staged.
+  const restored = draft?.userId === user.id ? draft : undefined;
   const [name, setName] = useState(user.name);
-  const [email, setEmail] = useState(user.email);
+  const [email, setEmail] = useState(restored?.email ?? user.email);
   const [password, setPassword] = useState('');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
-  const [staged, setStaged] = useState<StagedAccess>(NOTHING_STAGED);
+  const [staged, setStaged] = useState<StagedAccess>(restored ? { groups: restored.groups, clients: restored.clients } : NOTHING_STAGED);
   const [applied, setApplied] = useState(0);
+  // Staged for a sign-in again: it is kept, so leaving must not ask about discarding it.
+  const [leaving, setLeaving] = useState(false);
   const confirm = useConfirm();
   const unregistered = clients.filter((client) => client.application_key === null);
   const heading = useRef<HTMLHeadingElement>(null);
   const key = `person-${user.id}`;
 
   useEffect(() => setName(user.name), [user.name]);
-  useEffect(() => setEmail(user.email), [user.email]);
+  const shownEmail = useRef(user.email);
+  useEffect(() => {
+    // Follow the saved address when it changes, not on the first render, which may hold a draft.
+    if (shownEmail.current === user.email) return;
+    shownEmail.current = user.email;
+    setEmail(user.email);
+  }, [user.email]);
   // Opening a person moves focus to them, so a keyboard or screen-reader user lands where the content changed.
   useEffect(() => heading.current?.focus(), [user.id]);
 
@@ -188,7 +202,18 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
 
   const isAdministrator = user.roles.includes('admin');
   const pending = stagedCount(staged);
-  useUnsavedChanges(pending);
+  useUnsavedChanges(leaving ? 0 : pending);
+  useEffect(() => {
+    if (!draftSource) return undefined;
+    draftSource.current = () => {
+      if (email === user.email && pending === 0) return null;
+      flushSync(() => setLeaving(true));
+
+      return { userId: user.id, email, groups: staged.groups, clients: staged.clients };
+    };
+
+    return () => { draftSource.current = null; };
+  }, [draftSource, email, pending, staged, user.id, user.email]);
   const ids = (id: PersonTab) => tabIds(key, id);
 
   return (

@@ -16,7 +16,7 @@ class PasswordMinimumTest extends TestCase
         config(['auth-manager.password_min_length' => 8]);
         $admin = User::factory()->create(['user_role' => 'admin']);
         $target = User::factory()->create();
-        $this->actingAs($admin);
+        $this->recentlySignedIn($admin);
         $url = "/api/admin/users/{$target->id}/password";
         foreach (['1234567', '12345678'] as $password) {
             $this->putJson($url, ['password' => $password, 'password_confirmation' => 'mismatch'])

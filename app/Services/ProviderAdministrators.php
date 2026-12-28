@@ -38,8 +38,11 @@ final class ProviderAdministrators
         return $locked;
     }
 
-    /** @param Collection<int, User> $users */
-    public function actor(Collection $users, User $actor, Request $request, bool $recent = false): User
+    /**
+     * @param  Collection<int, User>  $users
+     * @param  string|null  $refusal  what to say when `$recent` is asked for and missing
+     */
+    public function actor(Collection $users, User $actor, Request $request, bool $recent = false, ?string $refusal = null): User
     {
         $locked = $users->first(static fn (User $user): bool => $user->getKey() === $actor->getKey());
         abort_unless($locked instanceof User && $locked->canLogin() && $locked->hasRole('admin'), 403, __('Active provider-administrator authority is required.'));
@@ -50,7 +53,7 @@ final class ProviderAdministrators
         }
         if ($recent) {
             if ($this->freshUntil($request, $locked) === null) {
-                FreshSignIn::refuse(FreshSignIn::ADMIN, __('Sign in again before changing provider-administrator authority.'));
+                FreshSignIn::refuse(FreshSignIn::ADMIN, $refusal ?? __('Sign in again before changing provider-administrator authority.'));
             }
         }
 

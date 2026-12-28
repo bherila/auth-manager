@@ -91,9 +91,9 @@ class DirectoryAdminTest extends TestCase
         $target = User::factory()->create();
         $password = str_repeat('é', 36).'a';
         $fields = ['password' => $password, 'password_confirmation' => $password];
-        $this->actingAs($admin)->postJson('/api/admin/users', $fields + $this->newPerson())
+        $this->recentlySignedIn($admin)->postJson('/api/admin/users', $fields + $this->newPerson())
             ->assertUnprocessable()->assertJsonValidationErrors('password');
-        $this->actingAs($admin)->putJson("/api/admin/users/{$target->id}/password", $fields)
+        $this->recentlySignedIn($admin)->putJson("/api/admin/users/{$target->id}/password", $fields)
             ->assertUnprocessable()->assertJsonValidationErrors('password');
         $this->assertSame($target->password, $target->fresh()->password);
 
@@ -107,7 +107,7 @@ class DirectoryAdminTest extends TestCase
         $admin = User::factory()->create(['user_role' => 'admin']);
         $clientId = $this->client();
 
-        $response = $this->actingAs($admin)->postJson('/api/admin/users', [
+        $response = $this->recentlySignedIn($admin)->postJson('/api/admin/users', [
             'name' => 'New Person',
             'email' => 'new-person@example.test',
             'password' => 'long-temporary-password',
@@ -153,7 +153,7 @@ class DirectoryAdminTest extends TestCase
         Mail::fake();
         $admin = User::factory()->create(['user_role' => 'admin']);
 
-        $this->actingAs($admin)->postJson('/api/admin/users', $this->newPerson(enabled: false))
+        $this->recentlySignedIn($admin)->postJson('/api/admin/users', $this->newPerson(enabled: false))
             ->assertCreated()
             ->assertJsonPath('user.status', 'disabled')
             ->assertJsonPath('email_proof_sent', false);
@@ -167,7 +167,7 @@ class DirectoryAdminTest extends TestCase
         $admin = User::factory()->create(['user_role' => 'admin']);
         Event::listen(MessageSending::class, static fn (): never => throw new RuntimeException('Synthetic transport failure.'));
 
-        $this->actingAs($admin)->postJson('/api/admin/users', $this->newPerson())
+        $this->recentlySignedIn($admin)->postJson('/api/admin/users', $this->newPerson())
             ->assertCreated()
             ->assertJsonPath('email_proof_sent', false);
 
@@ -320,7 +320,7 @@ class DirectoryAdminTest extends TestCase
         $admin = User::factory()->create(['user_role' => 'admin']);
         $target = User::factory()->create(['user_role' => 'pending']);
 
-        $this->actingAs($admin)
+        $this->recentlySignedIn($admin)
             ->postJson("/api/admin/users/{$target->id}/enable")
             ->assertOk()
             ->assertJsonPath('user.status', 'active');
@@ -346,14 +346,14 @@ class DirectoryAdminTest extends TestCase
         $clientId = $this->client();
         $accessTokenId = $this->accessToken($target, $clientId);
 
-        $this->actingAs($admin)
+        $this->recentlySignedIn($admin)
             ->patchJson("/api/admin/users/{$target->id}/email", [
                 'email' => 'changed@example.test',
             ])
             ->assertOk()
             ->assertJsonPath('user.email', 'changed@example.test');
 
-        $this->actingAs($admin)
+        $this->recentlySignedIn($admin)
             ->putJson("/api/admin/users/{$target->id}/password", [
                 'password' => 'replacement-password',
                 'password_confirmation' => 'replacement-password',
@@ -378,7 +378,7 @@ class DirectoryAdminTest extends TestCase
             'event' => DirectoryAdminService::EVENT_PASSWORD_RESET,
         ]);
 
-        $this->actingAs($target->refresh())
+        $this->recentlySignedIn($target->refresh())
             ->withSession([EnsureCredentialVersion::SESSION_KEY => 0])
             ->get('/')
             ->assertRedirect('/login');
@@ -400,7 +400,7 @@ class DirectoryAdminTest extends TestCase
             DB::table('trusted_devices')->insert(['user_id' => $person->id, 'token_hash' => hash('sha256', 'device-'.$person->id), 'credential_version' => 0, 'expires_at' => now()->addDay()]);
         }
 
-        $this->actingAs($admin)->patchJson("/api/admin/users/{$target->id}/email", ['email' => 'changed@example.test'])
+        $this->recentlySignedIn($admin)->patchJson("/api/admin/users/{$target->id}/email", ['email' => 'changed@example.test'])
             ->assertOk()->assertJsonPath('redirect', null);
 
         $this->assertSame(1, $target->fresh()->credential_version);
@@ -423,7 +423,7 @@ class DirectoryAdminTest extends TestCase
         $accessTokenId = $this->accessToken($target, $this->client());
 
         foreach (['Person@Example.test', 'Person@Example.test'] as $email) {
-            $this->actingAs($admin)->patchJson("/api/admin/users/{$target->id}/email", ['email' => $email])->assertOk();
+            $this->recentlySignedIn($admin)->patchJson("/api/admin/users/{$target->id}/email", ['email' => $email])->assertOk();
         }
 
         $this->assertSame('Person@Example.test', $target->fresh()->email);
@@ -435,7 +435,7 @@ class DirectoryAdminTest extends TestCase
     {
         $admin = User::factory()->create(['email' => 'admin@example.test', 'user_role' => 'admin']);
 
-        $this->actingAs($admin)->patchJson("/api/admin/users/{$admin->id}/email", ['email' => 'changed@example.test'])
+        $this->recentlySignedIn($admin)->patchJson("/api/admin/users/{$admin->id}/email", ['email' => 'changed@example.test'])
             ->assertOk()->assertJsonPath('redirect', route('auth-manager.login'));
 
         $this->assertGuest();
@@ -449,7 +449,7 @@ class DirectoryAdminTest extends TestCase
         $target = User::factory()->create(['user_role' => 'user']);
         $clientId = $this->client();
 
-        $this->actingAs($admin)
+        $this->recentlySignedIn($admin)
             ->putJson("/api/admin/users/{$target->id}/clients/{$clientId}")
             ->assertOk()
             ->assertJsonPath('user.client_ids.0', $clientId);
@@ -458,7 +458,7 @@ class DirectoryAdminTest extends TestCase
         $refreshTokenId = $this->refreshToken($accessTokenId);
         $authorizationCodeId = $this->authorizationCode($target, $clientId);
 
-        $this->actingAs($admin)
+        $this->recentlySignedIn($admin)
             ->deleteJson("/api/admin/users/{$target->id}/clients/{$clientId}")
             ->assertOk()
             ->assertJsonPath('user.client_ids', []);

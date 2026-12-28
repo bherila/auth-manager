@@ -57,6 +57,10 @@ what needs it and shows **Sign in again**, which runs the ordinary sign-in and c
   account signing in ends the session. An account whose rule requires an upstream provider can sign
   in again only for administration, access lists and adding a
   [first recovery passkey](federation.md#recovery-passkeys). The request lasts 15 minutes.
+- **People and groups.** Creating or reactivating an account, changing an address or password and
+  giving access need it, as administrator changes do; taking access away doesn't. The page keeps
+  what was typed, except a password, across the round trip
+  ([contract](account-management-contract.md#changes-that-need-a-recent-sign-in)).
 
 ## "This wasn't me" on an emailed code
 
