@@ -60,6 +60,8 @@ final class ApplicationRecoveryReturnTest extends TestCase
         $this->get('/passkey-offer')->assertOk()
             ->assertSee('data-continue-url="'.$destination.'"', false)
             ->assertSee('data-application="Example Application"', false);
+        // Going back to the offer after skipping it takes the same way out.
+        $this->get('/passkey-offer')->assertRedirect($destination);
         $this->get($destination)->assertRedirect($application->launch_url);
     }
 

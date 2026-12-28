@@ -33,11 +33,19 @@ final readonly class PasskeyOffer
     /** Whether to show the page: it was started for this person, who has no passkey and could add one now. */
     public function open(Request $request, User $user): bool
     {
-        return $this->context($request, $user) !== null
+        $context = $this->context($request, $user);
+
+        return $context !== null && ! ($context['shown'] ?? false)
             && ! $user->isTestLogin()
             && $this->localCredentials->mayUseLocalCredentials($user, $request)
             && RequireRecentPasskeyAuthentication::hasRecentLocalAuthentication($request)
             && ! PasskeyCredential::query()->where('user_id', $user->getKey())->exists();
+    }
+
+    /** Keep the return destination if the person comes back after skipping the offer. */
+    public function markShown(Request $request): void
+    {
+        $request->session()->put(self::SESSION_KEY.'.shown', true);
     }
 
     public function application(Request $request, User $user): ?RegisteredApplication
@@ -53,7 +61,7 @@ final readonly class PasskeyOffer
             : route('auth-manager.sign-in-return', ['client_id' => $this->context($request, $user)['client_id'] ?? null]);
     }
 
-    /** @return array{user_id: string, client_id: string|null}|null */
+    /** @return array{user_id: string, client_id: string|null, shown?: bool}|null */
     private function context(Request $request, User $user): ?array
     {
         $context = $request->session()->get(self::SESSION_KEY);
