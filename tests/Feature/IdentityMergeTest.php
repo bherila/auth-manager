@@ -18,6 +18,8 @@ use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\IdentityMergeFeed;
 use BWH\AuthManager\Services\IdentityMerges;
+use BWH\AuthManager\Services\IdentityRetirement;
+use BWH\AuthManager\Services\IdentityTombstonePurger;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -193,6 +195,32 @@ class IdentityMergeTest extends TestCase
         $this->assertTrue($found?->is($kept));
         $this->assertTrue($guard->validateCredentials($found, ['password' => 'kept account password']));
         $this->assertFalse($guard->validateCredentials($found, ['password' => 'old account password']));
+    }
+
+    public function test_every_spelling_of_a_merged_mailbox_leads_to_the_kept_account(): void
+    {
+        [$kept, $merged] = [$this->person('kept@example.test'), $this->person($this->gmail('jo.example'))];
+        $this->merge($kept, $merged)->assertCreated();
+
+        $this->assertTrue(User::reachedBy(User::query(), $this->gmail('joexample'))?->is($kept));
+        $this->assertSame([$kept->id], User::mailboxHolders(User::query(), $this->gmail('joexample')));
+        $this->person($this->gmail('joe.xample'));
+        $this->assertNull(User::reachedBy(User::query(), $this->gmail('joexample')));
+    }
+
+    public function test_purging_the_kept_account_first_leaves_no_reference_to_it(): void
+    {
+        [$kept, $merged] = [$this->person('kept@example.test'), $this->person('old@example.test')];
+        $this->client('Example App');
+        $this->merge($kept, $merged)->assertCreated();
+        DB::transaction(fn () => app(IdentityRetirement::class)->retire(User::query()->lockForUpdate()->findOrFail($kept->id)));
+        $tombstone = IdentityTombstone::query()->where('subject', (string) $kept->id)->sole();
+        DB::table('identity_tombstone_clients')->where('identity_tombstone_id', $tombstone->id)->update(['acknowledged_at' => now()]);
+
+        app(IdentityTombstonePurger::class)->purgeEligible();
+
+        $this->assertNull(User::withTrashed()->find($kept->id));
+        $this->assertNull(User::withTrashed()->findOrFail($merged->id)->getAttribute('merged_into_id'));
     }
 
     public function test_an_upstream_link_moves_unless_the_kept_account_has_one_there(): void

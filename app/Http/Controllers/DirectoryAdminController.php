@@ -121,10 +121,7 @@ class DirectoryAdminController extends Controller
             }
             // Another spelling of a mailbox someone already signs in with would be a second account
             // for the same person (User::mailboxKey()).
-            $mailbox = User::mailboxKey($value);
-            if ($mailbox !== null && User::query()->where('mailbox_key', $mailbox)->whereNull('merged_into_id')
-                ->when($except !== null, static fn ($query) => $query->whereKeyNot($except->getKey()))
-                ->exists()) {
+            if (array_diff(User::mailboxHolders(User::query(), $value), $except === null ? [] : [(int) $except->getKey()]) !== []) {
                 $fail(__('This address reaches the same mailbox as an existing account. Use that account instead.'));
             }
         };

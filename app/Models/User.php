@@ -140,12 +140,27 @@ class User extends Authenticatable implements HasLocalePreference, OAuthenticata
     public static function reachedBy(Builder $query, string $email): ?self
     {
         $user = self::firstHoldingEmail(clone $query, $email);
-        if ($user === null && ($mailbox = self::mailboxKey($email)) !== null) {
-            $sharing = (clone $query)->where('mailbox_key', $mailbox)->whereNull('merged_into_id')->limit(2)->get();
-            $user = $sharing->count() === 1 ? $sharing->first() : null;
+        if ($user === null) {
+            $holders = self::mailboxHolders(clone $query, $email);
+
+            return count($holders) === 1 ? (clone $query)->whereKey($holders[0])->first() : null;
         }
 
-        return $user?->isMerged() ? (clone $query)->whereKey($user->getAttribute('merged_into_id'))->first() : $user;
+        return $user->isMerged() ? (clone $query)->whereKey($user->getAttribute('merged_into_id'))->first() : $user;
+    }
+
+    /**
+     * The accounts that `$email`'s mailbox leads to, counting a merged account as the one kept.
+     *
+     * @param  Builder<User>  $query
+     * @return list<int>
+     */
+    public static function mailboxHolders(Builder $query, string $email): array
+    {
+        $mailbox = self::mailboxKey($email);
+
+        return $mailbox === null ? [] : array_values($query->where('mailbox_key', $mailbox)->get()
+            ->map(static fn (self $user): int => (int) ($user->getAttribute('merged_into_id') ?? $user->getKey()))->unique()->all());
     }
 
     /** Whether this account was merged into another and is kept only to hold its address and subject. */
