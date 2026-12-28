@@ -7,23 +7,28 @@ use BWH\Auth\Testing\OpenIdTestIssuer;
 use BWH\AuthManager\Http\Middleware\EnforceAuthenticationRequest;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
+use BWH\AuthManager\Models\EmergencyAccessDesignation;
 use BWH\AuthManager\Models\IdentityProvider;
 use BWH\AuthManager\Models\LinkedIdentity;
+use BWH\AuthManager\Models\OutboundMailMessage;
 use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
+use BWH\AuthManager\Services\EmailProof;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderTypes;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Mailer\SentMessage;
 use Tests\TestCase;
 
 /** The Google Workspace and Microsoft Entra ID types (docs/federation.md), with locally signed tokens. */
@@ -403,6 +408,213 @@ class OpenIdProviderTypesTest extends TestCase
             ->assertJsonPath('providers.0.client_secret_expires_on', '2030-01-31');
         $this->assertSame($response->json('providers.0.redirect_uri'), str_replace('{key}', 'entra', $response->json('redirect_uri_template')));
         $this->assertSame(['auth_manager', 'google', 'entra'], array_column($response->json('provider_types'), 'key'));
+    }
+
+    public function test_b12_an_automatic_link_is_audited_emailed_to_the_owner_and_removes_no_sign_in_method(): void
+    {
+        [$user, $rule] = $this->automaticLinking();
+        $user->forceFill(['email' => 'Person@'.self::DOMAIN])->save();
+        $before = $user->fresh()?->getAttributes();
+
+        // The account is found whatever the capitals, and upstream roles and groups mean nothing here (G8).
+        $this->signIn('google', ['groups' => ['admin'], 'roles' => ['admin']])->assertRedirect();
+        $this->assertAuthenticatedAs($user);
+        $link = LinkedIdentity::query()->sole();
+        $this->assertSame([$user->id, 'auto', 'upstream_sign_in', self::subject('google'), 'person@'.self::DOMAIN], [
+            $link->user_id, $link->linked_by, $link->verification_source, $link->upstream_subject, $link->verified_email]);
+        $this->assertNotNull($link->last_authenticated_at);
+
+        $audit = AuthAuditLog::query()->where('event', 'linked_identity_bound')->sole();
+        $this->assertSame([$user->id, $user->id, 'auto', $rule->id], [
+            (int) $audit->user_id, (int) $audit->acting_user_id, $audit->metadata['linked_by'], $audit->metadata['sign_in_rule_id']]);
+        $this->assertStringNotContainsString(self::subject('google'), $audit->toJson());
+
+        // G41: the notice names the provider and nothing of the upstream identity.
+        $message = $this->mailed()->sole()->getOriginalMessage();
+        $this->assertSame('Person@'.self::DOMAIN, $message->getTo()[0]->getAddress());
+        foreach ([$message->getTextBody(), $message->getHtmlBody()] as $body) {
+            $this->assertStringContainsString('Synthetic google', (string) $body);
+            $this->assertStringNotContainsString(self::subject('google'), (string) $body);
+            $this->assertStringNotContainsString('Synthetic Person', (string) $body);
+            $this->assertStringNotContainsString(self::DOMAIN, (string) $body);
+        }
+        $this->assertSame([OutboundMailMessage::KIND_AUTOMATIC_LINK_NOTICE], OutboundMailMessage::query()->pluck('kind')->all());
+        $this->assertContains(OutboundMailMessage::KIND_AUTOMATIC_LINK_NOTICE, OutboundMailMessage::ACCOUNT_KINDS);
+
+        // The password, the roles, the local proof of the address and the credential generation stay.
+        $ignored = array_flip(['last_login_date', 'updated_at']);
+        $this->assertSame(array_diff_key($before, $ignored), array_diff_key((array) $user->fresh()?->getAttributes(), $ignored));
+
+        // From then on it is an ordinary link: nothing is linked or mailed again, even without `email_verified`.
+        $this->startOver();
+        $this->signIn('google', ['email_verified' => false])->assertRedirect();
+        $this->assertAuthenticatedAs($user);
+        $this->assertSame(1, LinkedIdentity::query()->count());
+        $this->assertCount(1, $this->mailed());
+        $this->get('/settings')->assertOk()->assertSee('Linked automatically at first sign-in');
+    }
+
+    /**
+     * @param  Closure(self, User, SignInRule): mixed  $break  makes one condition fail
+     * @param  array<string, mixed>  $claims
+     */
+    #[DataProvider('unmetConditions')]
+    public function test_b11_nothing_links_automatically_unless_every_condition_holds(Closure $break, array $claims = [], bool $refused = false): void
+    {
+        [$user, $rule] = $this->automaticLinking();
+        $break($this, $user, $rule);
+        $links = LinkedIdentity::query()->get()->toJson();
+
+        $response = $this->signIn('google', $claims)->assertRedirect('/login');
+        $this->assertGuest();
+        $this->assertSame($links, LinkedIdentity::query()->get()->toJson());
+        $this->assertCount(0, $this->mailed());
+        // Otherwise the person can still sign in here and link it themselves, as before.
+        $refused ? $response->assertSessionHasErrors('federation') : $response->assertSessionHasNoErrors();
+        $this->assertSame(! $refused, session()->has(FederatedSignIn::PENDING_LINK_KEY));
+    }
+
+    /** @return array<string, array{0: Closure, 1?: array<string, mixed>, 2?: bool}> */
+    public static function unmetConditions(): array
+    {
+        $nothing = static fn (): null => null;
+        $user = static fn (array $values): Closure => static fn (self $test, User $user) => DB::table('users')->where('id', $user->id)->update($values);
+
+        return [
+            'the deployment does not allow it' => [static fn () => config(['auth-manager.federation.automatic_linking' => false])],
+            'the rule does not opt in' => [static fn (self $test, User $user, SignInRule $rule) => $rule->forceFill(['automatic_linking' => false])->save()],
+            'hd is another Workspace' => [$nothing, ['hd' => 'other.example.test'], true],
+            'no hd' => [$nothing, ['hd' => null], true],
+            'Google did not verify the address' => [$nothing, ['email_verified' => false]],
+            'Google\'s proof is not a boolean' => [$nothing, ['email_verified' => 'true']],
+            'the local address is not proven' => [$user(['email_verified_at' => null])],
+            'mail to the local address bounced' => [$user(['email_bounced_at' => '2026-01-01 00:00:00'])],
+            'no account holds the address' => [$user(['email' => 'someone@'.self::DOMAIN, 'email_key' => 'someone@'.self::DOMAIN])],
+            'the account is disabled' => [$user(['disabled_at' => '2026-01-01 00:00:00'])],
+            'the account is deleted' => [$user(['deleted_at' => '2026-01-01 00:00:00'])],
+            'the account is a provider administrator' => [$user(['user_role' => 'user,admin'])],
+            'the account is a test login' => [$user(['is_test_login' => true, 'test_login_expires_at' => '2099-01-01 00:00:00'])],
+            'the account has emergency access' => [static fn (self $test, User $user) => EmergencyAccessDesignation::query()->create(['user_id' => $user->id, 'designated_at' => now()])],
+            // G1: the address was reissued upstream to someone with another subject.
+            'the account is already linked there' => [static fn (self $test, User $user, SignInRule $rule) => $test->link($rule->provider, 'the-former-holder', $user)],
+            'the account was linked there before' => [static fn (self $test, User $user, SignInRule $rule) => $test->retire($test->link($rule->provider, 'the-former-holder', $user))],
+            'the account was linked there before the provider was deleted' => [static fn (self $test, User $user, SignInRule $rule) => $test->retire($test->link($rule->provider, 'the-former-holder', $user))->forceFill(['identity_provider_id' => null])->save()],
+            'the identity was linked before' => [static fn (self $test, User $user, SignInRule $rule) => $test->retire($test->link($rule->provider, self::subject('google'))), [], true],
+        ];
+    }
+
+    public function test_an_entra_identity_is_never_linked_automatically(): void
+    {
+        [$user] = $this->automaticLinking('entra');
+        $this->signIn('entra')->assertRedirect('/login');
+        $this->assertGuest();
+        $this->assertDatabaseCount('linked_identities', 0);
+        $this->assertNotNull(session(FederatedSignIn::PENDING_LINK_KEY));
+    }
+
+    public function test_the_rule_that_covers_the_address_google_returned_decides(): void
+    {
+        [$user, $rule] = $this->automaticLinking();
+        // The account is the one Google proved, never the one whose address was typed.
+        $other = User::factory()->create(['email' => 'other@'.self::DOMAIN]);
+        $this->signIn('google', ['email' => 'other@'.self::DOMAIN])->assertRedirect();
+        $this->assertAuthenticatedAs($other);
+        $this->startOver();
+
+        // An address with a rule of its own is not covered by its domain's opt-in.
+        $own = SignInRule::query()->create(['identity_provider_id' => $rule->identity_provider_id, 'enabled' => true, 'mode' => 'preferred', 'upstream_prompt' => 'confirm', 'fallback_mode' => 'never']);
+        DB::table('sign_in_rule_domains')->insert(['sign_in_rule_id' => $own->id, 'domain' => 'third@'.self::DOMAIN, 'alias' => false]);
+        User::factory()->create(['email' => 'third@'.self::DOMAIN]);
+        $this->signIn('google', ['email' => 'third@'.self::DOMAIN, 'sub' => '100000000000000000002'])->assertRedirect('/login');
+        $this->assertGuest();
+        $this->assertSame([$other->id], LinkedIdentity::query()->pluck('user_id')->all());
+        $this->assertNotContains($user->id, LinkedIdentity::query()->pluck('user_id')->all());
+    }
+
+    public function test_g2_a_changed_address_links_only_once_it_is_proven_again(): void
+    {
+        [$user] = $this->automaticLinking();
+        $user->forceFill(['email' => 'former@'.self::DOMAIN])->save();
+        $this->recent($this->admin())->patchJson('/api/admin/users/'.$user->id.'/email', ['email' => 'person@'.self::DOMAIN])->assertOk();
+        $this->startOver();
+
+        $this->signIn('google')->assertRedirect('/login');
+        $this->assertGuest();
+        $this->assertDatabaseCount('linked_identities', 0);
+
+        $this->startOver();
+        app(EmailProof::class)->proveCurrentAddress($user->fresh());
+        $this->signIn('google')->assertRedirect();
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_an_automatic_link_satisfies_a_required_rule_and_stands_when_its_notice_cannot_be_sent(): void
+    {
+        [$user, $rule] = $this->automaticLinking();
+        $rule->forceFill(['mode' => 'required'])->save();
+        config(['mail.default' => 'synthetic-missing']);
+        $this->signIn('google')->assertRedirect();
+        $this->assertAuthenticatedAs($user);
+        $this->get('/settings')->assertOk();
+        $this->assertSame('auto', LinkedIdentity::query()->sole()->linked_by);
+    }
+
+    public function test_a11_a_rule_opts_in_only_where_the_deployment_and_the_type_allow_it(): void
+    {
+        $admin = $this->admin();
+        $google = $this->provider('google');
+        $this->provider('entra');
+        $input = ['provider' => 'google', 'applies_to' => [self::DOMAIN], 'enabled' => true, 'mode' => 'preferred',
+            'upstream_prompt' => 'confirm', 'fallback_mode' => 'never', 'automatic_linking' => true];
+        $rules = '/api/admin/federation/rules';
+
+        // Locked: a forged request is refused, not ignored.
+        $this->recent($admin)->postJson($rules, $input)->assertUnprocessable()->assertJsonValidationErrors('automatic_linking');
+        $id = $this->recent($admin)->postJson($rules, ['automatic_linking' => false] + $input)->assertCreated()
+            ->assertJsonPath('rule.automatic_linking', false)->json('rule.id');
+        $this->recent($admin)->patchJson($rules.'/'.$id, ['automatic_linking' => true])->assertUnprocessable()->assertJsonValidationErrors('automatic_linking');
+        $this->getJson('/api/admin/federation')->assertOk()->assertJsonPath('deployment.automatic_linking', false);
+
+        config(['auth-manager.federation.automatic_linking' => true]);
+        $this->getJson('/api/admin/federation')->assertOk()->assertJsonPath('deployment.automatic_linking', true)
+            ->assertJsonPath('provider_types.*.automatic_linking', [false, true, false]);
+        $this->get('/admin/federation')->assertOk()->assertSee('Allowed per rule · Locked');
+        $this->recent($admin)->postJson($rules, ['provider' => 'entra', 'applies_to' => ['other.example.test']] + $input)
+            ->assertUnprocessable()->assertJsonValidationErrors('automatic_linking');
+        $this->recent($admin)->patchJson($rules.'/'.$id, ['automatic_linking' => true])->assertOk()->assertJsonPath('rule.automatic_linking', true);
+        $this->assertContains('automatic_linking', AuthAuditLog::query()->where('event', 'sign_in_rule_updated')->sole()->metadata['changed_fields']);
+        $this->recent($admin)->patchJson($rules.'/'.$id, ['provider' => 'entra'])->assertUnprocessable()->assertJsonValidationErrors('automatic_linking');
+
+        // Locked again, the rule keeps its choice through other changes, and can still be turned off.
+        config(['auth-manager.federation.automatic_linking' => false]);
+        $this->recent($admin)->patchJson($rules.'/'.$id, ['refresh_window_days' => 8])->assertOk()->assertJsonPath('rule.automatic_linking', true);
+        $this->recent($admin)->patchJson($rules.'/'.$id, ['automatic_linking' => false])->assertOk()->assertJsonPath('rule.automatic_linking', false);
+        $this->assertSame($google->id, SignInRule::query()->sole()->identity_provider_id);
+    }
+
+    /** @return array{User, SignInRule} every condition for linking `person@` automatically */
+    private function automaticLinking(string $type = 'google'): array
+    {
+        config(['auth-manager.federation.automatic_linking' => true, 'mail.default' => 'array']);
+        $rule = $this->rule($this->provider($type));
+        $rule->forceFill(['automatic_linking' => true])->save();
+        // A local administrator with emergency access, so that the rule may be required.
+        EmergencyAccessDesignation::query()->create(['user_id' => $this->admin()->id, 'designated_at' => now()]);
+
+        return [User::factory()->create(['email' => 'person@'.self::DOMAIN, 'user_role' => 'user']), $rule];
+    }
+
+    private function retire(LinkedIdentity $link): LinkedIdentity
+    {
+        $link->forceFill(['former_user_id' => $link->user_id, 'user_id' => null, 'retired_at' => now(), 'retired_reason' => 'unlinked'])->save();
+
+        return $link;
+    }
+
+    /** @return Collection<int, SentMessage> */
+    private function mailed(): Collection
+    {
+        return Mail::mailer('array')->getSymfonyTransport()->messages();
     }
 
     /** @param array<string, mixed> $claims */

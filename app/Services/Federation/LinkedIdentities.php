@@ -25,7 +25,7 @@ use LogicException;
  *
  * A link is created by an administrator's binding ({@see bind()}) or by the account owner after an
  * upstream sign-in in the same browser and a fresh local sign-in ({@see linkAfterUpstreamSignIn()}).
- * Nothing links automatically.
+ * {@see AutomaticLinking} is the one exception, off unless the deployment and the rule both allow it.
  */
 final class LinkedIdentities
 {

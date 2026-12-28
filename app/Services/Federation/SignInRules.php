@@ -6,6 +6,7 @@ use BWH\AuthManager\Models\IdentityProvider;
 use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\SignInRuleDomain;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\Federation\ProviderTypes\ProviderTypes;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -82,7 +83,7 @@ final class SignInRules
     }
 
     /**
-     * @param  array{applies_to: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int}  $attributes
+     * @param  array{applies_to: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int, automatic_linking: bool}  $attributes
      */
     public function create(Request $request, User $actor, IdentityProvider $provider, array $attributes): SignInRule
     {
@@ -92,6 +93,7 @@ final class SignInRules
             $claims = $this->claims($attributes['applies_to'], null);
             $settings = $this->settings($attributes);
             $this->assertPolicy($users, $settings, (int) $provider->getKey());
+            $this->assertAutomaticLinking($settings['automatic_linking'], $settings['automatic_linking'], $provider);
             $rule = new SignInRule;
             $rule->forceFill(['identity_provider_id' => $provider->getKey(), ...$settings])->save();
             $this->writeClaims($rule, $claims);
@@ -123,11 +125,14 @@ final class SignInRules
                 'fallback_mode' => $changes['fallback_mode'] ?? $locked->fallback_mode,
                 'fallback_methods' => $changes['fallback_methods'] ?? ($locked->fallback_methods ?? []),
                 'refresh_window_days' => $changes['refresh_window_days'] ?? $locked->refresh_window_days,
+                'automatic_linking' => $changes['automatic_linking'] ?? $locked->automatic_linking,
             ]);
             $locked->forceFill($settings);
             if ($provider !== null) {
                 $locked->identity_provider_id = (int) $provider->getKey();
             }
+            $this->assertAutomaticLinking((bool) ($changes['automatic_linking'] ?? false), $settings['automatic_linking'],
+                $provider ?? $locked->provider);
             $dirty = array_keys($locked->getDirty());
             $changed = [...array_map(static fn (string $field): string => $field === 'identity_provider_id' ? 'identity_provider' : $field, $dirty), ...($claimsChanged ? ['applies_to'] : [])];
             if ($changed === []) {
@@ -216,7 +221,7 @@ final class SignInRules
 
     /**
      * @param  array<string, mixed>  $attributes
-     * @return array{enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int}
+     * @return array{enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int, automatic_linking: bool}
      */
     private function settings(array $attributes): array
     {
@@ -230,12 +235,27 @@ final class SignInRules
             'fallback_mode' => (string) $attributes['fallback_mode'],
             'fallback_methods' => $methods,
             'refresh_window_days' => (int) $attributes['refresh_window_days'],
+            'automatic_linking' => (bool) $attributes['automatic_linking'],
         ];
     }
 
     /**
+     * Turning automatic linking on needs the deployment's permission and a provider of a type that
+     * controls its addresses. Turning it off is always allowed.
+     */
+    private function assertAutomaticLinking(bool $requested, bool $enabled, ?IdentityProvider $provider): void
+    {
+        if ($requested && ! app(FederationLimits::class)->automaticLinkingAllowed()) {
+            throw ValidationException::withMessages(['automatic_linking' => __('This deployment does not allow automatic linking (AUTH_MANAGER_FEDERATION_AUTOMATIC_LINKING).')]);
+        }
+        if ($enabled && app(ProviderTypes::class)->find((string) $provider?->type)?->linksAutomatically() !== true) {
+            throw ValidationException::withMessages(['automatic_linking' => __('Automatic linking works only with Google Workspace.')]);
+        }
+    }
+
+    /**
      * @param  Collection<int, User>  $users
-     * @param  array{enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int}  $settings
+     * @param  array{enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int, automatic_linking: bool}  $settings
      */
     private function assertPolicy(Collection $users, array $settings, int $providerId, bool $needsTest = true): void
     {

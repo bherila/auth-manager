@@ -351,7 +351,7 @@ class FederationAdminTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('fallback_methods.0');
         $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule(['provider' => 'missing']))
             ->assertUnprocessable()->assertJsonValidationErrors('provider');
-        // Automatic linking is not in this release: a forged field is refused, not ignored.
+        // Automatic linking is off for the deployment: a forged field is refused, not ignored.
         $this->recent($admin)->postJson('/api/admin/federation/rules', $this->rule(['automatic_linking' => true]))
             ->assertUnprocessable()->assertJsonValidationErrors('automatic_linking');
         $this->assertSame(0, SignInRule::query()->count());

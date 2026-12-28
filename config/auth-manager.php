@@ -229,6 +229,8 @@ return [
         'enabled' => $signInSetting('AUTH_MANAGER_FEDERATION_ENABLED', false),
         // Enable only after relying applications check the authentication context.
         'website_recovery' => $signInSetting('AUTH_MANAGER_FEDERATION_WEBSITE_RECOVERY', false),
+        // Whether a rule may link a Google Workspace identity to the account that holds its address.
+        'automatic_linking' => $signInSetting('AUTH_MANAGER_FEDERATION_AUTOMATIC_LINKING', false),
         'allowed_issuers' => $federationIssuers,
         'client_secrets' => $federationSecrets,
     ],

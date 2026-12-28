@@ -12,7 +12,7 @@ use InvalidArgumentException;
 
 /**
  * The deployment limits on identity federation (docs/federation.md, "Deployment limits"): whether
- * it is enabled at all, which issuers an upstream may have, and which client secrets exist. They
+ * it is enabled at all, whether a rule may link automatically, which issuers an upstream may have, and which client secrets exist. They
  * come from deployment configuration (`auth-manager.federation`) and the administrator screens
  * cannot exceed them. Read on every call, so each instance and each test answers for itself.
  */
@@ -29,6 +29,12 @@ final class FederationLimits
     public function enabled(): bool
     {
         return config('auth-manager.federation.enabled') === true;
+    }
+
+    /** Whether a rule may opt in to automatic linking at all (docs/federation.md, "Automatic linking"). */
+    public function automaticLinkingAllowed(): bool
+    {
+        return $this->enabled() && config('auth-manager.federation.automatic_linking') === true;
     }
 
     /** @return list<string> */
@@ -166,12 +172,13 @@ final class FederationLimits
     /**
      * What the administrator screens show as locked by deployment configuration.
      *
-     * @return array{enabled: bool, allowed_issuers: list<string>, issuer_allowlist_required: bool, secret_references: list<string>, local_issuer: string}
+     * @return array{enabled: bool, automatic_linking: bool, allowed_issuers: list<string>, issuer_allowlist_required: bool, secret_references: list<string>, local_issuer: string}
      */
     public function payload(): array
     {
         return [
             'enabled' => $this->enabled(),
+            'automatic_linking' => $this->automaticLinkingAllowed(),
             'allowed_issuers' => $this->allowedIssuers(),
             'issuer_allowlist_required' => $this->allowlistRequired(),
             'secret_references' => $this->secretReferences(),

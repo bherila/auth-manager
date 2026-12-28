@@ -94,8 +94,10 @@ test('rule changes keep listed domains, addresses and outage methods, and clear 
   assert.deepEqual(ruleInput(form), {
     provider: 'partner', applies_to: ['example.test', 'person@mail.example.test', 'first.example.test'],
     mode: 'required', upstream_prompt: 'confirm', enabled: true, fallback_mode: 'provider_disabled',
-    fallback_methods: ['passkey', 'email_code'], refresh_window_days: 90,
+    fallback_methods: ['passkey', 'email_code'], refresh_window_days: 90, automatic_linking: true,
   });
+  form.delete('automatic_linking');
+  assert.equal(ruleInput(form).automatic_linking, false);
   form.delete('applies_to');
   form.append('applies_to', '');
   form.set('fallback_mode', 'never');

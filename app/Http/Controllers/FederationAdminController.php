@@ -47,7 +47,6 @@ final class FederationAdminController extends Controller
         return [
             'deployment' => [
                 ...$this->limits->payload(),
-                'automatic_linking' => false,
                 'website_recovery' => (bool) config('auth-manager.federation.website_recovery', false),
                 'code_only' => (bool) config('auth-manager.sign_in.code_only'),
             ],
@@ -154,7 +153,7 @@ final class FederationAdminController extends Controller
      * A new rule's attributes from input {@see ruleRules()} accepted.
      *
      * @param  array<string, mixed>  $input
-     * @return array{applies_to: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int}
+     * @return array{applies_to: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int, automatic_linking: bool}
      */
     public static function newRule(array $input): array
     {
@@ -166,6 +165,7 @@ final class FederationAdminController extends Controller
             'fallback_mode' => $input['fallback_mode'],
             'fallback_methods' => array_values($input['fallback_methods'] ?? []),
             'refresh_window_days' => (int) ($input['refresh_window_days'] ?? SignInRule::REFRESH_WINDOW_DEFAULT_DAYS),
+            'automatic_linking' => (bool) ($input['automatic_linking'] ?? false),
         ];
     }
 
@@ -188,8 +188,8 @@ final class FederationAdminController extends Controller
             'fallback_methods' => ['sometimes', 'array', 'max:'.count(SignInRule::FALLBACK_METHODS)],
             'fallback_methods.*' => ['string', 'distinct', Rule::in(SignInRule::FALLBACK_METHODS)],
             'refresh_window_days' => ['sometimes', 'integer', 'min:1', 'max:'.SignInRule::REFRESH_WINDOW_MAX_DAYS],
-            // Automatic linking is not part of this release (docs/federation.md): refused, not ignored.
-            'automatic_linking' => ['prohibited'],
+            // Turning it on where the deployment or the provider's type does not allow it is refused, not ignored.
+            'automatic_linking' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -252,6 +252,7 @@ final class FederationAdminController extends Controller
             'fallback_mode' => $rule->fallback_mode,
             'fallback_methods' => $rule->fallback_methods ?? [],
             'refresh_window_days' => $rule->refresh_window_days,
+            'automatic_linking' => $rule->automatic_linking,
             'created_at' => $rule->created_at?->toISOString(),
             'updated_at' => $rule->updated_at?->toISOString(),
         ];

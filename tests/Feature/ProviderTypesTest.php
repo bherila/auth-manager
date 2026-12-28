@@ -56,7 +56,7 @@ class ProviderTypesTest extends TestCase
     {
         $types = new ProviderTypes;
         $this->assertSame(['auth_manager', 'google', 'entra'], $types->keys());
-        $this->assertSame(['key' => 'auth_manager', 'label' => 'Auth Manager', 'issuer_template' => null, 'callback_issuer_policy' => null, 'fields' => []], $types->payload()[0]);
+        $this->assertSame(['key' => 'auth_manager', 'label' => 'Auth Manager', 'issuer_template' => null, 'callback_issuer_policy' => null, 'automatic_linking' => false, 'fields' => []], $types->payload()[0]);
         $this->assertTrue($types->accepts('auth_manager', null, self::ISSUER, 'required'));
         $this->assertFalse($types->accepts('auth_manager', self::SETTINGS, self::ISSUER, 'required'));
         $this->assertFalse($types->accepts('unknown', null, self::ISSUER, 'required'));
@@ -296,6 +296,11 @@ class ProviderTypesTest extends TestCase
             }
 
             public function emailVerifiedFrom(OAuthIdentity $identity): bool
+            {
+                return false;
+            }
+
+            public function linksAutomatically(): bool
             {
                 return false;
             }

@@ -38,6 +38,9 @@ class LinkedIdentity extends Model
     /** Bound by a provider administrator. */
     public const LINKED_BY_ADMIN = 'admin';
 
+    /** Linked at the first upstream sign-in, under a rule that opted in (AutomaticLinking). */
+    public const LINKED_BY_AUTO = 'auto';
+
     public const VERIFIED_BY_ADMINISTRATOR = 'administrator';
 
     public const VERIFIED_BY_UPSTREAM_SIGN_IN = 'upstream_sign_in';

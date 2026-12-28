@@ -62,6 +62,12 @@ interface ProviderType
     public function emailVerifiedFrom(OAuthIdentity $identity): bool;
 
     /**
+     * Whether the upstream controls the addresses it proves, so that a rule may link one of its
+     * identities to the local account holding that address (docs/federation.md, "Automatic linking").
+     */
+    public function linksAutomatically(): bool;
+
+    /**
      * Why a validated upstream identity still cannot sign in here, or null.
      *
      * @param  list<string>  $entries  the normalized domains and addresses the flow's sign-in rule routes
