@@ -1443,6 +1443,7 @@
   "The password must use at most 72 UTF-8 bytes.": "Le mot de passe ne doit pas dépasser 72 octets en UTF-8.",
   "The password of :name was reset and existing sessions and tokens were revoked.": "Le mot de passe de :name a été réinitialisé ; ses sessions et ses jetons ont été révoqués.",
   "The payload is too large.": "Le contenu est trop volumineux.",
+  "The payload must be an object with named members.": "Le contenu doit être un objet avec des membres nommés.",
   "The person can sign in to the application; give them access above.": "La personne peut se connecter à l’application ; donnez-lui accès ci-dessus.",
   "The primary domain in the Google Admin console, in lower case. Only accounts of this Workspace can sign in.": "Le domaine principal indiqué dans la console d’administration Google, en minuscules. Seuls les comptes de ce Workspace peuvent se connecter.",
   "The provider account was created. A link to confirm their address was emailed to :email.": "Le compte du fournisseur a été créé. Un lien de confirmation d’adresse a été envoyé à :email.",

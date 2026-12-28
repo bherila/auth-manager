@@ -106,6 +106,9 @@ class ApplicationInviteAdministrationTest extends TestCase
         $this->send('/api/application-invite-codes', '{"code":"SEASON 2027","max_uses":1}')->assertUnprocessable()->assertJsonPath('error', 'invalid_code');
         $this->send('/api/application-invite-codes', '{"max_uses":0}')->assertUnprocessable()->assertJsonPath('error', 'invalid_request');
         $this->send('/api/application-invite-codes', '{"max_uses":1,"owner":1}')->assertUnprocessable();
+        foreach (['[1]', '{"0":"a","1":"b"}'] as $payload) {
+            $this->send('/api/application-invite-codes', '{"max_uses":1,"payload":'.$payload.'}')->assertUnprocessable()->assertJsonPath('error', 'invalid_request');
+        }
 
         $list = $this->send('/api/application-invite-codes/list', '{}')->assertOk()->assertJsonCount(2, 'codes');
         $this->assertStringNotContainsString('season-2027', $list->getContent());
