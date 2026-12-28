@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use BWH\Auth\Mail\PasswordResetConfirmationMail;
-use BWH\Auth\Mail\TwoFactorLoginMail;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
@@ -32,7 +31,7 @@ final class ApplicationRecoveryReturnTest extends TestCase
             'bherila-auth.password_resets.reset_url' => 'http://localhost/reset-password/{token}?email={email}']);
     }
 
-    public function test_application_recovery_email_survives_a_fresh_browser_and_still_requires_second_factor(): void
+    public function test_application_recovery_email_survives_a_fresh_browser_and_returns_to_the_application(): void
     {
         [$client, $application] = $this->application();
         $user = User::factory()->create(['email' => 'person@example.test', 'password' => 'old-synthetic-password', 'user_role' => 'user']);
@@ -50,15 +49,12 @@ final class ApplicationRecoveryReturnTest extends TestCase
         $token = basename(parse_url($mail->resetUrl, PHP_URL_PATH));
         $this->post('/reset-password', ['email' => $user->email, 'token' => $token,
             'password' => self::PASSWORD, 'password_confirmation' => self::PASSWORD, 'client_id' => $query['client_id']])
-            ->assertRedirect('/login');
-        $this->assertGuest();
-        $this->post('/login', ['email' => $user->email, 'password' => self::PASSWORD])->assertRedirect('/login');
-        $this->assertGuest();
-        $challenge = Mail::sent(TwoFactorLoginMail::class)->sole()->attempt;
-        $verify = $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $challenge->token, 'code' => $challenge->code])->assertOk();
+            ->assertRedirect('/passkey-offer');
         $this->assertAuthenticatedAs($user);
-        $destination = $verify->json('redirect');
-        $this->assertStringStartsWith(route('auth-manager.sign-in-return').'?', $destination);
+        $destination = route('auth-manager.sign-in-return', ['client_id' => $client->id]);
+        $this->get('/passkey-offer')->assertOk()
+            ->assertSee('data-continue-url="'.$destination.'"', false)
+            ->assertSee('data-application="Example Application"', false);
         $this->get($destination)->assertRedirect($application->launch_url);
     }
 

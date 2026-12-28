@@ -116,7 +116,7 @@
                 @if ($person->password_removed_at)
                     <p class="mt-2 text-sm">{{ __('Password sign-in is off. Setting a password will turn it back on.') }}</p>
                 @endif
-                <p class="text-muted-foreground mt-2 text-sm">{{ __('Changing your password signs you out of provider sessions and revokes connected application tokens. Applications may keep their own session until they next check with this provider.') }}</p>
+                <p class="text-muted-foreground mt-2 text-sm">{{ $verifiedMethod === 'email_code' ? __('Changing your password signs you out everywhere else and revokes connected application tokens. Applications may keep their own session until they next check with this provider.') : __('Changing your password signs you out of provider sessions and revokes connected application tokens. Applications may keep their own session until they next check with this provider.') }}</p>
                 @if ($verifiedMethod)
                     <p class="mt-3 text-sm" role="status">{{ $verifiedMethod === 'passkey' ? __('You verified with your passkey. Set a new password within five minutes of signing in.') : __('You verified with an email code. Set a new password within five minutes of signing in.') }}</p>
                 @endif

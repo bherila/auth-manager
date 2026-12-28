@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Providers;
 use BWH\Auth\Contracts\LocalCredentialPolicy;
 use BWH\Auth\Events\AuthMailSent;
 use BWH\Auth\Events\PasskeyLoginSucceeded;
+use BWH\Auth\Events\PasskeyRegistered;
 use BWH\Auth\Events\TwoFactorLoginSucceeded;
 use BWH\Auth\OAuth\AuthenticationRequirement;
 use BWH\Auth\OAuth\Server\ResourceAccessToken;
@@ -29,6 +30,7 @@ use BWH\AuthManager\Services\Federation\FederatedCredentials;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Impersonation\ImpersonationTokenContext;
 use BWH\AuthManager\Services\Mail\RecordAuthMailSent;
+use BWH\AuthManager\Services\Mail\SendPasskeyAddedNotice;
 use BWH\AuthManager\Services\OAuthAuthenticationContextCarrier;
 use BWH\AuthManager\Services\OAuthCredentialGenerationContext;
 use BWH\AuthManager\Services\PasswordChangeProof;
@@ -279,6 +281,9 @@ class AppServiceProvider extends ServiceProvider
 
         // The shared sign-in library's own mail (sign-in codes), recorded for delivery feedback.
         Event::listen(AuthMailSent::class, RecordAuthMailSent::class);
+
+        // The owner hears of every new passkey, whichever page added it (docs/account-security.md).
+        Event::listen(PasskeyRegistered::class, SendPasskeyAddedNotice::class);
 
         // "This wasn't me" on an emailed code signs the account out everywhere
         // (docs/account-security.md). Named as a string: older library versions never dispatch it.

@@ -27,10 +27,13 @@ final class AuthenticationContext
      */
     public const string AMR_FEDERATED = 'fed';
 
-    /** @param  list<string>  $amr */
-    public static function record(Request $request, User $user, array $amr, string $acr): void
+    /**
+     * @param  list<string>  $amr
+     * @param  int|null  $authenticatedAt  when the credential was presented, if that was before now
+     */
+    public static function record(Request $request, User $user, array $amr, string $acr, ?int $authenticatedAt = null): void
     {
-        $authenticatedAt = now()->getTimestamp();
+        $authenticatedAt ??= now()->getTimestamp();
         // Only this verified credential-presentation path bridges into the shared
         // package's recent-authentication contract. A recaller/Login event never
         // calls it. EmbeddedContext has already selected the provider's own session.

@@ -6,7 +6,9 @@ use BWH\Auth\Contracts\LocalCredentialPolicy;
 use BWH\Auth\Mail\PasswordResetConfirmationMail;
 use BWH\Auth\Mail\PasswordResetNoticeMail;
 use BWH\Auth\Models\TwoFactorAttempt;
+use BWH\Auth\OAuth\AuthenticationRequirement;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AuthenticationContext;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
@@ -140,37 +142,55 @@ final class SelfServicePasswordResetTest extends TestCase
             ->assertSessionHasErrors(['email' => 'Too many password reset attempts. Please try again later.']);
     }
 
-    public function test_a_completed_reset_creates_no_session_and_returns_to_login(): void
+    public function test_a_completed_reset_signs_this_browser_in_and_offers_a_passkey(): void
     {
         $user = $this->person();
 
         $this->post('/reset-password', $this->resetFields($user, $this->tokenFor($user)))
-            ->assertRedirect('/login')
-            ->assertSessionHas('status');
+            ->assertRedirect('/passkey-offer');
 
-        $this->assertGuest();
+        $this->assertAuthenticatedAs($user);
+        $this->assertDatabaseHas('auth_audit_log', ['user_id' => $user->id, 'event' => 'login_succeeded', 'auth_method' => 'password_reset']);
         $this->assertTrue(Hash::check(self::NEW_PASSWORD, $user->fresh()->password));
         Mail::assertSent(PasswordResetNoticeMail::class, fn (PasswordResetNoticeMail $mail): bool => $mail->hasTo($user->email));
         $this->assertDatabaseHas('auth_audit_log', ['user_id' => $user->id, 'event' => 'password_reset_completed']);
     }
 
-    public function test_a_reset_still_returns_through_the_second_factor(): void
+    public function test_a_reset_reports_the_mailbox_alone_even_where_a_code_follows_the_password(): void
     {
         config(['auth-manager.sign_in.code_after_password' => true]);
         $user = $this->person();
-        $this->post('/reset-password', $this->resetFields($user, $this->tokenFor($user)))->assertRedirect('/login');
+        $this->post('/reset-password', $this->resetFields($user, $this->tokenFor($user)))->assertRedirect('/passkey-offer');
 
+        $context = session(AuthenticationContext::SESSION_KEY);
+        $this->assertSame(['otp'], $context['amr']);
+        $this->assertSame(AuthenticationRequirement::ACR_SINGLE, $context['acr']);
+
+        // The next sign-in still needs both.
+        $this->post('/logout');
         $this->post('/login', ['email' => $user->email, 'password' => self::NEW_PASSWORD])->assertRedirect('/login');
-
         $this->assertGuest();
         $this->assertSame(1, TwoFactorAttempt::count());
     }
 
-    public function test_a_signed_in_browser_is_signed_out_by_the_reset(): void
+    public function test_a_browser_signed_in_as_someone_else_becomes_the_person_who_reset(): void
     {
         $user = $this->person();
+        $other = User::factory()->create(['email' => 'other@example.test', 'user_role' => 'user']);
 
-        $this->actingAs($user)->post('/reset-password', $this->resetFields($user, $this->tokenFor($user)))->assertRedirect('/login');
+        $this->actingAs($other)->withSession(['left-behind' => true])
+            ->post('/reset-password', $this->resetFields($user, $this->tokenFor($user)))
+            ->assertRedirect('/passkey-offer')->assertSessionMissing('left-behind');
+
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_a_test_login_that_resets_returns_to_the_sign_in_page(): void
+    {
+        $user = $this->person();
+        DB::table('users')->where('id', $user->id)->update(['is_test_login' => true, 'test_login_expires_at' => now()->addHour()]);
+
+        $this->post('/reset-password', $this->resetFields($user, $this->tokenFor($user)));
 
         $this->assertGuest();
     }
@@ -183,7 +203,7 @@ final class SelfServicePasswordResetTest extends TestCase
         $version = (int) $user->credential_version;
         DB::table('oauth_access_tokens')->insert(['id' => 'synthetic-token', 'user_id' => $user->id, 'client_id' => '00000000-0000-0000-0000-000000000000', 'revoked' => false]);
 
-        $this->post('/reset-password', $this->resetFields($user, $this->tokenFor($user)))->assertRedirect('/login');
+        $this->post('/reset-password', $this->resetFields($user, $this->tokenFor($user)))->assertRedirect('/passkey-offer');
 
         $fresh = $user->fresh();
         $this->assertSame($version + 1, (int) $fresh->credential_version);
@@ -199,7 +219,7 @@ final class SelfServicePasswordResetTest extends TestCase
         $this->post('/login', ['email' => $user->email, 'password' => 'synthetic-password']);
         $this->assertSame(1, TwoFactorAttempt::count());
 
-        $this->post('/reset-password', $this->resetFields($user, $this->tokenFor($user)))->assertRedirect('/login');
+        $this->post('/reset-password', $this->resetFields($user, $this->tokenFor($user)))->assertRedirect('/passkey-offer');
 
         $this->assertSame(0, TwoFactorAttempt::count());
     }
@@ -219,7 +239,7 @@ final class SelfServicePasswordResetTest extends TestCase
     {
         $user = $this->person();
         $token = $this->tokenFor($user);
-        $this->post('/reset-password', $this->resetFields($user, $token))->assertRedirect('/login');
+        $this->post('/reset-password', $this->resetFields($user, $token))->assertRedirect('/passkey-offer');
 
         $this->from("/reset-password/{$token}")
             ->post('/reset-password', [...$this->resetFields($user, $token), 'password' => 'another-synthetic-password', 'password_confirmation' => 'another-synthetic-password'])
@@ -270,7 +290,8 @@ final class SelfServicePasswordResetTest extends TestCase
         $this->post('/forgot-password', ['email' => $user->email]);
         Mail::assertSent(PasswordResetConfirmationMail::class, 1);
 
-        $this->post('/reset-password', $this->resetFields($user, $this->tokenFor($user)))->assertRedirect('/login');
+        $this->post('/reset-password', $this->resetFields($user, $this->tokenFor($user)))->assertRedirect('/login')->assertSessionHas('status');
+        $this->assertGuest();
         $this->assertTrue(Hash::check(self::NEW_PASSWORD, $user->fresh()->password));
 
         $this->post('/login', ['email' => $user->email, 'password' => self::NEW_PASSWORD]);

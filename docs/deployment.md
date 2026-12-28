@@ -147,7 +147,7 @@ setting accepts stops the configuration from loading.
 | `AUTH_MANAGER_ALLOW_CODE_ONLY_SIGN_IN` | `true` | When `false`, `POST /login/email-code` answers 404 for every address, and the login page stops offering it. |
 | `AUTH_MANAGER_ALLOW_PASSWORDLESS` | `false` | Offer [voluntary password removal](account-security.md#voluntary-password-removal) after migration, with verified changes, code-only sign-in, a confirmed address and a verified passkey. |
 | `AUTH_MANAGER_ALLOW_VERIFIED_PASSWORD_CHANGE` | `false` | Allow [signed-in password recovery](account-security.md) for five minutes after local user-verified passkey sign-in or a current-address email code where code-only sign-in is allowed. |
-| `AUTH_MANAGER_ALLOW_PASSWORD_RESET` | `false` | When `true`, the login page links to `/forgot-password`, and a person can set a new password from an emailed link. When `false`, the reset pages answer 404. |
+| `AUTH_MANAGER_ALLOW_PASSWORD_RESET` | `false` | When `true`, the login page links to `/forgot-password`, and a person can set a new password from an emailed link, which [signs them in](account-security.md#after-a-forgotten-password). When `false`, the reset pages answer 404. |
 | `AUTH_MANAGER_ALLOW_TRUSTED_DEVICES` | `false` | When `true` and a code is required after the password, a person can choose not to be asked for the code again on a browser they just confirmed with one. When `false`, no device cookie is issued or honored, and the next scheduled prune removes every stored device. |
 | `AUTH_MANAGER_TRUSTED_DEVICE_DAYS` | `30` | How long a trusted browser lasts, from 1 to 365 days. Use doesn't extend it. |
 | `AUTH_MANAGER_FRESH_SIGN_IN_MINUTES` | `15` | How long a sign-in counts as [recent](account-security.md#signing-in-again) for administration, access lists, passkeys and view as. Clamped to 5–30. |
@@ -169,9 +169,12 @@ request is limited by these settings: `urn:auth-manager:acr:mfa` takes only a pa
 code after the password is on, `urn:auth-manager:amr:pwd` is refused while that code is required, and
 `urn:auth-manager:amr:otp` needs one of the two code settings.
 
-A completed reset creates no session, so the person signs in afterward, including
-any code the instance requires. It also ends every earlier session, remember-me
-cookie and OAuth credential for that account. Links expire after 60 minutes and
+A completed reset signs in the browser that completed it, without the code an instance
+requires after a password: the link has just proved the same mailbox. That session reports
+one factor, so an application that asks for `urn:auth-manager:acr:mfa` still gets the code or
+a passkey. See [After a forgotten password](account-security.md#after-a-forgotten-password).
+The reset also ends every earlier session, remember-me cookie and OAuth credential for that
+account. Links expire after 60 minutes and
 use `BHERILA_AUTH_PASSWORD_RESET_URL`, which defaults to `APP_URL`, so check that
 `APP_URL` is this instance's public address before turning this on.
 
