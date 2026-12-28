@@ -94,7 +94,7 @@ class ApplicationAccessLists
      */
     public function matching(User $person, RegisteredApplication $application, string $verb = ApplicationAccessEntry::VERB_ACCESS): Collection
     {
-        if ($person->trashed()) {
+        if ($person->trashed() || $person->isMerged()) {
             return new Collection;
         }
         $keys = [ApplicationAccessEntry::keyFor(ApplicationAccessEntry::PRINCIPAL_PERSON, subject: (int) $person->getKey())];
@@ -563,7 +563,7 @@ class ApplicationAccessLists
         $testClients = null;
 
         $wanted = [];
-        $candidates = User::query()
+        $candidates = User::query()->whereNull('merged_into_id')
             ->when(! $allUsers && $administrators !== ApplicationAccessEntry::EFFECT_ALLOW,
                 static fn ($query) => $query->whereKey(array_keys($personAllow + $groupAllow)))
             ->orderBy('id')

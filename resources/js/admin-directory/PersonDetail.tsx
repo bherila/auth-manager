@@ -18,6 +18,7 @@ import { ImpersonationPanel } from './ImpersonationPanel';
 import { NOTHING_STAGED, planAccessChanges, type StagedAccess, stagedCount, unstage } from './person-access-changes';
 import { EmergencyDesignation, PersonFederation } from './PersonFederation';
 import { PersonApplications } from './PersonApplications';
+import { PersonMerges } from './PersonMerges';
 import { StatusPill } from './StatusPill';
 import type { AccessGroup, DirectoryUser, OAuthClient, Outcome } from './types';
 import { errorText, passwordMinLength } from './types';
@@ -213,6 +214,11 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
         <StatusPill user={user} />
       </div>
 
+      {user.merged_into ? (
+        <p className="border-border rounded-md border p-3 text-sm" data-test="admin-user-merged">
+          {t('This account was merged into :name (:email). It stays only so its address and subject are never given to anyone else. Manage the account that was kept.', { name: user.merged_into.name, email: user.merged_into.email })}
+        </p>
+      ) : <>
       <Tabs label={user.name} idPrefix={key} items={TABS.map((item) => item.id === 'access' && pending > 0 ? { ...item, label: t('Access (:count)', { count: pending }) } : item)}
         value={tab} onChange={onTab} />
 
@@ -443,6 +449,12 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
           </Section>
         )}
 
+        {tab === 'administration' && (
+          <Section id={`${key}-merges`} title={t('Merge accounts')} description={t('For one person who ended up with two accounts. This account is kept.')}>
+            <PersonMerges key={user.id} user={user} busy={busy} confirmThen={confirmThen} />
+          </Section>
+        )}
+
         <Section id={`${key}-account`} title={t('Account')} description={t('Deactivating the account stops sign-in and revokes sessions and tokens. Deleting it removes the account; connected applications reconcile their own records.')}>
           <div className="flex flex-wrap gap-2">
             {user.status === 'active' ? (
@@ -481,6 +493,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
           </div>
         </Section>
       </div>
+      </>}
     </article>
   );
 }

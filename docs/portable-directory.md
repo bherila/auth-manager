@@ -46,6 +46,9 @@ first-party. `historical_client_owners` reports these preserved references.
 
 ## Protect the material
 
+Archive version 13 carries [merged accounts](identity-merges.md) and which applications have
+confirmed them; an older archive has none.
+
 Archive version 12 carries each sign-in rule's
 [automatic linking](federation.md#automatic-linking) opt-in and the links made by it. A version 11
 archive still imports, with no rule opted in. The target links nobody automatically until its own

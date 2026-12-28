@@ -22,9 +22,10 @@ final class DirectoryArchive
      * 9: `identity_providers.type_settings`, and no `optional` rule mode. 10: who paid for
      * invitations and codes, `application_invite_codes.personal`, and each application's
      * `invitation_days` and `return_expired_invites`. 11: each application's minimum sign-in.
-     * 12: `sign_in_rules.automatic_linking`, and links made automatically.
+     * 12: `sign_in_rules.automatic_linking`, and links made automatically. 13: merged accounts,
+     * `users.merged_into_id`, `identity_merges` and `identity_merge_clients`.
      */
-    public const VERSION = 12;
+    public const VERSION = 13;
 
     /**
      * Versions still read. A version 2 archive's subjects were its account ids; an archive
@@ -35,7 +36,7 @@ final class DirectoryArchive
      * who paid for an invitation, so its invitations are given back as that release did. One older
      * than 11 had no minimum sign-in. One older than 12 had no rule that links automatically.
      */
-    public const READABLE = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    public const READABLE = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 
     public const MAX_BYTES = 67108864;
 
@@ -113,6 +114,12 @@ final class DirectoryArchive
         }
         if ($envelope['version'] < 12) {
             $payload = self::fromVersion11($payload);
+        }
+        if ($envelope['version'] < 13 && is_array($payload['tables'] ?? null) && is_array($payload['sequence_floors'] ?? null)) {
+            foreach (['identity_merges', 'identity_merge_clients'] as $name) {
+                $payload['tables'][$name] ??= [];
+                $payload['sequence_floors'][$name] ??= 1;
+            }
         }
 
         return ['checksum' => $envelope['sha256'], 'payload' => $payload];

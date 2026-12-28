@@ -4,6 +4,7 @@ namespace BWH\AuthManager\Http\Controllers;
 
 use BWH\AuthManager\Models\ProviderImpersonation;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\IdentityMergeFeed;
 use BWH\AuthManager\Services\Impersonation\Impersonations;
 use BWH\AuthManager\Services\ProfileRefreshCredentials;
 use BWH\AuthManager\Services\RecoveryHighWater;
@@ -52,6 +53,9 @@ class OAuthUserController extends Controller
             'recovery_epoch' => $this->recovery->epoch(),
             'name' => $user->name,
             'email' => $user->email,
+            // Subjects of accounts merged into this one, so an application can find the records it
+            // still holds under them before it creates a new account (docs/identity-merges.md).
+            ...(($former = app(IdentityMergeFeed::class)->formerSubjects($user)) !== [] ? ['former_subjects' => $former] : []),
             // Present only as true, while the person has proven they receive mail at this
             // address (EmailProof). An unproven address omits it rather than sending false,
             // which consumers refuse by default and which would lock out accounts that never

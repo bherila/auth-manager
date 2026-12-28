@@ -88,7 +88,8 @@ The relying-application contract for deletion feeds, acknowledgements, and the
 [`docs/identity-deletion.md`](docs/identity-deletion.md). What a subject is, and how one
 is never issued twice, is in [`docs/identity-subjects.md`](docs/identity-subjects.md).
 An application revalidates a subject's liveness and credential generation between sign-ins
-through [identity status](docs/identity-status.md).
+through [identity status](docs/identity-status.md). Two accounts of one person can be
+[merged](docs/identity-merges.md), and applications are told.
 A central name or email change can reach an application before the person's next sign-in
 through [profile refresh](docs/identity-profile-refresh.md), which needs a credential bound to
 that person's own sign-in.

@@ -132,7 +132,7 @@ class FederationDirectoryTest extends TestCase
     {
         $person = User::factory()->create();
         $snapshot = app(DirectoryTransfer::class)->snapshot();
-        foreach (array_keys(FederationArchive::COLUMNS) as $table) {
+        foreach ([...array_keys(FederationArchive::COLUMNS), 'identity_merges', 'identity_merge_clients'] as $table) {
             unset($snapshot['tables'][$table], $snapshot['sequence_floors'][$table]);
         }
         $envelope = json_decode(DirectoryArchive::encode($snapshot), true);

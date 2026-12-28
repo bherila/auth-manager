@@ -19,7 +19,7 @@ final class EmailKeyUserProvider extends EloquentUserProvider
     public const string DRIVER = 'auth-manager-users';
 
     /**
-     * The account whose current address has the key ({@see User::firstHoldingEmail()}); any
+     * The account the address reaches ({@see User::reachedBy()}); any
      * other credential narrows the query as the Eloquent provider does.
      *
      * @param  array<string, mixed>  $credentials
@@ -45,6 +45,6 @@ final class EmailKeyUserProvider extends EloquentUserProvider
             }
         }
 
-        return User::firstHoldingEmail($query, $email);
+        return User::reachedBy($query, $email);
     }
 }

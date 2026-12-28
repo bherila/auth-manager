@@ -108,7 +108,7 @@ class ImportIdentities extends Command
             if ($plan['create'] !== [] || $grants !== []) {
                 DB::transaction(function () use ($plan, $grants): void {
                     foreach ($plan['create'] as $user) {
-                        DB::table('users')->insert($user + ['email_key' => User::emailKey((string) $user['email']), 'subject' => (string) $user['id'], 'credential_version' => 0]);
+                        DB::table('users')->insert($user + ['email_key' => User::emailKey((string) $user['email']), 'mailbox_key' => User::mailboxKey((string) $user['email']), 'subject' => (string) $user['id'], 'credential_version' => 0]);
                         AuthAuditLog::create([
                             'user_id' => $user['id'], 'acting_user_id' => null,
                             'event' => 'identity_copied_in', 'auth_method' => 'console', 'succeeded' => true,

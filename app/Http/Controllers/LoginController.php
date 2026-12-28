@@ -414,7 +414,7 @@ class LoginController extends Controller
             $request->session()->put('url.intended', route('auth-manager.settings.account'));
         }
         $remember = $request->boolean('remember');
-        $user = User::firstHoldingEmail(User::query(), $email);
+        $user = User::reachedBy(User::query(), $email);
 
         $policy = app(FederationPolicy::class);
         $rule = $user ? $policy->required($user) : null;

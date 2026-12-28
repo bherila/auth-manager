@@ -20,6 +20,7 @@ use BWH\AuthManager\Http\Controllers\FederationAdminController;
 use BWH\AuthManager\Http\Controllers\FederationConnectionAdminController;
 use BWH\AuthManager\Http\Controllers\HomeController;
 use BWH\AuthManager\Http\Controllers\IdentityLifecycleController;
+use BWH\AuthManager\Http\Controllers\IdentityMergeAdminController;
 use BWH\AuthManager\Http\Controllers\ImpersonationAdminController;
 use BWH\AuthManager\Http\Controllers\InvitationAcceptanceController;
 use BWH\AuthManager\Http\Controllers\InvitationAgentController;
@@ -160,6 +161,10 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
         Route::post('/users/{user}/email-proof', [DirectoryAdminController::class, 'sendEmailProof'])->middleware('throttle:10,1,auth-manager.admin.users.email-proof');
         Route::put('/users/{user}/email-confirmation', [DirectoryAdminController::class, 'updateEmailConfirmation'])->middleware('throttle:20,1,auth-manager.admin.users.email-confirmation');
         Route::delete('/users/{user}', [DirectoryAdminController::class, 'destroy']);
+        // Two accounts, one person (docs/identity-merges.md). {user} is the account that is kept.
+        Route::get('/users/{user}/merges', [IdentityMergeAdminController::class, 'index'])->whereNumber('user');
+        Route::post('/users/{user}/merges/preview', [IdentityMergeAdminController::class, 'preview'])->whereNumber('user')->middleware('throttle:30,1,auth-manager.admin.users.merge-preview');
+        Route::post('/users/{user}/merges', [IdentityMergeAdminController::class, 'store'])->whereNumber('user')->middleware('throttle:10,1,auth-manager.admin.users.merge');
         Route::put('/users/{user}/clients/{client}', [DirectoryAdminController::class, 'grantClient']);
         Route::delete('/users/{user}/clients/{client}', [DirectoryAdminController::class, 'revokeClient']);
         // "View as…" (docs/impersonation.md): off unless AUTH_MANAGER_IMPERSONATION_APPLICATIONS.
