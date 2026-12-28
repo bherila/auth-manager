@@ -16,6 +16,7 @@ use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
+use BWH\AuthManager\Services\Federation\LinkedIdentities;
 use BWH\AuthManager\Services\IdentityMergeFeed;
 use BWH\AuthManager\Services\IdentityMerges;
 use BWH\AuthManager\Services\IdentityRetirement;
@@ -223,18 +224,24 @@ class IdentityMergeTest extends TestCase
         $this->assertNull(User::withTrashed()->findOrFail($merged->id)->getAttribute('merged_into_id'));
     }
 
-    public function test_an_upstream_link_moves_unless_the_kept_account_has_one_there(): void
+    public function test_no_sign_in_method_of_the_merged_account_opens_the_kept_one(): void
     {
-        [$kept, $merged] = [$this->person('kept@example.test'), $this->person('old@example.test')];
-        $moves = $this->link($merged, 'first', 'upstream-old');
-        $stays = $this->link($merged, 'second', 'upstream-old');
-        $own = $this->link($kept, 'second', 'upstream-kept');
+        [$kept, $merged] = [$this->person('kept@example.test', ['user_role' => 'admin']), $this->person('old@example.test')];
+        $link = $this->link($merged, 'upstream', 'upstream-old');
+        $own = $this->link($kept, 'upstream', 'upstream-kept');
+        $other = $this->link($merged, 'second', 'upstream-old');
+        $this->asAdmin()->postJson("/api/admin/users/{$kept->id}/merges/preview", ['email' => 'old@example.test'])
+            ->assertOk()->assertJsonPath('linked_identities', 2);
 
         $this->merge($kept, $merged)->assertCreated();
 
-        $this->assertSame($kept->id, (int) $moves->refresh()->user_id);
-        $this->assertSame($merged->id, (int) $stays->refresh()->user_id);
-        $this->assertSame($kept->id, (int) $own->refresh()->user_id);
+        $links = app(LinkedIdentities::class);
+        foreach ([$link, $other] as $retired) {
+            $this->assertNull($links->resolve($retired->issuer, $retired->upstream_subject));
+            $this->assertSame([null, 'account_merged'], [$retired->refresh()->user_id, $retired->retired_reason]);
+        }
+        $this->assertTrue($links->resolve($own->issuer, $own->upstream_subject)?->is($kept));
+        $this->assertFalse(LinkedIdentity::query()->active()->where('user_id', $kept->id)->whereKeyNot($own->id)->exists());
     }
 
     public function test_it_never_takes_someone_out_of_their_organizations_required_sign_in(): void

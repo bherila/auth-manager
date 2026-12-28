@@ -21,6 +21,7 @@ interface Preview {
   account: Account & { revision: string };
   refusal: string | null;
   passkeys: number;
+  linked_identities: number;
   shared_applications: string[];
 }
 
@@ -67,6 +68,7 @@ export function PersonMerges({ user, busy, confirmThen }: Props) {
             t(':email stops being a separate account and is signed out everywhere. Signing in with that address then opens :kept.', { email: preview.account.email, kept: user.email }),
             t('This account keeps its password and passkeys, and gains the groups and application access of the other. Where either is denied access, the person stays denied.'),
             ...(preview.passkeys > 0 ? [tn(preview.passkeys, ':count passkey of the merged account stops working.|:count passkeys of the merged account stop working.')] : []),
+            ...(preview.linked_identities > 0 ? [tn(preview.linked_identities, ':count linked sign-in of the merged account stops working.|:count linked sign-ins of the merged account stop working.')] : []),
             ...(preview.shared_applications.length > 0
               ? [t('Both accounts may have records in :applications. They are combined only if the application knows how; until then nothing is deleted and it shows here as waiting.', { applications: formatList(preview.shared_applications) })]
               : []),

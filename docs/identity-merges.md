@@ -28,9 +28,8 @@ is audited on both accounts, and **cannot be undone**.
 | --- | --- |
 | Subject, address, name, password, passkeys, role | The kept account's, unchanged. |
 | Groups, access lists, admissions, invite allowances | Combined. A deny on either account wins, as does having been taken out of a default group on the kept account. Where both have an admission or allowance, the kept account's stays. |
-| Linked upstream identities | Moved, unless the kept account already has one at that provider. |
 | Invitations and codes the other account sent | Belong to the kept account, and pending ones stay valid. |
-| The other account's sessions, tokens, connected agents, password and passkeys | Stop working. |
+| The other account's sessions, tokens, connected agents, password, passkeys and [linked identities](federation.md) | Stop working. An administrator can bind an upstream identity to the kept account again. |
 | The other account's address | Signs in to the kept account. It cannot be given to anyone else. |
 
 Refused: test logins, a disabled account on either side (merging would give access back), an

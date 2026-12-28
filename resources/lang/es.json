@@ -31,6 +31,7 @@
   ":count existing connection was made with a weaker sign-in|:count existing connections were made with a weaker sign-in": ":count conexión existente se hizo con un inicio de sesión menos seguro|:count conexiones existentes se hicieron con un inicio de sesión menos seguro",
   ":count group inside|:count groups inside": ":count grupo dentro|:count grupos dentro",
   ":count left|:count left": "Queda :count|Quedan :count",
+  ":count linked sign-in of the merged account stops working.|:count linked sign-ins of the merged account stop working.": ":count inicio de sesión vinculado de la cuenta combinada deja de funcionar.|:count inicios de sesión vinculados de la cuenta combinada dejan de funcionar.",
   ":count member left :group.|:count members left :group.": ":count miembro ya no forma parte de :group.|:count miembros ya no forman parte de :group.",
   ":count minute|:count minutes": ":count minuto|:count minutos",
   ":count passkey of the merged account stops working.|:count passkeys of the merged account stop working.": ":count llave de acceso de la cuenta combinada deja de funcionar.|:count llaves de acceso de la cuenta combinada dejan de funcionar.",

@@ -31,6 +31,7 @@
   ":count existing connection was made with a weaker sign-in|:count existing connections were made with a weaker sign-in": ":count 個現有連線是以較弱的登入方式建立的",
   ":count group inside|:count groups inside": "內含 :count 個群組",
   ":count left|:count left": "剩餘 :count",
+  ":count linked sign-in of the merged account stops working.|:count linked sign-ins of the merged account stop working.": "被合併帳號的 :count 個連結登入方式將失效。",
   ":count member left :group.|:count members left :group.": ":count 位成員已離開 :group。",
   ":count minute|:count minutes": ":count 分鐘",
   ":count passkey of the merged account stops working.|:count passkeys of the merged account stop working.": "被合併帳號的 :count 個密碼金鑰將失效。",

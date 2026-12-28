@@ -12,6 +12,7 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\Federation\EmergencyAccessGuard;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
+use BWH\AuthManager\Services\Federation\LinkedIdentities;
 use BWH\AuthManager\Support\ReconciliationClientRegistry;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -40,6 +41,7 @@ final class IdentityMerges
         private readonly DirectoryAdminAuditLogger $audit,
         private readonly FederationPolicy $federation,
         private readonly EmergencyAccessGuard $emergency,
+        private readonly LinkedIdentities $links,
     ) {}
 
     /** Why these two cannot be merged this way round, or null when they can. */
@@ -56,7 +58,6 @@ final class IdentityMerges
             $merged->hasRole('admin') => __('Remove provider administrator authority from the account being merged first.'),
             $this->emergency->isDesignated($merged) => __('Remove the emergency access designation from the account being merged first.'),
             $rule !== null && $this->federation->required($kept)?->getKey() !== $rule->getKey() => __('The account being merged must sign in through its organization. Keep that account instead.'),
-            $this->emergency->isDesignated($kept) && $this->links($merged)->exists() => __('An emergency-access administrator stays local-only and cannot be linked.'),
             default => null,
         };
     }
@@ -64,7 +65,7 @@ final class IdentityMerges
     /**
      * What a merge would do, for the administrator to check first.
      *
-     * @return array{refusal: ?string, passkeys: int, shared_applications: list<string>}
+     * @return array{refusal: ?string, passkeys: int, linked_identities: int, shared_applications: list<string>}
      */
     public function preview(User $kept, User $merged, User $actor): array
     {
@@ -81,6 +82,7 @@ final class IdentityMerges
         return [
             'refusal' => $this->refusal($kept, $merged, $actor),
             'passkeys' => PasskeyCredential::query()->where('user_id', $merged->getKey())->count(),
+            'linked_identities' => LinkedIdentity::query()->active()->where('user_id', $merged->getKey())->count(),
             'shared_applications' => array_values($shared),
         ];
     }
@@ -106,7 +108,9 @@ final class IdentityMerges
             $this->moveUnique('application_invite_code_redemptions', 'application_invite_code_id', 'user_id', $from, $to);
             $this->moveGroups($from, $to);
             $this->moveAccess($from, $to, (int) $actor->getKey());
-            $links = $this->moveLinks($from, $to);
+            // Never moved, like its password and passkeys: whoever controls the merged account must not
+            // gain a way into the kept one. An administrator can bind one again (LinkedIdentities::bind()).
+            $links = $this->links->retireForAccount($merged, LinkedIdentity::RETIRED_ACCOUNT_MERGED);
 
             // Accounts merged into this one earlier now lead to the kept account as well.
             User::query()->where('merged_into_id', $from)->toBase()->update(['merged_into_id' => $to]);
@@ -128,7 +132,7 @@ final class IdentityMerges
             foreach ($this->clients->all() as $client) {
                 $merge->clients()->create(['oauth_client_id' => (string) $client->getKey(), 'oauth_client_name' => (string) $client->name]);
             }
-            $detail = ['identity_merge_id' => $merge->public_id, 'merged_user_id' => $from, 'kept_user_id' => $to, 'linked_identities_moved' => $links];
+            $detail = ['identity_merge_id' => $merge->public_id, 'merged_user_id' => $from, 'kept_user_id' => $to, 'linked_identities_retired' => $links];
             $this->audit->record($request, $actor, $kept, self::EVENT_MERGED, $detail);
             $this->audit->record($request, $actor, $merged, self::EVENT_MERGED_AWAY, $detail);
 
@@ -186,19 +190,5 @@ final class IdentityMerges
         $held = DB::table('oauth_client_grants')->where('subject', $to)->pluck('oauth_client_id')->all();
         DB::table('oauth_client_grants')->where('subject', $from)->whereNotIn('oauth_client_id', [...$governed, ...$held])->update(['subject' => $to]);
         DB::table('oauth_client_grants')->where('subject', $from)->whereNotIn('oauth_client_id', $governed)->delete();
-    }
-
-    /** Upstream sign-ins keep working, one per provider; a second one stays with the merged account, unusable. */
-    private function moveLinks(int $from, int $to): int
-    {
-        $held = $this->links(User::query()->findOrFail($to))->pluck('identity_provider_id')->all();
-
-        return LinkedIdentity::query()->active()->where('user_id', $from)->whereNotIn('identity_provider_id', $held)->update(['user_id' => $to]);
-    }
-
-    /** @return Builder<LinkedIdentity> */
-    private function links(User $user): Builder
-    {
-        return LinkedIdentity::query()->active()->where('user_id', $user->getKey());
     }
 }

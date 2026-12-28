@@ -295,15 +295,15 @@ final class LinkedIdentities
         }, 3);
     }
 
-    /** Retire every link of an account being deleted. Call inside the retirement transaction. */
-    public function retireForAccount(User $locked): int
+    /** Retire every link of an account being deleted or merged into another. Call inside that transaction. */
+    public function retireForAccount(User $locked, string $reason = LinkedIdentity::RETIRED_ACCOUNT_DELETED): int
     {
         if (DB::transactionLevel() < 1) {
             throw new LogicException('Retiring an account\'s links requires a locked directory transaction.');
         }
         $retired = 0;
         foreach (LinkedIdentity::query()->where('user_id', $locked->getKey())->whereNull('retired_at')->lockForUpdate()->get() as $link) {
-            $this->retire($link, LinkedIdentity::RETIRED_ACCOUNT_DELETED);
+            $this->retire($link, $reason);
             $retired++;
         }
 

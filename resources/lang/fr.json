@@ -31,6 +31,7 @@
   ":count existing connection was made with a weaker sign-in|:count existing connections were made with a weaker sign-in": ":count connexion existante a été établie avec un niveau inférieur|:count connexions existantes ont été établies avec un niveau inférieur",
   ":count group inside|:count groups inside": ":count groupe à l’intérieur|:count groupes à l’intérieur",
   ":count left|:count left": ":count restante|:count restantes",
+  ":count linked sign-in of the merged account stops working.|:count linked sign-ins of the merged account stop working.": ":count connexion associée du compte fusionné cesse de fonctionner.|:count connexions associées du compte fusionné cessent de fonctionner.",
   ":count member left :group.|:count members left :group.": ":count membre ne fait plus partie de :group.|:count membres ne font plus partie de :group.",
   ":count minute|:count minutes": ":count minute|:count minutes",
   ":count passkey of the merged account stops working.|:count passkeys of the merged account stop working.": ":count clé d’accès du compte fusionné cesse de fonctionner.|:count clés d’accès du compte fusionné cessent de fonctionner.",
