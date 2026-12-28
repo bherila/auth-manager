@@ -39,6 +39,7 @@ use BWH\AuthManager\Support\DelegatedAccessApplications;
 use BWH\AuthManager\Support\DelegatedAccessKeys;
 use BWH\AuthManager\Support\Locales;
 use BWH\AuthManager\Support\Mount;
+use BWH\AuthManager\Support\OAuthConsentPage;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\StatefulGuard;
@@ -351,10 +352,14 @@ class AppServiceProvider extends ServiceProvider
             : 'oauth.authorize');
         // The consent page shows each scope's description in the reader's language.
         View::composer(['bherila-auth::oauth.authorize', 'oauth.authorize'], static function (ViewContract $view): void {
-            $view->with('scopes', array_map(
+            $view->with('scopes', $scopes = array_map(
                 static fn (Scope $scope): Scope => new Scope($scope->id, __($scope->description)),
                 [...$view->getData()['scopes'] ?? []],
             ));
+            // The provider's own page says what was asked for and where the browser goes next.
+            if ($view->name() === 'oauth.authorize') {
+                $view->with('consentPage', app(OAuthConsentPage::class)->describe(request(), $view->getData()['client'] ?? null, array_values($scopes)));
+            }
         });
         // The admission invitation scope is Passport's only: it is not in the profile's catalog, so
         // it is never advertised, offered to a person or registered by a dynamic client, and
