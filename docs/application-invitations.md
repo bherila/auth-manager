@@ -381,7 +381,10 @@ A link stops working when the invitation is revoked, superseded, accepted or exp
 the application is no longer listed for invitations, its registry entry is disabled, or the
 requesting client is no longer one of its sign-in clients.
 
-The provider's own access pages neither list nor manage these invitations.
+The application handles resending and revoking its own invitations. Provider administrators can
+see pending invitations under **Applications → Invitations**, along with the 20 most recently
+accepted invitations that had groups, ordered by acceptance time across all invitation sources
+for that application.
 
 **Access groups.** A provider administrator can choose [access groups](access-groups.md#joining-by-invitation)
 for the invited person while the invitation is pending, and the person joins them on acceptance. That is

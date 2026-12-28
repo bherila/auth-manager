@@ -27,11 +27,11 @@ class InvitationGroupsController extends Controller
     {
         // A sign-up link belongs to the person who asked for it, and is nobody's to list.
         $invitations = fn (): Builder => AccessInvitation::query()->where('application', $application->key)->where('registration', false)
-            ->with(['inviter', 'groupsChooser'])->latest('id');
+            ->with(['inviter', 'groupsChooser']);
         $names = AccessGroup::query()->pluck('name', 'id');
 
         return response()->json([
-            'pending' => $invitations()->whereNull('accepted_at')->whereNull('revoked_at')->where('expires_at', '>', now())->get()
+            'pending' => $invitations()->whereNull('accepted_at')->whereNull('revoked_at')->where('expires_at', '>', now())->latest('id')->get()
                 ->map(fn (AccessInvitation $invitation): array => [
                     ...$this->invitation($invitation),
                     'expires_at' => $invitation->expires_at->toIso8601String(),
@@ -40,7 +40,8 @@ class InvitationGroupsController extends Controller
                     // Nobody would join them now: they have to be saved again.
                     'groups_lapsed' => $invitation->groupIds() !== [] && ! $this->groups->chooserHolds($invitation, $invitation->groupsChooser),
                 ])->values(),
-            'accepted' => $invitations()->whereNotNull('accepted_at')->whereNotNull('groups_outcome')->limit(self::ACCEPTED)->get()
+            'accepted' => $invitations()->whereNotNull('accepted_at')->whereNotNull('groups_outcome')
+                ->latest('accepted_at')->latest('id')->limit(self::ACCEPTED)->get()
                 ->map(fn (AccessInvitation $invitation): array => [
                     ...$this->invitation($invitation),
                     'accepted_at' => $invitation->accepted_at?->toIso8601String(),
