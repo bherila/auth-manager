@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { AppIcon } from '@/admin-applications/AppIcon';
+import { InvitationGroupsPanel } from '@/admin-applications/InvitationGroupsPanel';
 import { LEVEL_BADGES } from '@/admin-applications/minimum-sign-in';
 import { MinimumSignInPanel } from '@/admin-applications/MinimumSignInPanel';
 import { NewApplicationForm, RegistrationTab } from '@/admin-applications/RegistrationTab';
@@ -204,7 +205,10 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
             <MinimumSignInPanel key={`${application.key}-minimum`} application={application} onChanged={onChanged} onError={onError} />
           </div>
         ) : tab === 'invitations' ? (
-          <InviteRules summary={summary} list={list} groups={groups} base={base} busy={busy} run={run} />
+          <div className="space-y-6">
+            <InviteRules summary={summary} list={list} groups={groups} base={base} busy={busy} run={run} />
+            <InvitationGroupsPanel base={base} groups={groups} onChanged={onChanged} onError={onError} />
+          </div>
         ) : (
           <InviteCodes summary={summary} list={list} base={base} busy={busy} run={run} />
         )}

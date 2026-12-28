@@ -295,6 +295,33 @@ final class AccessInvitationService
     }
 
     /**
+     * Change what a pending invitation from the provider's pages gives, keeping its link, expiry and
+     * groups, and emailing nobody. Whoever changes it becomes the inviter, as with {@see resend()}:
+     * the roles are applied as theirs. An acceptance takes the same lock first, so it applies either
+     * the old access or the new, never a mix.
+     *
+     * @param  array{application_admin: bool, workspaces: list<array{id: string, role: string}>}  $access
+     */
+    public function changeAccess(Request $request, User $actor, AccessInvitation $invitation, array $access, string $revision): AccessInvitation
+    {
+        return DB::transaction(function () use ($request, $actor, $invitation, $access, $revision): AccessInvitation {
+            $locked = AccessInvitation::query()->lockForUpdate()->findOrFail($invitation->getKey());
+            $this->assertSamePath($locked, null);
+            $locked->assertEditable('access', $revision);
+            $previousInviter = $locked->inviter_id;
+            $locked->forceFill([
+                'access' => $access, 'inviter_id' => $actor->getKey(), 'inviter_credential_version' => (int) $actor->credential_version,
+            ])->save();
+            $this->audit->record(InvitationAudit::ACCESS_CHANGED, $locked, $request, $actor, metadata: [
+                'application_admin' => $access['application_admin'], 'workspace_count' => count($access['workspaces']),
+                'previous_inviter_id' => $previousInviter,
+            ]);
+
+            return $locked;
+        });
+    }
+
+    /**
      * @return AccessInvitation the invitation as it now stands: revoked, or as it was if already revoked
      */
     public function revoke(Request $request, User $actor, AccessInvitation $invitation, ?RequestingClient $via = null): AccessInvitation

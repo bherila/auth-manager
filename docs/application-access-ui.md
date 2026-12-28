@@ -123,7 +123,8 @@ These permissions replaced the `access-view:<app>`, `access-manage:<app>`, `acce
 ## Invitations
 
 (Invitations an application requests for itself, with no roles, are a separate path that these
-pages neither list nor manage: see [application-requested admission invitations](application-invitations.md).)
+pages neither list nor manage, though a provider administrator can
+[give them access groups](access-groups.md#joining-by-invitation): see [application-requested admission invitations](application-invitations.md).)
 
 Invitations let a manager give someone access to an application by email, whether or not that
 person has an account here yet. They are off unless `AUTH_MANAGER_INVITATIONS_ENABLED=true`, and
@@ -156,6 +157,14 @@ working, and makes whoever resends it the inviter. Invitations are rate-limited 
 day, counted the same whether or not the address has an account. Opening a link is limited per IP.
 Every form on these pages, searches included, shares a limit of 120 requests a minute per person; past it,
 the page says nothing was changed.
+
+**Changing one.** **Change access** on a pending invitation replaces the access it gives. It needs
+what inviting needs, except a mailer, and the same scope as resending. The link and its expiry stay
+as they are, nobody is emailed, and no invitation is spent. Whoever saves it becomes the
+inviter, so the access is applied as theirs, and is not applied if they lose the authority first. An
+edit is refused once the invitation is over, or when its access changed since the page was opened.
+Accepting and editing take the same lock, so the person gets either the old access or the new. A provider
+administrator changes the groups separately, which leaves the inviter as they were.
 
 **Accepting.** The page names the application and the invited address.
 
@@ -193,7 +202,7 @@ same invitation reuses it), and an unconfirmed write is first looked up once by 
 the application did apply or refuse is recorded as such.
 
 **Audit.** Provider audit rows record invitations created, sent (with whether delivery succeeded),
-resent, revoked and accepted, and access applied or not applied with the outcome and the delegated
+resent, changed, revoked and accepted, and access applied or not applied with the outcome and the delegated
 request id (`correlation`, the actor assertion's `jti`). The transport's own update audit rows carry
 `via: invitation`. Rows name the invitation by id rather than the address; purging a person's
 identity deletes the invitations sent to them.

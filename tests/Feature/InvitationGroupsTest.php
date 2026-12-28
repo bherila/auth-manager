@@ -340,6 +340,91 @@ class InvitationGroupsTest extends TestCase
         $this->assertSame([$group->id], $this->groupsOf($person));
     }
 
+    public function test_an_administrator_changes_the_groups_of_a_pending_invitation_and_answers_for_them(): void
+    {
+        $first = $this->group('Synthetic Staff', 'first-app');
+        $second = $this->group('Synthetic Reviewers', 'second-app');
+        $manager = User::factory()->create(['user_role' => 'user']);
+        [$invitation, $link] = $this->invite('person@example.test', [], $manager);
+        $before = $invitation->fresh();
+        $this->signedInAs($this->admin);
+
+        $this->changeGroups($invitation, [$first->id])->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+            ->assertJsonPath('pending.0.group_ids', [$first->id])->assertJsonPath('pending.0.source', 'person')->assertJsonPath('pending.0.groups_lapsed', false);
+
+        $after = $invitation->fresh();
+        foreach (['token_hash', 'expires_at', 'inviter_id', 'inviter_credential_version', 'access', 'send_count'] as $kept) {
+            $this->assertEquals($before->{$kept}, $after->{$kept}, $kept);
+        }
+        Mail::assertSent(AccessInvitationMail::class, 1);
+
+        // Whoever saves them last answers for them, so the first chooser may leave.
+        DB::table('users')->where('id', $this->admin->id)->update(['user_role' => 'user']);
+        $editor = User::factory()->create(['user_role' => 'admin']);
+        $this->signedInAs($editor);
+        $this->getJson('/api/admin/applications/invited-app/access/invitations')->assertOk()->assertJsonPath('pending.0.groups_lapsed', true);
+        $this->changeGroups($invitation, [$first->id])->assertJsonPath('pending.0.groups_lapsed', false);
+        $this->changeGroups($invitation, [$second->id])->assertOk();
+        // Saving what is there already, by the same person, changes nothing.
+        $this->changeGroups($invitation, [$second->id])->assertOk();
+
+        $changes = AuthAuditLog::query()->where('event', InvitationAudit::GROUPS_CHANGED)->orderBy('id')->get();
+        $this->assertSame([$this->admin->id, $editor->id, $editor->id], $changes->pluck('acting_user_id')->all());
+        $this->assertSame([[$first->id], [$first->id], [$second->id]], $changes->pluck('metadata.access_group_ids')->all());
+        $this->assertSame([[], [$first->id], [$first->id]], $changes->pluck('metadata.previous_access_group_ids')->all());
+        $this->assertStringNotContainsString('Synthetic', $changes->pluck('metadata')->toJson());
+        $this->assertStringNotContainsString('person@example.test', $changes->pluck('metadata')->toJson());
+
+        $person = $this->acceptAsNewPerson($link, 'person@example.test');
+        $this->assertSame([$second->id], $this->groupsOf($person));
+        $this->signedInAs($editor);
+        $this->getJson('/api/admin/applications/invited-app/access/invitations')->assertOk()->assertJsonCount(0, 'pending')
+            ->assertJsonPath('accepted.0.groups', [['id' => $second->id, 'name' => 'Synthetic Reviewers', 'reason' => null]]);
+    }
+
+    public function test_groups_taken_off_a_pending_invitation_are_not_given(): void
+    {
+        $group = $this->group('Synthetic Staff', 'first-app');
+        [$invitation, $link] = $this->invite('person@example.test', [$group->id]);
+        $this->signedInAs($this->admin);
+        $this->changeGroups($invitation, [])->assertOk()->assertJsonPath('pending.0.group_ids', []);
+
+        $this->assertSame([], $this->groupsOf($this->acceptAsNewPerson($link, 'person@example.test')));
+    }
+
+    public function test_only_an_administrator_changes_groups_and_only_while_the_invitation_is_pending(): void
+    {
+        $group = $this->group('Synthetic Staff', 'first-app');
+        [$invitation] = $this->invite('person@example.test', []);
+        $manager = User::factory()->create(['user_role' => 'user']);
+        $this->signedInAs($manager);
+        $this->changeGroups($invitation, [$group->id])->assertForbidden();
+        $this->getJson('/api/admin/applications/invited-app/access/invitations')->assertForbidden();
+        try {
+            app(InvitationGroups::class)->change($this->requestAs($manager), $manager, $invitation, [$group->id], $invitation->revision('groups'));
+            $this->fail('The groups were changed.');
+        } catch (HttpException $refusal) {
+            $this->assertSame(403, $refusal->getStatusCode());
+        }
+
+        $this->signedInAs($this->admin);
+        $this->putJson("/api/admin/applications/first-app/access/invitations/{$invitation->id}/groups", ['groups' => [$group->id], 'revision' => $invitation->revision('groups')])->assertNotFound();
+        $this->changeGroups($invitation, [$group->id], str_repeat('0', 64))->assertUnprocessable()->assertJsonValidationErrors('invitation');
+        $this->changeGroups($invitation, [$group->id + 1])->assertUnprocessable()->assertJsonValidationErrors('groups');
+        foreach (['revoked_at' => now(), 'accepted_at' => now(), 'expires_at' => now()->subMinute()] as $column => $value) {
+            $original = $invitation->fresh()->{$column};
+            $invitation->forceFill([$column => $value])->save();
+            $this->changeGroups($invitation, [$group->id])->assertUnprocessable()->assertJsonValidationErrors(['invitation' => 'Only a pending invitation can be changed.']);
+            $invitation->forceFill([$column => $original])->save();
+        }
+        // A sign-up link is neither listed nor changed.
+        $invitation->forceFill(['registration' => true])->save();
+        $this->changeGroups($invitation, [$group->id])->assertNotFound();
+        $this->getJson('/api/admin/applications/invited-app/access/invitations')->assertJsonCount(0, 'pending');
+
+        $this->assertNull($invitation->fresh()->access_group_ids);
+    }
+
     public function test_an_application_never_chooses_groups(): void
     {
         $group = $this->group('Synthetic Staff', 'first-app');
@@ -350,6 +435,20 @@ class InvitationGroupsTest extends TestCase
             self::ROLES, new RequestingClient($this->clients['invited-app']), [$group->id]);
 
         $this->assertNull($issued->invitation->fresh()->access_group_ids);
+    }
+
+    /** @param list<int> $groupIds */
+    private function changeGroups(AccessInvitation $invitation, array $groupIds, ?string $revision = null): TestResponse
+    {
+        return $this->putJson("/api/admin/applications/invited-app/access/invitations/{$invitation->id}/groups",
+            ['groups' => $groupIds, 'revision' => $revision ?? $invitation->fresh()->revision('groups')]);
+    }
+
+    private function signedInAs(User $person): void
+    {
+        Auth::logout();
+        $this->flushSession();
+        $this->actingAs($person)->withSession([EnsureCredentialVersion::SESSION_KEY => (int) $person->credential_version]);
     }
 
     /** @param list<int> $groupIds @return array{AccessInvitation, string} the invitation and the path of its link */

@@ -9,6 +9,7 @@ use BWH\AuthManager\Services\AccessGroupService;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -99,6 +100,44 @@ final class InvitationGroups
     }
 
     /**
+     * Replace the groups of a pending invitation, whoever sent it, a client application included. Its
+     * link, expiry, inviter and roles stay as they are, and nobody is emailed. Whoever saves the
+     * groups answers for all of them, so saving the same ones again renews a choice whose chooser left.
+     *
+     * An acceptance takes the same lock first: it sees all of this change, or this change is refused.
+     *
+     * @param  list<int>  $groupIds
+     *
+     * @throws ValidationException
+     */
+    public function change(Request $request, User $actor, AccessInvitation $invitation, array $groupIds, string $revision): AccessInvitation
+    {
+        return DB::transaction(function () use ($request, $actor, $invitation, $groupIds, $revision): AccessInvitation {
+            $locked = AccessInvitation::query()->lockForUpdate()->findOrFail($invitation->getKey());
+            $choice = $this->choice($request, $actor, $groupIds);
+            // A sign-up link belongs to the person who asked for it.
+            abort_if($locked->forRegistration(), 404);
+            $locked->assertEditable('groups', $revision);
+            $previous = $locked->groupIds();
+            $locked->forceFill($choice)->save();
+            if ($locked->wasChanged(array_keys($choice))) {
+                $this->audit->record(InvitationAudit::GROUPS_CHANGED, $locked, $request, $actor, metadata: [
+                    'access_group_ids' => $locked->groupIds(), 'previous_access_group_ids' => $previous,
+                ]);
+            }
+
+            return $locked;
+        }, 3);
+    }
+
+    /** Whether whoever chose the invitation's groups could still give them. */
+    public function chooserHolds(AccessInvitation $invitation, ?User $chooser): bool
+    {
+        return $chooser instanceof User && $this->mayChoose($chooser)
+            && (int) $chooser->credential_version === $invitation->groups_chooser_credential_version;
+    }
+
+    /**
      * Lock the directory for an acceptance that has groups to join; null when it has none. Call it
      * right after locking the invitation, before the transaction's first ordinary read, which would
      * otherwise fix a snapshot older than changes this lock waited for.
@@ -120,8 +159,7 @@ final class InvitationGroups
     {
         $chooser = $directory->first(static fn (User $user): bool => (int) $user->getKey() === $invitation->groups_chosen_by);
         $refusal = match (true) {
-            ! $chooser instanceof User || ! $this->mayChoose($chooser)
-                || (int) $chooser->credential_version !== $invitation->groups_chooser_credential_version => self::CHOOSER_NOT_AUTHORIZED,
+            ! $this->chooserHolds($invitation, $chooser) => self::CHOOSER_NOT_AUTHORIZED,
             $person->isTestLogin() => self::TEST_LOGIN,
             // The link reached someone besides its recipient: an application, or a manager whose email
             // failed. Neither may put an account of their own making in the groups.

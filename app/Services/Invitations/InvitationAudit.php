@@ -40,6 +40,12 @@ final class InvitationAudit
 
     public const ROLES_NOT_APPLIED = 'access_invitation_roles_not_applied';
 
+    /** What a pending invitation gives was changed; whoever changed it is now its inviter. */
+    public const ACCESS_CHANGED = 'access_invitation_access_changed';
+
+    /** An administrator changed the groups of a pending invitation, whoever sent it. */
+    public const GROUPS_CHANGED = 'access_invitation_groups_changed';
+
     /** The person is in every group chosen for them. */
     public const GROUPS_JOINED = 'access_invitation_groups_joined';
 

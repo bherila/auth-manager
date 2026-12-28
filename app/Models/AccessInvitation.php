@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Validation\ValidationException;
 
 /**
  * An invitation to one application, for one email address, with the access to apply on acceptance.
@@ -130,6 +131,36 @@ class AccessInvitation extends Model
         return array_map(intval(...), $this->access_group_ids ?? []);
     }
 
+    /**
+     * What an edit of the access, or of the groups, was made against: one made against anything else is
+     * refused, so nobody undoes a change they have not seen. They are separate so that a manager who
+     * may not know about the groups is not handed a hash of them.
+     *
+     * @param  'access'|'groups'  $part
+     */
+    public function revision(string $part): string
+    {
+        return hash('sha256', json_encode([$part, $part === 'groups' ? $this->groupIds() : $this->access], JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Refuse an edit of an invitation that is over, or that changed since the editor read it. Call it
+     * holding the invitation's lock.
+     *
+     * @param  'access'|'groups'  $part
+     *
+     * @throws ValidationException
+     */
+    public function assertEditable(string $part, string $revision): void
+    {
+        if (! $this->isPending()) {
+            throw ValidationException::withMessages(['invitation' => __('Only a pending invitation can be changed.')]);
+        }
+        if (! hash_equals($this->revision($part), $revision)) {
+            throw ValidationException::withMessages(['invitation' => __('This invitation changed since you opened it. Reload the page and try again.')]);
+        }
+    }
+
     /** Requested by an application for itself, through its own client, rather than from these pages. */
     public function requestedByApplication(): bool
     {
@@ -216,5 +247,11 @@ class AccessInvitation extends Model
     public function inviter(): BelongsTo
     {
         return $this->belongsTo(User::class, 'inviter_id')->withTrashed();
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function groupsChooser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'groups_chosen_by')->withTrashed();
     }
 }

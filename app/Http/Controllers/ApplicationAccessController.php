@@ -501,7 +501,7 @@ class ApplicationAccessController extends Controller
      * `groups` holds the names of the access groups an invitation can name, by id, for a provider
      * administrator; null for anyone else, who may neither choose them nor see their names.
      *
-     * @return array{list: Collection<int, AccessInvitation>, groups: array<int, string>|null, can_invite: bool, form: bool, link: string|null, unavailable: string|null}|null
+     * @return array{list: Collection<int, AccessInvitation>, groups: array<int, string>|null, can_invite: bool, can_edit: bool, form: bool, link: string|null, unavailable: string|null}|null
      */
     private function invitations(Request $request, User $actor, string $application, bool $provisioning, array $capabilities): ?array
     {
@@ -529,7 +529,7 @@ class ApplicationAccessController extends Controller
         return [
             'list' => $list, 'link' => $this->flashedLink($request),
             'groups' => app(InvitationGroups::class)->mayChoose($actor) ? AccessGroup::query()->orderBy('name')->pluck('name', 'id')->all() : null,
-            'can_invite' => $canInvite, 'form' => $canInvite && $unavailable === null, 'unavailable' => $canInvite ? $unavailable : null,
+            'can_invite' => $canInvite, 'can_edit' => $canInvite && $this->permissions->writesEnabled($application), 'form' => $canInvite && $unavailable === null, 'unavailable' => $canInvite ? $unavailable : null,
         ];
     }
 }

@@ -81,6 +81,16 @@ give in every application, so nobody has to come back once they have signed in.
   expired or replaced gives nothing, a new invitation starts without the old one's groups, and sending
   one again keeps them, as the choice of whoever made it.
 
+**Before they accept**, a provider administrator can change the groups of any pending invitation to an
+application under **Applications → Invitations**, or add some to one that has none: invitations sent
+from the provider's pages, from an [invite code](application-access-lists.md#invite-codes), and by
+the application itself. Nobody is emailed, and the link, its expiry, the inviter and the roles stay as
+they are. Whoever saves the groups answers for all of them. If that person can no longer give
+them, the list says so, and saving them again renews them. An edit is refused once the invitation is
+over, or when someone else changed its groups in the meantime. Accepting and editing take the same
+lock, so the person joins either the old groups or the new ones. The same tab lists recently accepted
+invitations with the groups each person joined, or why not.
+
 An application never chooses groups: its [own invitations](application-invitations.md) can't carry
 any through its API, and the API never mentions them.
 
@@ -109,7 +119,8 @@ the administrator who chose the group as the one acting, and the `invitation_id`
 own rows name groups by id only: `access_invitation_created` lists `access_group_ids`, and
 `access_invitation_groups_joined` or `access_invitation_groups_not_joined` gives what became of each:
 `joined`, `already_member`, `opted_out`, `group_deleted`, `chooser_not_authorized`,
-`address_not_proven` or `test_login`.
+`address_not_proven` or `test_login`. `access_invitation_groups_changed` gives the group ids before
+and after an edit.
 
 Group events carry `access_group_id` and `access_group_name` in their metadata.
 
@@ -127,6 +138,13 @@ All routes require an active provider administrator and use the provider session
 | `PUT` / `DELETE /api/admin/groups/{group}/members/{user}` | Add or remove a member |
 | `PUT` / `DELETE /api/admin/groups/{group}/groups/{member}` | Put a group inside this one, or take it out; a loop is refused with 422 |
 | `PUT /api/admin/groups/{group}/auto-join` | Make the group default access for new accounts, or stop ([default access](default-access.md)) |
+
+An application's invitations and their groups, under `/api/admin/applications/{key}/access`:
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /invitations` | `pending`: every pending invitation except sign-up links, with `source` (`person`, `code` or `application`), `group_ids`, `groups_lapsed` and `revision`. `accepted`: the newest 20 accepted that had groups, with a `reason` for each group not joined |
+| `PUT /invitations/{id}/groups` | Replace its groups: `{groups: [id, …], revision}`, at most 50. 422 if it is no longer pending or its groups changed since `revision` |
 
 `GET /api/admin/users` also reports each person's `direct_client_ids` (clients their own entry or
 grant gives them), `group_ids` (groups they
