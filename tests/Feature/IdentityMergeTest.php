@@ -278,7 +278,7 @@ class IdentityMergeTest extends TestCase
             $invitations->accountFor($invitation);
             $this->fail('Expected an ambiguous account.');
         } catch (InvitationUnavailable $unavailable) {
-            $this->assertSame('ambiguous_account', $unavailable->getMessage());
+            $this->assertSame('ambiguous_account', $unavailable->reason);
         }
 
         $this->merge($first, $second)->assertCreated();
