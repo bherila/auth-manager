@@ -181,6 +181,8 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+packageExtensionsChecksum: sha256-mPxSt5f/o89gBfCsFEWBZ3nTmOonrjV/crwQN+azqMk=
+
 importers:
 
   .:
@@ -193,7 +195,7 @@ importers:
         version: https://github.com/bherila/ui/releases/download/bwh-auth-v0.13.0/bwh-auth-0.13.0.tgz(lucide-react@1.96.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       bwh-ui:
         specifier: https://github.com/bherila/ui/releases/download/v0.3.0/bwh-ui-0.3.0.tgz
-        version: https://github.com/bherila/ui/releases/download/v0.3.0/bwh-ui-0.3.0.tgz(react@19.3.1)
+        version: https://github.com/bherila/ui/releases/download/v0.3.0/bwh-ui-0.3.0.tgz(@types/react@19.3.4)(react@19.3.1)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -700,7 +702,11 @@ packages:
     version: 0.3.0
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
+      '@types/react': ^18.3.0 || ^19.0.0
       react: ^18.3.0 || ^19.0.0
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
   chalk@5.6.2:
     resolution: {integrity: sha512-7NzBL0rN6fMUW+f7A6Io4h40qQlG+xGmtMxfbnH/K7TAtt8JQWVQK+6g0UXKMeVJoyV5EkkNsErQ8pVD3bLHbA==}
@@ -1486,9 +1492,11 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  bwh-ui@https://github.com/bherila/ui/releases/download/v0.3.0/bwh-ui-0.3.0.tgz(react@19.3.1):
+  bwh-ui@https://github.com/bherila/ui/releases/download/v0.3.0/bwh-ui-0.3.0.tgz(@types/react@19.3.4)(react@19.3.1):
     dependencies:
       react: 19.3.1
+    optionalDependencies:
+      '@types/react': 19.3.4
 
   chalk@5.6.2:
     optional: true
