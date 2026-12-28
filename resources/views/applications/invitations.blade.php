@@ -27,41 +27,9 @@
             @csrf
             <p>{{ __('Invite someone by email. They accept by signing in with that address, or by creating an account with it, and then the application applies the access you choose, as though you made the change at that moment.') }}</p>
             <label class="block">{{ __('Email') }} <input type="email" name="email" required maxlength="255" autocomplete="off" class="rounded border bg-background p-2"></label>
-            @if($accountOnly)
-                @include('applications.provision-admin-choice')
-            @else
-                @if($capabilities['controls']['application_admin'])
-                    <label class="block">{{ __('Application administrator') }}
-                        <select name="application_admin" required class="rounded border bg-background p-2">
-                            <option value="">{{ __('Choose') }}</option>
-                            <option value="0">{{ __('No') }}</option>
-                            <option value="1">{{ __('Yes') }}</option>
-                        </select>
-                    </label>
-                @endif
-                <fieldset class="space-y-2">
-                    <legend>{{ $capabilities['controls']['application_admin'] ? __('Workspace access (choose at least one, unless they will be an application administrator)') : __('Workspace access (choose at least one)') }}</legend>
-                    @for($row = 0; $row < 3; $row++)
-                        <div class="flex flex-wrap gap-3">
-                            <label>{{ __('Workspace') }}
-                                <select name="workspaces[{{ $row }}][id]" class="rounded border bg-background p-2">
-                                    <option value="">{{ __('No workspace') }}</option>
-                                    @foreach($workspaces['workspaces'] as $workspace)
-                                        <option value="{{ $workspace['id'] }}">{{ $workspace['label'] }}</option>
-                                    @endforeach
-                                </select>
-                            </label>
-                            <label>{{ __('Role') }}
-                                <select name="workspaces[{{ $row }}][role]" class="rounded border bg-background p-2">
-                                    <option value="">{{ __('Choose a role') }}</option>
-                                    @foreach($capabilities['controls']['workspace_roles'] as $role)
-                                        <option value="{{ $role['id'] }}">{{ $role['label'] }}</option>
-                                    @endforeach
-                                </select>
-                            </label>
-                        </div>
-                    @endfor
-                </fieldset>
+            @include('applications.invitation-access', ['chosen' => null])
+            @if($invitations['groups'])
+                @include('applications.invitation-groups', ['groups' => $invitations['groups'], 'chosen' => []])
             @endif
             <button class="rounded border px-4 py-2 disabled:opacity-50" @disabled($signInAgain)>{{ __('Send invitation') }}</button>
             <p class="text-sm">{{ __('The answer is the same whether or not the address already has an account.') }}</p>
@@ -84,6 +52,7 @@
                             ($invitation->access['application_admin'] ?? false) ? __('Application administrator') : null,
                             ...array_map(fn (array $m): string => ($workspaceLabels[$m['id']] ?? $m['id']).': '.($roleLabels[$m['role']] ?? $m['role']), $invitation->access['workspaces'] ?? []),
                         ])->filter()->implode('; ') ?: __('An account, without administration') }}</p>
+                    @include('applications.invitation-group-outcome')
                     <p>
                         @switch($status)
                             @case('pending') {{ __('Pending until :date', ['date' => $invitation->expires_at->isoFormat('ll')]) }} @break
@@ -107,6 +76,21 @@
                     </p>
                     @if(in_array($status, ['pending', 'expired'], true) && $invitation->latestMail !== null)
                         @include('applications.invitation-delivery', ['mail' => $invitation->latestMail])
+                    @endif
+                    @if($status === 'pending' && $invitations['can_edit'] && ! $invitation->fromCode())
+                        <details class="rounded border p-3" data-test="invitation-edit">
+                            <summary class="cursor-pointer">{{ __('Change access') }}</summary>
+                            <form method="post" action="{{ route('auth-manager.applications.access.invitations.update', [$application->key, $invitation->id]) }}" class="mt-3 space-y-4">
+                                @csrf
+                                <input type="hidden" name="revision" value="{{ $invitation->revision('access') }}">
+                                <p class="text-sm">{{ __('The link they have keeps working and nobody is emailed. The access is then applied as though you gave it, not whoever sent the invitation.') }}</p>
+                                @include('applications.invitation-access', ['chosen' => $invitation->access])
+                                <button class="rounded border px-4 py-2 disabled:opacity-50" @disabled($signInAgain)>{{ __('Save access') }}</button>
+                            </form>
+                        </details>
+                    @endif
+                    @if($status === 'pending' && $invitations['groups'] !== null)
+                        <p><a class="underline" href="{{ route('auth-manager.admin.applications', ['app' => $application->key, 'tab' => 'invitations']) }}">{{ __('Change groups') }}</a></p>
                     @endif
                     @if($invitations['can_invite'] && in_array($status, ['pending', 'expired'], true))
                         <div class="flex flex-wrap gap-3">

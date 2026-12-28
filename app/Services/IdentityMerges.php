@@ -136,7 +136,11 @@ final class IdentityMerges
         }, 3);
     }
 
-    /** Invitations and codes they made stay theirs, and pending ones stay valid. */
+    /**
+     * Invitations and codes they made stay theirs, and pending ones stay valid. `groups_chosen_by`
+     * is left alone: groups are given only on an administrator's choice, and an administrator is
+     * never the account merged away.
+     */
     private function moveInvitations(User $merged, User $kept): void
     {
         $from = $merged->getKey();

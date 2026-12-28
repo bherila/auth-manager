@@ -7,6 +7,7 @@ use BWH\Auth\OAuth\DelegatedAccess\DatabaseNonceStore;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Mail\AccessInvitationMail;
 use BWH\AuthManager\Mail\InvitationCodeMail;
+use BWH\AuthManager\Models\AccessGroup;
 use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\ApplicationInviteAllowance;
@@ -28,6 +29,7 @@ use Illuminate\Cache\RateLimiter as CacheRateLimiter;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
@@ -1026,6 +1028,53 @@ class ApplicationInvitationTest extends TestCase
     }
 
     // ---------------------------------------------------------------------------------------------
+
+    public function test_an_administrator_adds_groups_to_the_applications_invitation_which_the_application_never_sees_or_sets(): void
+    {
+        $staff = AccessGroup::query()->create(['name' => 'Synthetic Staff']);
+        $wider = AccessGroup::query()->create(['name' => 'Synthetic Wider']);
+        // The API takes no groups.
+        $this->send('/api/application-invitations', json_encode(['email' => 'person@example.test', 'groups' => [$staff->id]]), 'example-app')
+            ->assertUnprocessable()->assertJsonStructure(['errors' => ['groups']]);
+        $created = $this->create('person@example.test')->assertCreated()->json('invitation');
+        $invitation = AccessInvitation::query()->sole();
+        $answer = $this->action($created['id'], 'status')->assertOk()->json();
+
+        $admin = User::factory()->create(['user_role' => 'admin']);
+        $path = '/api/admin/applications/example-app/access/invitations';
+        $change = function (AccessInvitation $invitation) use ($admin, $staff, $path): TestResponse {
+            $signOut = function (): void {
+                Auth::logout();
+                $this->flushSession();
+            };
+            $signOut();
+
+            return tap($this->actingAs($admin)->withSession([EnsureCredentialVersion::SESSION_KEY => (int) $admin->credential_version])
+                ->putJson("{$path}/{$invitation->id}/groups", ['groups' => [$staff->id], 'revision' => $invitation->fresh()->revision('groups')]), $signOut);
+        };
+        $change($invitation)->assertOk()->assertJsonPath('pending.0.source', 'application')->assertJsonPath('pending.0.group_ids', [$staff->id]);
+        Mail::assertSent(AccessInvitationMail::class, 1);
+        $this->assertSame(['application_admin' => false, 'workspaces' => []], $invitation->fresh()->access);
+        $this->assertSame($this->actor->id, $invitation->fresh()->inviter_id);
+        $this->assertSame($answer, $this->action($created['id'], 'status')->assertOk()->json(), 'The application learns nothing.');
+
+        // The application may send it again, which keeps the groups, but not widen them.
+        $this->send("/api/application-invitations/{$created['id']}/resend", json_encode(['groups' => [$wider->id]]), 'example-app')->assertUnprocessable();
+        $link = $this->action($created['id'], 'resend')->assertOk()->json('invitation.link');
+        $this->assertSame([[$staff->id], $admin->id], [$invitation->fresh()->groupIds(), $invitation->fresh()->groups_chosen_by]);
+
+        $this->acceptAsNewPerson($link)->assertRedirect('/invitations/accepted');
+        $person = User::query()->where('email', 'person@example.test')->sole();
+        $this->assertSame([$staff->id], DB::table('access_group_members')->where('subject', $person->id)->pluck('access_group_id')->all());
+        $this->assertSame(['user'], $person->roleNames());
+
+        // Asking again for someone starts without what an administrator added before.
+        $first = $this->create('second@example.test')->json('invitation.id');
+        $change(AccessInvitation::query()->findOrFail($first))->assertOk();
+        $second = $this->create('second@example.test')->assertCreated()->json('invitation.id');
+        $this->assertNotSame($first, $second);
+        $this->assertNull(AccessInvitation::query()->findOrFail($second)->access_group_ids);
+    }
 
     private function create(string $email, string $application = 'example-app', User|string|null $actor = null, ?string $token = null, ?string $keyId = null): TestResponse
     {

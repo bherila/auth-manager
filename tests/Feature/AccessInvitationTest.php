@@ -8,6 +8,7 @@ use BWH\Auth\OAuth\DelegatedAccess\DelegatedContract;
 use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Mail\AccessInvitationMail;
+use BWH\AuthManager\Models\AccessGroup;
 use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\OutboundMailMessage;
@@ -1077,6 +1078,160 @@ class AccessInvitationTest extends TestCase
         $this->assertDatabaseHas('auth_audit_log', ['event' => InvitationAudit::SENT, 'succeeded' => false]);
         $this->assertDatabaseHas('auth_audit_log', ['event' => InvitationAudit::LINK_SHOWN]);
         $this->assertDatabaseHas('auth_audit_log', ['event' => InvitationAudit::CREATED, 'acting_user_id' => $this->inviter->id]);
+    }
+
+    public function test_a_provider_administrator_chooses_groups_on_the_form_and_sees_what_became_of_them(): void
+    {
+        $staff = AccessGroup::query()->create(['name' => 'Synthetic Staff']);
+        $gone = AccessGroup::query()->create(['name' => 'Synthetic Gone']);
+        $admin = $this->inviterWithRole('admin');
+        $this->get('/applications/example-app/access')->assertOk()->assertSee('Access groups (optional)')->assertSee('Synthetic Staff');
+
+        $this->invite('person@example.test', access: ['application_admin' => '0', 'groups' => [(string) $staff->id, (string) $gone->id],
+            'workspaces' => [['id' => 'workspace-a', 'role' => 'sender']]])->assertSessionHasNoErrors();
+        $link = $this->lastMailedLink();
+        $this->assertSame([$staff->id, $gone->id], AccessInvitation::query()->sole()->groupIds());
+        $this->get('/applications/example-app/access')->assertSeeText('Groups: Synthetic Staff; Synthetic Gone');
+
+        $gone->delete();
+        $person = $this->acceptAsNewPerson($link);
+        $this->assertSame([$staff->id], DB::table('access_group_members')->where('subject', $person->id)->pluck('access_group_id')->all());
+        $this->signIn($admin);
+        $this->get('/applications/example-app/access')->assertSeeText('Groups: Synthetic Staff; Deleted group')
+            ->assertSeeText('Not added to Deleted group')->assertSeeText('The group was deleted before they accepted.');
+    }
+
+    public function test_a_delegated_manager_neither_chooses_groups_nor_learns_their_names(): void
+    {
+        $group = AccessGroup::query()->create(['name' => 'Synthetic Staff']);
+        $this->confirm();
+        $this->get('/applications/example-app/access')->assertOk()->assertDontSee('Synthetic Staff')->assertDontSee('Access groups');
+
+        // Posting them anyway sends nothing, rather than an invitation that quietly lacks them.
+        $access = ['application_admin' => '0', 'workspaces' => [['id' => 'workspace-a', 'role' => 'sender']]];
+        $this->invite('person@example.test', access: [...$access, 'groups' => [$group->id]])->assertForbidden();
+        $this->assertSame(0, AccessInvitation::query()->count());
+        Mail::assertNothingSent();
+
+        $this->invite('person@example.test', access: $access)->assertSessionHasNoErrors();
+        AccessInvitation::query()->sole()->forceFill(['access_group_ids' => [$group->id]])->save();
+        $this->get('/applications/example-app/access')->assertDontSee('Synthetic Staff')
+            ->assertSee('A provider administrator also chose access groups for this person.');
+    }
+
+    public function test_the_access_of_a_pending_invitation_changes_under_the_same_link_and_becomes_the_editors(): void
+    {
+        $this->confirm();
+        $link = $this->inviteAndGetLink('person@example.test');
+        $invitation = AccessInvitation::query()->sole();
+        $group = AccessGroup::query()->create(['name' => 'Synthetic Staff']);
+        $invitation->forceFill(['access_group_ids' => [$group->id]])->save();
+        $before = $invitation->fresh();
+        $editor = $this->inviterWithRole('user');
+        $this->get('/applications/example-app/access')->assertOk()->assertSee('Change access')->assertSee($invitation->revision('access'))
+            ->assertDontSee($invitation->revision('groups'))->assertDontSee('Change groups');
+
+        $this->changeAccess($invitation, ['application_admin' => '0', 'workspaces' => [['id' => 'workspace-b', 'role' => 'sender']]])
+            ->assertSessionHas('invitation_notice', 'The invitation was changed. Its link still works, and nobody was emailed.');
+
+        $after = $invitation->fresh();
+        $this->assertSame([['id' => 'workspace-b', 'role' => 'sender']], $after->access['workspaces']);
+        $this->assertSame($editor->id, $after->inviter_id);
+        foreach (['token_hash', 'expires_at', 'send_count', 'pending_key', 'access_group_ids', 'groups_chosen_by'] as $kept) {
+            $this->assertEquals($before->{$kept}, $after->{$kept}, $kept);
+        }
+        Mail::assertSent(AccessInvitationMail::class, 1);
+        $audit = AuthAuditLog::query()->where('event', InvitationAudit::ACCESS_CHANGED)->sole();
+        $this->assertSame($editor->id, $audit->acting_user_id);
+        $this->assertSame($this->inviter->id, $audit->metadata['previous_inviter_id']);
+        $this->assertStringNotContainsString('person@example.test', json_encode($audit->metadata));
+
+        // The person gets the new access alone, applied as the editor's.
+        $person = $this->acceptAsNewPerson($link);
+        $this->assertSame([['id' => 'workspace-b', 'role' => 'sender']], $this->updates()[0]['access']['workspaces']);
+        $this->assertSame($editor->providerSubject(), $this->claims($this->updates()[0])['sub']);
+        $this->assertSame(AccessInvitation::ROLES_APPLIED, $invitation->fresh()->roles_status);
+        $this->assertNotNull($person->email_verified_at);
+    }
+
+    public function test_the_editor_and_no_longer_the_first_inviter_must_still_hold_the_authority(): void
+    {
+        $this->confirm();
+        $link = $this->inviteAndGetLink('person@example.test');
+        $invitation = AccessInvitation::query()->sole();
+        $editor = $this->inviterWithRole('user');
+        $this->changeAccess($invitation, ['application_admin' => '1'])->assertSessionHasNoErrors();
+        $editor->forceFill(['disabled_at' => now()])->save();
+
+        $this->acceptAsNewPerson($link);
+
+        $this->assertSame('inviter_not_authorized', $invitation->fresh()->roles_outcome);
+        $this->assertSame([], $this->updates());
+    }
+
+    public function test_changing_the_access_needs_what_inviting_needs(): void
+    {
+        $access = ['application_admin' => '0', 'workspaces' => [['id' => 'workspace-b', 'role' => 'sender']]];
+        $this->confirm();
+        $this->invite('person@example.test');
+        $invitation = AccessInvitation::query()->sole();
+        $unchanged = $invitation->access;
+
+        // No recent sign-in.
+        $this->signIn($this->inviter);
+        $this->changeAccess($invitation, $access)->assertSessionMissing('invitation_notice')->assertSessionHas('access_failure');
+        // Administer without Invite with roles.
+        $this->delegate($this->inviter, 'access-manage:example-app');
+        $this->confirm();
+        $this->changeAccess($invitation, $access)->assertSessionMissing('invitation_notice');
+        $this->delegate($this->inviter, 'access-manage:*,access-invite:*');
+        // Another application's page, a role that is not offered, no access at all, and administration
+        // or an invitation outside the actor's scope.
+        $this->post("/applications/other-app/access/invitations/{$invitation->id}/access", [...$access, 'revision' => $invitation->revision('access')])->assertNotFound();
+        $this->changeAccess($invitation, ['application_admin' => '0', 'workspaces' => [['id' => 'workspace-b', 'role' => 'unlisted']]])->assertSessionHasErrors('workspaces');
+        $this->changeAccess($invitation, ['application_admin' => '0'])->assertSessionHasErrors('workspaces');
+        $this->applicationAdmin = false;
+        $this->changeAccess($invitation, ['application_admin' => '1'])->assertSessionHasErrors('application_admin');
+        $this->inviterWithRole('user');
+        $this->changeAccess($invitation, ['workspaces' => $access['workspaces']])->assertNotFound();
+        $this->applicationAdmin = true;
+        // Changed since the form was opened.
+        $this->changeAccess($invitation, [...$access, 'revision' => str_repeat('0', 64)])->assertSessionHasErrors('invitation');
+        // One that carries no roles, or is over.
+        foreach ([['requesting_client_id' => $this->clients['example-app']->id], ['registration' => true]] as $kind) {
+            $invitation->forceFill($kind)->save();
+            $this->changeAccess($invitation, $access)->assertNotFound();
+            $invitation->forceFill(['requesting_client_id' => null, 'registration' => false])->save();
+        }
+        foreach (['revoked_at' => now(), 'accepted_at' => now(), 'expires_at' => now()->subMinute()] as $column => $value) {
+            $original = $invitation->fresh()->{$column};
+            $invitation->forceFill([$column => $value])->save();
+            $this->changeAccess($invitation, $access)->assertSessionHasErrors(['invitation' => 'Only a pending invitation can be changed.']);
+            $invitation->forceFill([$column => $original])->save();
+        }
+
+        $this->assertSame($unchanged, $invitation->fresh()->access);
+        $this->assertSame($this->inviter->id, $invitation->fresh()->inviter_id);
+        $this->assertDatabaseMissing('auth_audit_log', ['event' => InvitationAudit::ACCESS_CHANGED]);
+    }
+
+    /** @param  array<string, mixed>  $access */
+    private function changeAccess(AccessInvitation $invitation, array $access): TestResponse
+    {
+        return $this->from('/applications/example-app/access')->post("/applications/example-app/access/invitations/{$invitation->id}/access",
+            ['revision' => $invitation->fresh()->revision('access'), ...$access]);
+    }
+
+    /** Sign in someone with this provider role who may invite to the example application, recently. */
+    private function inviterWithRole(string $role): User
+    {
+        $person = User::factory()->create(['user_role' => $role]);
+        $this->delegate($person, 'access-manage:example-app,access-invite:example-app');
+        $this->grant($person, 'example-app');
+        $this->signIn($person);
+        $this->confirm();
+
+        return $person;
     }
 
     private function fakeApplications(): void

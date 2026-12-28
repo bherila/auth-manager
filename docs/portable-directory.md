@@ -46,10 +46,14 @@ first-party. `historical_client_owners` reports these preserved references.
 
 ## Protect the material
 
-Archive version 13 carries [merged accounts](identity-merges.md) and which applications have
+Archive version 14 carries [merged accounts](identity-merges.md) and which applications have
 confirmed them; an older archive has none.
 
-Archive version 12 carries each sign-in rule's
+Version 13 carries the [access groups an invitation gives](access-groups.md#joining-by-invitation),
+who chose them and what became of each. A version 12 archive imports with none. An invitation that
+names a group id not yet allocated is refused, since a later group could take that id.
+
+Version 12 carries each sign-in rule's
 [automatic linking](federation.md#automatic-linking) opt-in and the links made by it. A version 11
 archive still imports, with no rule opted in. The target links nobody automatically until its own
 deployment allows it.

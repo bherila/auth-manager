@@ -24,6 +24,7 @@ use BWH\AuthManager\Http\Controllers\IdentityMergeAdminController;
 use BWH\AuthManager\Http\Controllers\ImpersonationAdminController;
 use BWH\AuthManager\Http\Controllers\InvitationAcceptanceController;
 use BWH\AuthManager\Http\Controllers\InvitationAgentController;
+use BWH\AuthManager\Http\Controllers\InvitationGroupsController;
 use BWH\AuthManager\Http\Controllers\InviteCodeController;
 use BWH\AuthManager\Http\Controllers\LinkedIdentityAdminController;
 use BWH\AuthManager\Http\Controllers\LinkedIdentityController;
@@ -257,6 +258,8 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
             Route::put('/invite-settings', [AccessListAdminController::class, 'updateInviteSettings']);
             Route::put('/allowances/{user}', [AccessListAdminController::class, 'updateAllowance'])->whereNumber('user');
             Route::delete('/allowances/{user}', [AccessListAdminController::class, 'destroyAllowance'])->whereNumber('user');
+            Route::get('/invitations', [InvitationGroupsController::class, 'index']);
+            Route::put('/invitations/{invitation}/groups', [InvitationGroupsController::class, 'update'])->whereNumber('invitation');
             Route::post('/codes', [AccessListAdminController::class, 'storeCode']);
             Route::delete('/codes/{code}', [AccessListAdminController::class, 'revokeCode'])->whereNumber('code');
         });
@@ -285,6 +288,8 @@ Route::middleware([Authenticate::class, RequireActiveUser::class, ApplicationAcc
         Route::post('/provision', [ApplicationAccessController::class, 'provision'])->name('applications.access.provision');
         // Invitations by email; off unless AUTH_MANAGER_INVITATIONS_ENABLED.
         Route::post('/invitations', [AccessInvitationController::class, 'store'])->name('applications.access.invitations.store');
+        Route::post('/invitations/{invitation}/access', [AccessInvitationController::class, 'update'])
+            ->whereNumber('invitation')->name('applications.access.invitations.update');
         Route::post('/invitations/{invitation}/resend', [AccessInvitationController::class, 'resend'])
             ->whereNumber('invitation')->name('applications.access.invitations.resend');
         Route::post('/invitations/{invitation}/revoke', [AccessInvitationController::class, 'revoke'])

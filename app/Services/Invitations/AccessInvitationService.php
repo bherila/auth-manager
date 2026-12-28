@@ -21,6 +21,7 @@ use BWH\AuthManager\Support\ApplicationRegistration;
 use BWH\AuthManager\Support\PublicUrl;
 use BWH\AuthManager\Support\StaticApplicationClients;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -57,6 +58,7 @@ final class AccessInvitationService
         private readonly InvitationAudit $audit,
         private readonly InvitationAddressVerification $verification,
         private readonly OutboundMail $mail,
+        private readonly InvitationGroups $groups,
         private readonly StaticApplicationClients $clients = new StaticApplicationClients,
         private readonly ApplicationInvitations $applicationInvitations = new ApplicationInvitations,
         private readonly ?InviteAuthority $invites = null,
@@ -69,19 +71,28 @@ final class AccessInvitationService
 
     /**
      * @param  array{application_admin: bool, workspaces: list<array{id: string, role: string}>}  $access
+     * @param  list<int>  $groupIds  access groups to join on acceptance, which only a provider administrator may choose
      */
-    public function create(Request $request, User $inviter, RegisteredApplication $application, string $email, array $access, ?RequestingClient $via = null): IssuedInvitation
+    public function create(Request $request, User $inviter, RegisteredApplication $application, string $email, array $access, ?RequestingClient $via = null, array $groupIds = []): IssuedInvitation
     {
         $email = trim($email);
         if ($via !== null) {
-            // Admission only: whatever the caller passed, an application's own invitation carries no roles.
+            // Admission only: whatever the caller passed, an application's own invitation carries no
+            // roles, and an application never chooses groups.
             $access = ['application_admin' => false, 'workspaces' => []];
+            $groupIds = [];
         }
         $this->throttle($inviter, $email, $via);
         $token = $this->newToken();
 
         $normalized = AccessInvitation::normalizeEmail($email);
-        $invitation = $this->serialized(fn (): AccessInvitation => DB::transaction(function () use ($request, $inviter, $application, $email, $normalized, $access, $token, $via): AccessInvitation {
+        $invitation = $this->serialized(fn (): AccessInvitation => DB::transaction(function () use ($request, $inviter, $application, $email, $normalized, $access, $token, $via, $groupIds): AccessInvitation {
+            $groups = [];
+            if ($groupIds !== []) {
+                // Invitations are locked before the directory, wherever both are.
+                $this->pendingKeyHolders($application->key, $normalized, null, $via)->get();
+                $groups = $this->groups->choice($request, $inviter, $groupIds);
+            }
             // Older invitations give up the pending key before this one takes it.
             $superseded = $this->supersede($inviter, $application->key, $normalized, null, $via);
             // A reviewed send never authorizes replacing a pending invitation.
@@ -100,17 +111,19 @@ final class AccessInvitationService
                 'access' => $access,
                 'expires_at' => now()->addDays($this->expiresAfterDays($application)),
                 ...$paid,
+                ...$groups,
             ]);
             // Only the shape: workspace ids and role names are the application's, and the invitation
             // row that holds them goes when it is purged; the audit row stays.
             $this->audit->record(InvitationAudit::CREATED, $invitation, $request, $inviter, metadata: [
                 'application_admin' => $access['application_admin'], 'workspace_count' => count($access['workspaces']),
+                ...($invitation->groupIds() === [] ? [] : ['access_group_ids' => $invitation->groupIds()]),
                 ...$this->viaMetadata($via, $inviter),
             ]);
             $this->auditSuperseded($request, $inviter, $superseded, $invitation, $via);
 
             return $invitation;
-        }), $via);
+        }, 3), $via);
 
         return new IssuedInvitation($invitation, $this->link($token), $this->deliver($request, $inviter, $invitation, $application, $token, $via));
     }
@@ -255,7 +268,8 @@ final class AccessInvitationService
             }
             $paid = $locked->allowance_subject === null || $locked->allowance_settled_at === null ? []
                 : $this->spend($actor, $application, $via);
-            // Whoever resends passed the full write gate just now, so the roles are theirs to give.
+            // Whoever resends passed the full write gate just now, so the roles are theirs to give. The
+            // groups stay whoever chose them's: resending takes no authority over groups.
             $locked->forceFill([
                 'token_hash' => AccessInvitation::hashToken($token),
                 'expires_at' => $this->expiryFor($application, $code),
@@ -278,6 +292,33 @@ final class AccessInvitationService
         }), $via);
 
         return new IssuedInvitation($invitation, $this->link($token), $this->deliver($request, $actor, $invitation, $application, $token, $via));
+    }
+
+    /**
+     * Change what a pending invitation from the provider's pages gives, keeping its link, expiry and
+     * groups, and emailing nobody. Whoever changes it becomes the inviter, as with {@see resend()}:
+     * the roles are applied as theirs. An acceptance takes the same lock first, so it applies either
+     * the old access or the new, never a mix.
+     *
+     * @param  array{application_admin: bool, workspaces: list<array{id: string, role: string}>}  $access
+     */
+    public function changeAccess(Request $request, User $actor, AccessInvitation $invitation, array $access, string $revision): AccessInvitation
+    {
+        return DB::transaction(function () use ($request, $actor, $invitation, $access, $revision): AccessInvitation {
+            $locked = AccessInvitation::query()->lockForUpdate()->findOrFail($invitation->getKey());
+            $this->assertSamePath($locked, null);
+            $locked->assertEditable('access', $revision);
+            $previousInviter = $locked->inviter_id;
+            $locked->forceFill([
+                'access' => $access, 'inviter_id' => $actor->getKey(), 'inviter_credential_version' => (int) $actor->credential_version,
+            ])->save();
+            $this->audit->record(InvitationAudit::ACCESS_CHANGED, $locked, $request, $actor, metadata: [
+                'application_admin' => $access['application_admin'], 'workspace_count' => count($access['workspaces']),
+                'previous_inviter_id' => $previousInviter,
+            ]);
+
+            return $locked;
+        });
     }
 
     /**
@@ -427,20 +468,8 @@ final class AccessInvitationService
      */
     private function supersede(User $actor, string $application, string $normalized, ?int $except, ?RequestingClient $via = null): array
     {
-        // Only invitations from the same path: an application's own never revokes one sent from the
-        // provider's pages (which may carry roles), nor one requested through another client. Nor
-        // does an invitation revoke a sign-up link its recipient asked for.
-        $holders = AccessInvitation::query()
-            ->where('application', $application)
-            ->where('email_normalized', $normalized)
-            ->where('registration', false)
-            ->when($via === null, fn ($query) => $query->whereNull('requesting_client_id'),
-                fn ($query) => $query->where('requesting_client_id', $via->clientId))
-            ->whereNotNull('pending_key')
-            ->when($except !== null, fn ($query) => $query->whereKeyNot($except))
-            ->lockForUpdate()->get();
         $revoked = [];
-        foreach ($holders as $invitation) {
+        foreach ($this->pendingKeyHolders($application, $normalized, $except, $via)->get() as $invitation) {
             $pending = $invitation->isPending();
             $invitation->forceFill(['pending_key' => null, ...($pending ? ['revoked_at' => now(), 'revoked_by' => $actor->getKey()] : [])])->save();
             if ($pending) {
@@ -449,6 +478,26 @@ final class AccessInvitationService
         }
 
         return $revoked;
+    }
+
+    /**
+     * Only invitations from the same path: an application's own never revokes one sent from the
+     * provider's pages (which may carry roles), nor one requested through another client. Nor does
+     * an invitation revoke a sign-up link its recipient asked for.
+     *
+     * @return Builder<AccessInvitation>
+     */
+    private function pendingKeyHolders(string $application, string $normalized, ?int $except, ?RequestingClient $via): Builder
+    {
+        return AccessInvitation::query()
+            ->where('application', $application)
+            ->where('email_normalized', $normalized)
+            ->where('registration', false)
+            ->when($via === null, fn ($query) => $query->whereNull('requesting_client_id'),
+                fn ($query) => $query->where('requesting_client_id', $via->clientId))
+            ->whereNotNull('pending_key')
+            ->when($except !== null, fn ($query) => $query->whereKeyNot($except))
+            ->lockForUpdate();
     }
 
     /**
@@ -526,7 +575,8 @@ final class AccessInvitationService
 
     /**
      * Accept, in this order under the invitation's lock: mark it used, then admit the person to the
-     * application's sign-in clients. Roles are applied after this commits, by {@see InvitationRoles}.
+     * application's sign-in clients, then put them in the invitation's groups ({@see InvitationGroups}).
+     * Roles are applied after this commits, by {@see InvitationRoles}.
      *
      * Either `$signedIn` is the active account with the invited address, or `$newAccount` creates
      * one with that address when none exists. Anything else, or an invitation that stopped being
@@ -552,6 +602,7 @@ final class AccessInvitationService
             if (! $locked instanceof AccessInvitation || ! $locked->isPending() || ! hash_equals($locked->token_hash, $tokenHash)) {
                 throw new InvitationUnavailable('not_pending');
             }
+            $directory = $this->groups->lockFor($locked);
             // An application's own invitation admits through its requesting client, and only while that
             // client may still request invitations; the grant is a person entry on the application's
             // list, so it covers every client of the application.
@@ -625,6 +676,9 @@ final class AccessInvitationService
             if ($created) {
                 app(AccessGroupService::class)->joinDefaultGroups($person, $locked->forRegistration() ? AccessGroupService::JOINED_BY_APPLICATION_REGISTRATION : AccessGroupService::JOINED_BY_INVITATION);
             }
+            if ($directory !== null) {
+                $this->groups->join($locked, $person, $directory);
+            }
             $this->audit->record(InvitationAudit::ACCEPTED, $locked, $request, $person, $person, metadata: [
                 'account_created' => $created, 'oauth_client_ids' => $granted, 'link_handed_over' => $locked->link_handed_over,
                 ...($locked->requesting_client_id === null ? [] : [
@@ -635,7 +689,7 @@ final class AccessInvitationService
             ]);
 
             return [$person, $created];
-        });
+        }, 3);
         if ($accepted === null) {
             throw new InvitationCodeRejected((string) $rejected);
         }

@@ -123,7 +123,8 @@ These permissions replaced the `access-view:<app>`, `access-manage:<app>`, `acce
 ## Invitations
 
 (Invitations an application requests for itself, with no roles, are a separate path that these
-pages neither list nor manage: see [application-requested admission invitations](application-invitations.md).)
+pages neither list nor manage, though a provider administrator can
+[give them access groups](access-groups.md#joining-by-invitation): see [application-requested admission invitations](application-invitations.md).)
 
 Invitations let a manager give someone access to an application by email, whether or not that
 person has an account here yet. They are off unless `AUTH_MANAGER_INVITATIONS_ENABLED=true`, and
@@ -141,7 +142,8 @@ a workspace-scoped administrator, only the invitations they sent or last resent.
 **What the inviter chooses.** The email address, and the access to apply: the application
 administrator flag (always chosen, never defaulted, offered only when the application lets this
 actor grant it) and, for a workspace application, up to three workspaces each with an explicitly
-chosen role. Roles must be ones the application advertises.
+chosen role. Roles must be ones the application advertises. A provider administrator can also choose
+access groups for the person to join ([joining by invitation](access-groups.md#joining-by-invitation)).
 
 **What the inviter learns.** Always **Invitation sent.** Creating an invitation never looks the
 address up, and the email is the same in every case, so neither the answer nor its timing says
@@ -155,6 +157,14 @@ working, and makes whoever resends it the inviter. Invitations are rate-limited 
 day, counted the same whether or not the address has an account. Opening a link is limited per IP.
 Every form on these pages, searches included, shares a limit of 120 requests a minute per person; past it,
 the page says nothing was changed.
+
+**Changing one.** **Change access** on a pending invitation replaces the access it gives. It needs
+what inviting needs, except a mailer, and the same scope as resending. The link and its expiry stay
+as they are, nobody is emailed, and no invitation is spent. Whoever saves it becomes the
+inviter, so the access is applied as theirs, and is not applied if they lose the authority first. An
+edit is refused once the invitation is over, or when its access changed since the page was opened.
+Accepting and editing take the same lock, so the person gets either the old access or the new. A provider
+administrator changes the groups separately, which leaves the inviter as they were.
 
 **Accepting.** The page names the application and the invited address.
 
@@ -170,7 +180,9 @@ the page says nothing was changed.
 - A disabled or deleted account with that address cannot accept.
 
 Acceptance, in order: the invitation is marked used under a lock, the person is granted the
-application's sign-in clients, and then the access is applied.
+application's sign-in clients and put in the invitation's groups, and then the access is applied. All
+but the last are one transaction; the access is applied by another system, so it follows once that
+has committed.
 
 **Applying the access.** As if the inviter made the change at that moment. The provider re-checks
 that the inviter is still active, has had no credential reset or revocation since creating (or last resending) the invitation, still holds Invite with roles and Administer for the
@@ -190,7 +202,7 @@ same invitation reuses it), and an unconfirmed write is first looked up once by 
 the application did apply or refuse is recorded as such.
 
 **Audit.** Provider audit rows record invitations created, sent (with whether delivery succeeded),
-resent, revoked and accepted, and access applied or not applied with the outcome and the delegated
+resent, changed, revoked and accepted, and access applied or not applied with the outcome and the delegated
 request id (`correlation`, the actor assertion's `jti`). The transport's own update audit rows carry
 `via: invitation`. Rows name the invitation by id rather than the address; purging a person's
 identity deletes the invitations sent to them.
@@ -207,7 +219,7 @@ provider administrators are alerted; see [mail delivery and bounces](mail-delive
 **Enabling, per instance:**
 
 1. Configure a mailer that delivers, and a `MAIL_FROM_ADDRESS` the mail service accepts.
-2. Migrate (`access_invitations`, with its `roles_operation_id` column).
+2. Migrate (`access_invitations`, with its `roles_operation_id` and `access_group_ids` columns).
 3. Set `AUTH_MANAGER_INVITATIONS_ENABLED=true` and rebuild the configuration cache. The
    application must already advertise provisioning and be listed in
    `AUTH_MANAGER_DELEGATED_ACCESS_WRITES_APPLICATIONS`.
