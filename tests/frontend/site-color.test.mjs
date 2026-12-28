@@ -16,5 +16,5 @@ test('selections take the site color, not the theme colors of buttons', () => {
             for (const [name] of readFileSync(join(root, path), 'utf8').matchAll(/[\w:[\]-]*(?:bg-accent|border-primary)\b[\w/]*/g)) found.push(`${path}: ${name}`);
         }
     }
-    assert.deepEqual(found, [], 'use the pick-row class or a ui- color');
+    assert.deepEqual(found, [], 'use the ui-pick class or a ui- color');
 });

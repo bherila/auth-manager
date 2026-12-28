@@ -43,7 +43,7 @@ or with any other value, the color is `amber`. It works whether or not `AUTH_BRA
 set. A deployment whose logo or theme does not suit amber can choose another; `mono` is a neutral
 gray. An embedding host sets it as `branding.accent`. Buttons and forms keep the theme's own
 `--primary`, and what a button shows under the pointer its `--accent`. A list to choose from uses
-`components/pick-list.tsx`, or the `pick-row` class, for its color.
+`Panel`, `PickList` and `PickRow` from `bwh-ui`, or the `ui-pick` class, for its color.
 
 A deploy job can set the color without a change on the server: it writes the name to
 `bootstrap/site-accent` in the release it uploads. The jobs in `ci.yml` write their GitHub

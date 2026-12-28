@@ -296,7 +296,7 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
 
             return (
               <li key={key} {...selection.getOptionProps(key)}
-                className="pick-row flex cursor-pointer items-center gap-3 px-3 py-2 text-sm">
+                className="ui-pick flex items-center gap-3 px-3 py-2 text-sm">
                 <PrincipalIcon principal={row.principal} />
                 <span className={`min-w-0 flex-1 ${removed ? 'text-muted-foreground line-through' : ''}`}>
                   <span className="block truncate font-medium">{principalName(row.principal)}</span>
@@ -440,7 +440,7 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
       </section>
 
       <details className="border-border rounded-md border text-sm">
-        <summary className="pick-row cursor-pointer px-3 py-2 font-medium">{t('Advanced: every entry')}</summary>
+        <summary className="ui-pick px-3 py-2 font-medium">{t('Advanced: every entry')}</summary>
         <div className="border-border space-y-3 border-t p-3">
           <table className="w-full text-xs">
             <thead className="text-muted-foreground [&_th]:text-start">

@@ -1,3 +1,4 @@
+import { tabIds, Tabs } from 'bwh-ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -11,7 +12,6 @@ import type { AccessGroup, DirectoryResponse, DirectoryUser, GroupsResponse } fr
 import { errorText } from '@/admin-directory/types';
 import { ConfirmProvider } from '@/components/confirm-dialog';
 import { SignInAgainBar, useFreshSignIn } from '@/components/sign-in-again';
-import { TabList, tabIds } from '@/components/tab-list';
 import { useConfirmDiscard } from '@/components/use-unsaved-changes';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
@@ -219,7 +219,7 @@ function DirectoryAdminPage() {
         {message ? <p className="border-success bg-success/10 text-success rounded-md border p-3 text-sm">{message}</p> : null}
       </div>
 
-      <TabList label={t('Directory')} idPrefix="directory" items={TABS} value={tab} onChange={setTab} />
+      <Tabs label={t('Directory')} idPrefix="directory" items={TABS} value={tab} onChange={setTab} />
 
       <div role="tabpanel" id={tabIds('directory', 'people').panel} aria-labelledby={tabIds('directory', 'people').tab} hidden={tab !== 'people'}>
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">

@@ -1,3 +1,4 @@
+import { Pill } from 'bwh-ui';
 import { Download, Fingerprint, Globe, Search, UserRound, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -108,12 +109,12 @@ function day(value: string): string {
 
 function Outcome({ event }: { event: AuditEvent }) {
   if (event.suspicious) {
-    return <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">{t('Suspicious')}</span>;
+    return <Pill tone="warn">{t('Suspicious')}</Pill>;
   }
 
   return event.succeeded
-    ? <span className="pill-success rounded-full px-2 py-0.5 text-xs font-medium">{t('OK')}</span>
-    : <span className="pill-destructive rounded-full px-2 py-0.5 text-xs font-medium">{t('Failed')}</span>;
+    ? <Pill tone="ok">{t('OK')}</Pill>
+    : <Pill tone="alert">{t('Failed')}</Pill>;
 }
 
 const selectClass = 'border-input bg-background h-9 rounded-md border px-2 text-sm';
@@ -322,7 +323,7 @@ function AuditLogPage({ maxDays, exportRows }: { maxDays: number; exportRows: nu
               <tbody>
                 {events.map((event) => (
                   <tr key={event.id}
-                    className="pick-row border-border cursor-pointer border-t"
+                    className="ui-pick border-border border-t"
                     onClick={() => setSelected(event)}>
                     <td className="text-muted-foreground px-3 py-2 whitespace-nowrap">{time(event.created_at)}</td>
                     <td className="px-3 py-2">
