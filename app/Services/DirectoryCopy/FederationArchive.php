@@ -18,7 +18,7 @@ final class FederationArchive
 {
     public const COLUMNS = [
         'identity_providers' => ['id', 'key', 'display_name', 'type', 'issuer', 'client_id', 'client_secret_reference', 'enabled', 'callback_issuer_policy', 'type_settings', 'created_at', 'updated_at'],
-        'sign_in_rules' => ['id', 'identity_provider_id', 'enabled', 'mode', 'upstream_prompt', 'fallback_mode', 'fallback_methods', 'refresh_window_days', 'created_at', 'updated_at'],
+        'sign_in_rules' => ['id', 'identity_provider_id', 'enabled', 'mode', 'upstream_prompt', 'fallback_mode', 'fallback_methods', 'refresh_window_days', 'automatic_linking', 'created_at', 'updated_at'],
         'sign_in_rule_domains' => ['id', 'sign_in_rule_id', 'domain', 'alias'],
         'linked_identities' => ['id', 'user_id', 'former_user_id', 'identity_provider_id', 'issuer', 'upstream_subject', 'linked_by', 'linked_at', 'last_authenticated_at', 'verification_source', 'verified_email', 'retired_at', 'retired_reason', 'created_at', 'updated_at'],
         'emergency_access_designations' => ['id', 'user_id', 'designated_by', 'designated_at', 'created_at', 'updated_at'],
@@ -58,7 +58,7 @@ final class FederationArchive
             if ($issuer === '' || isset($subjects[$issuer][$subject])
                 || ! $this->validSubject($provider === null ? null : $types[$provider], $subject)
                 || ($provider !== null && $providers[$provider] !== $issuer)
-                || ! in_array($link['linked_by'], [LinkedIdentity::LINKED_BY_SELF, LinkedIdentity::LINKED_BY_ADMIN], true)
+                || ! in_array($link['linked_by'], [LinkedIdentity::LINKED_BY_SELF, LinkedIdentity::LINKED_BY_ADMIN, LinkedIdentity::LINKED_BY_AUTO], true)
                 || ! in_array($link['verification_source'], [LinkedIdentity::VERIFIED_BY_ADMINISTRATOR, LinkedIdentity::VERIFIED_BY_UPSTREAM_SIGN_IN], true)) {
                 throw new InvalidArgumentException('Directory archive has an invalid or repeated upstream identity.');
             }
@@ -131,6 +131,7 @@ final class FederationArchive
             $methods = json_decode($rule['fallback_methods'] ?? '[]');
             if ($rule['identity_provider_id'] === null || ! isset($primary[$id]) || $counts[$id] > SignInRule::MAX_ENTRIES
                 || ! in_array($rule['enabled'], ['0', '1'], true)
+                || ! in_array($rule['automatic_linking'], ['0', '1'], true)
                 || ! in_array($rule['mode'], SignInRule::MODES, true)
                 || ! in_array($rule['upstream_prompt'], SignInRule::UPSTREAM_PROMPTS, true)
                 || ! in_array($rule['fallback_mode'], SignInRule::FALLBACK_MODES, true)

@@ -104,6 +104,7 @@ final class DirectoryTransfer
                     foreach ($rows as &$row) {
                         // The previous release may still have stored `optional` after the migration.
                         $row['mode'] = SignInRule::currentMode((string) $row['mode']);
+                        $row['automatic_linking'] = (bool) $row['automatic_linking'] ? '1' : '0';
                     }
                     unset($row);
                 }

@@ -131,7 +131,7 @@ final class InstanceConnections
      * together, or give an existing provider its new client. If that fails, finishing again collects
      * a new secret.
      *
-     * @param  array{applies_to: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int}|null  $rule
+     * @param  array{applies_to: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int, automatic_linking: bool}|null  $rule
      * @return array{provider: IdentityProvider, rule: SignInRule|null}
      */
     public function finish(Request $http, User $actor, string $id, ?array $rule): array
@@ -165,7 +165,7 @@ final class InstanceConnections
 
     /**
      * @param  Connection  $connection
-     * @param  array{applies_to: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int}|null  $rule
+     * @param  array{applies_to: list<string>, enabled: bool, mode: string, upstream_prompt: string, fallback_mode: string, fallback_methods: list<string>, refresh_window_days: int, automatic_linking: bool}|null  $rule
      * @return array{provider: IdentityProvider, rule: SignInRule|null}
      */
     private function collect(Request $http, User $actor, array $connection, ?IdentityProvider $existing, ?array $rule): array

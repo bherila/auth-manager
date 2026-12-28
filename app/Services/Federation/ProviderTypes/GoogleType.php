@@ -102,6 +102,12 @@ final class GoogleType implements ProviderType
         return ($identity->idTokenClaims['email_verified'] ?? null) === true;
     }
 
+    /** With `hd` matched by {@see refuse()}, the organization's own directory assigned the address. */
+    public function linksAutomatically(): bool
+    {
+        return true;
+    }
+
     public function refuse(IdentityProvider $provider, OAuthIdentity $identity, array $entries): ?ProviderRefusal
     {
         $workspace = $provider->type_settings[self::HOSTED_DOMAIN] ?? null;

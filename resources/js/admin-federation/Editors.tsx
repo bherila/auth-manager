@@ -105,6 +105,8 @@ export function RuleFields({ config, rule, hasEmergency, draft, onChange }: { co
   const savedMethods = draft ? (draft.fallback_methods ?? []) : rule?.fallback_methods;
   const upstream = config.providers.find((item) => item.key === provider);
   const ready = hasEmergency && !!upstream?.tested_at && upstream.enabled;
+  const linkable = config.provider_types.find((item) => item.key === upstream?.type)?.automatic_linking ?? false;
+  const mayLink = linkable && config.deployment.automatic_linking;
   const email = config.deployment.code_only && config.deployment.website_recovery;
 
   return (
@@ -155,6 +157,17 @@ export function RuleFields({ config, rule, hasEmergency, draft, onChange }: { co
         </div>
       )}
       <label><input name="enabled" type="checkbox" defaultChecked={draftChecked(draft, 'enabled') ?? rule?.enabled ?? true} /> {t('Enable rule')}</label>
+      {linkable && (
+        <div className="space-y-1">
+          {/* Locked, it keeps what is saved: a disabled box sends nothing. */}
+          <label className="block"><input key={String(mayLink)} name={mayLink ? 'automatic_linking' : undefined} type="checkbox" disabled={!mayLink}
+            defaultChecked={(mayLink ? draftChecked(draft, 'automatic_linking') : undefined) ?? rule?.automatic_linking ?? false} /> {t('Link people automatically')}{!mayLink && ' · ' + t('Locked')}</label>
+          {!mayLink && rule?.automatic_linking && <input type="hidden" name="automatic_linking" value="on" />}
+          <p className="text-muted-foreground text-xs">{mayLink
+            ? t('Someone whose confirmed address here matches is linked at their first sign-in with this provider, and emailed about it. Administrators are never linked this way.')
+            : t('This deployment does not allow automatic linking (AUTH_MANAGER_FEDERATION_AUTOMATIC_LINKING).')}</p>
+        </div>
+      )}
     </>
   );
 }

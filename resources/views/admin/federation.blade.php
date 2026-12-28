@@ -21,7 +21,7 @@
                 <div><dt class="text-muted-foreground">{{ __('Local issuer') }}</dt><dd>{{ $deployment['local_issuer'] }}</dd></div>
                 <div><dt class="text-muted-foreground">{{ __('Permitted upstream issuers') }}</dt><dd>{{ implode(', ', $deployment['allowed_issuers']) ?: ($deployment['issuer_allowlist_required'] ? __('None') : __('No allowlist set')) }}</dd></div>
                 <div><dt class="text-muted-foreground">{{ __('Secret references') }}</dt><dd>{{ implode(', ', $deployment['secret_references']) ?: __('None') }}</dd></div>
-                <div><dt class="text-muted-foreground">{{ __('Automatic linking') }}</dt><dd>{{ __('Off') }} · {{ __('Locked') }}</dd></div>
+                <div><dt class="text-muted-foreground">{{ __('Automatic linking') }}</dt><dd>{{ $deployment['automatic_linking'] ? __('Allowed per rule') : __('Off') }} · {{ __('Locked') }}</dd></div>
                 <div><dt class="text-muted-foreground">{{ __('Website recovery by email code') }}</dt><dd>{{ $deployment['website_recovery'] ? __('Enabled') : __('Disabled') }}</dd></div>
                 <div><dt class="text-muted-foreground">{{ __('Code-only sign-in') }}</dt><dd>{{ $deployment['code_only'] ? __('Enabled') : __('Disabled') }}</dd></div>
             </dl>

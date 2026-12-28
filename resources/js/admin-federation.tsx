@@ -328,6 +328,7 @@ function Federation({ initial }: { initial: Configuration }) {
               <p className={note}>{[
                 FALLBACKS[rule.fallback_mode],
                 ...rule.fallback_methods.map((method) => method === 'passkey' ? t('Passkey') : t('Email code')),
+                ...(rule.automatic_linking ? [config.deployment.automatic_linking ? t('Links people automatically') : t('Automatic linking is off for this deployment')] : []),
               ].join(' · ')}</p>
             </div>
             {actions({ kind: 'rules', item: rule })}

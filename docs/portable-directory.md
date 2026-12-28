@@ -46,7 +46,12 @@ first-party. `historical_client_owners` reports these preserved references.
 
 ## Protect the material
 
-Archive version 11 carries each application's [minimum sign-in](minimum-sign-in.md). A version 10
+Archive version 12 carries each sign-in rule's
+[automatic linking](federation.md#automatic-linking) opt-in and the links made by it. A version 11
+archive still imports, with no rule opted in. The target links nobody automatically until its own
+deployment allows it.
+
+Version 11 carries each application's [minimum sign-in](minimum-sign-in.md). A version 10
 archive still imports, with every application accepting any sign-in.
 
 Version 9 carries each identity provider's

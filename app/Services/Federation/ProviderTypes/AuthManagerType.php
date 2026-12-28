@@ -67,6 +67,12 @@ final class AuthManagerType implements ProviderType
         return $identity->emailVerified === true;
     }
 
+    /** Its accounts are linked by an administrator or by their owner. */
+    public function linksAutomatically(): bool
+    {
+        return false;
+    }
+
     /** One hop only: an upstream session that was itself federated is refused. */
     public function refuse(IdentityProvider $provider, OAuthIdentity $identity, array $entries): ?ProviderRefusal
     {
