@@ -35,6 +35,7 @@ jobs:
       contents: read
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      stable: ${{ steps.tag.outputs.stable }}
       commit: ${{ steps.commit.outputs.commit }}
 
     steps:
@@ -52,6 +53,11 @@ jobs:
             exit 1
           fi
           echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          if [[ $tag == *-* ]]; then
+            echo 'stable=false' >>"$GITHUB_OUTPUT"
+          else
+            echo 'stable=true' >>"$GITHUB_OUTPUT"
+          fi
 
       - name: Checkout the tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -241,6 +247,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.resolve.outputs.tag }}
+          STABLE: ${{ needs.resolve.outputs.stable }}
           COMMIT: ${{ needs.resolve.outputs.commit }}
           SHA256: ${{ steps.checksum.outputs.sha256 }}
           VERIFICATION: ${{ needs.verify.outputs.evidence }}
@@ -299,7 +306,7 @@ jobs:
           } >"$RUNNER_TEMP/notes.md"
 
           prerelease=()
-          if [[ $TAG == *-* ]]; then prerelease=(--prerelease --latest=false); fi
+          if [[ $STABLE != true ]]; then prerelease=(--prerelease --latest=false); fi
 
           # Upload into a draft first so a partial upload is never visible.
           gh release create "$TAG" --verify-tag --draft --title "$TAG" \
@@ -308,11 +315,12 @@ jobs:
           cmp SHA256SUMS "$RUNNER_TEMP/uploaded-SHA256SUMS"
           gh release download "$TAG" --pattern SHA256SUMS-source --output "$RUNNER_TEMP/uploaded-SHA256SUMS-source"
           cmp SHA256SUMS-source "$RUNNER_TEMP/uploaded-SHA256SUMS-source"
-          gh release edit "$TAG" --draft=false
+          gh release edit "$TAG" --draft=false "${prerelease[@]}"
 
   notify:
     name: Notify consumer repositories
     needs: [resolve, publish]
+    if: success() && needs.resolve.outputs.stable == 'true'
     runs-on: ubuntu-24.04-arm
     permissions: {}
 

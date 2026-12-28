@@ -23,10 +23,13 @@ git push origin v1.2.3
 ```
 
 Tags look like `v1.2.3`, or `v1.2.3-rc.1` for a prerelease (published as a
-GitHub prerelease, never marked latest). The workflow refuses a tag whose commit
-is not reachable from `main`, so only reviewed code is released. The tagged
-commit must contain the release workflow and build script; older commits cannot
-be released this way.
+GitHub prerelease, never marked latest). Both get the same build, verification
+and attestations. Only stable tags trigger consumer notifications. To test a
+prerelease, explicitly select its tag and verify its artifacts before staging it.
+
+The workflow refuses a tag whose commit is not reachable from `main`. A tag push
+uses the workflow and build scripts on that commit. Before pushing a prerelease
+tag, check that its commit includes the stable-only notification guard.
 
 The jobs run in order, and each one starts only when the previous one succeeded:
 
@@ -42,7 +45,7 @@ The jobs run in order, and each one starts only when the previous one succeeded:
    release with both archives and checksum files as assets. The release is
    assembled as a draft and made public only after both uploaded checksum files
    match.
-5. **notify** sends the consumer notification described below, when configured.
+5. **notify** runs only for stable tags and sends the notification below when configured.
 
 The workflow runs only in the canonical repository, from a tag push or from a
 manual run of the workflow on `main`. It never runs for pull requests. Its
@@ -135,7 +138,7 @@ notes and the lock rather than relying on those two flags.
 
 ## Consumer notification
 
-After a release is published, the workflow sends a
+After a stable release is published, the workflow sends a
 [`repository_dispatch`](https://docs.github.com/en/rest/repos/repos#create-a-repository-dispatch-event)
 event to every configured consumer repository:
 
@@ -161,9 +164,8 @@ secrets; neither the consumer list nor the token appears in files or logs.
 When either secret is absent the job reports that notification is not
 configured and succeeds. Consumer names are masked, and a failed dispatch is
 reported by its position in the list and its HTTP status only. A failed dispatch
-fails the job after every consumer has been tried; the release itself stays
-published. A re-run notifies again, so consumers must treat a repeated event as a
-no-op.
+fails the job after every consumer has been tried. The release stays published. A stable re-run notifies again, so consumers must treat a repeated
+event as a no-op. A prerelease re-run skips the notification job entirely.
 
 The payload is a hint, not a trust anchor: anyone with dispatch access to a
 consumer can send this event. A consumer re-downloads the asset from this
@@ -202,7 +204,7 @@ jobs:
           COMMIT: ${{ github.event.client_payload.commit }}
         run: |
           set -euo pipefail
-          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ $SHA256 =~ ^[0-9a-f]{64}$ ]]
           [[ $COMMIT =~ ^[0-9a-f]{40}$ ]]
           name="auth-manager-$TAG.tar.gz"

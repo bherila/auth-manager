@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Process\Process;
 
 class ReleaseWorkflowTest extends TestCase
 {
@@ -49,8 +50,9 @@ class ReleaseWorkflowTest extends TestCase
         foreach ($needs as $job => $dependency) {
             $block = $this->job($job);
             $this->assertStringContainsString("    $dependency\n", $block, $job);
-            // A job condition would replace the implicit success() check on its dependencies.
-            $this->assertDoesNotMatchRegularExpression('/^    if:/m', $block, $job);
+            // Notification is the only conditional job. Keep success mandatory.
+            preg_match_all('/^    if:[ \t]*(.*)$/m', $block, $conditions);
+            $this->assertSame($job === 'notify' ? ["success() && needs.resolve.outputs.stable == 'true'"] : [], $conditions[1], $job);
         }
 
         foreach (['always()', 'cancelled()', 'failure()', 'continue-on-error'] as $bypass) {
@@ -145,6 +147,32 @@ class ReleaseWorkflowTest extends TestCase
         $this->assertStringContainsString('if [ "$state" = draft ]; then', $publish);
         // The tag is re-resolved after the build, so a moved tag publishes nothing.
         $this->assertStringContainsString('if [ "$object" != "$COMMIT" ]; then', $publish);
+    }
+
+    public function test_tag_pushes_and_manual_reruns_use_the_same_release_channel_for_publication_and_notification(): void
+    {
+        $resolve = $this->job('resolve');
+        $this->assertStringContainsString('stable: ${{ steps.tag.outputs.stable }}', $resolve);
+        $validate = $this->between("        id: tag\n", '      - name: Checkout the tag');
+        $script = explode("        run: |\n", $validate, 2)[1];
+        foreach (['v1.0.0' => 'true', 'v1.0.0-rc.1' => 'false', 'v1.0.0-beta-2' => 'false'] as $tag => $stable) {
+            foreach (['push', 'workflow_dispatch'] as $event) {
+                $process = new Process(['bash', '-c', $script], env: [
+                    'GITHUB_OUTPUT' => '/dev/stdout',
+                    'EVENT_NAME' => $event,
+                    'PUSHED_TAG' => $event === 'push' ? $tag : 'main',
+                    'REQUESTED_TAG' => $event === 'workflow_dispatch' ? $tag : '',
+                ]);
+                $process->mustRun();
+                $this->assertSame("tag=$tag\nstable=$stable\n", $process->getOutput());
+            }
+        }
+
+        $publish = $this->job('publish');
+        $this->assertStringContainsString('STABLE: ${{ needs.resolve.outputs.stable }}', $publish);
+        $this->assertStringContainsString('if [[ $STABLE != true ]]; then prerelease=(--prerelease --latest=false); fi', $publish);
+        $this->assertStringContainsString('"${prerelease[@]}" "$name" SHA256SUMS', $publish);
+        $this->assertStringContainsString('gh release edit "$TAG" --draft=false "${prerelease[@]}"', $publish);
     }
 
     public function test_consumer_notification_is_optional_and_never_logs_its_configuration(): void
