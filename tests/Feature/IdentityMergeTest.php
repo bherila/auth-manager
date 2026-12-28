@@ -22,6 +22,7 @@ use BWH\AuthManager\Services\IdentityMerges;
 use BWH\AuthManager\Services\IdentityRetirement;
 use BWH\AuthManager\Services\IdentityTombstonePurger;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
+use BWH\AuthManager\Services\Invitations\InvitationUnavailable;
 use BWH\AuthManager\Services\ProviderAdministrators;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -266,6 +267,22 @@ class IdentityMergeTest extends TestCase
 
         $this->assertTrue($invitations->accountFor(new AccessInvitation(['email_normalized' => 'old@example.test']))?->is($kept));
         $this->assertNull($invitations->accountFor(new AccessInvitation(['email_normalized' => 'nobody@example.test'])));
+    }
+
+    public function test_an_invitation_to_a_mailbox_two_accounts_share_never_makes_a_third(): void
+    {
+        [$first, $second] = [$this->person($this->gmail('jo.example')), $this->person($this->gmail('joe.xample'))];
+        $invitations = app(AccessInvitationService::class);
+        $invitation = new AccessInvitation(['email_normalized' => $this->gmail('joexample')]);
+        try {
+            $invitations->accountFor($invitation);
+            $this->fail('Expected an ambiguous account.');
+        } catch (InvitationUnavailable $unavailable) {
+            $this->assertSame('ambiguous_account', $unavailable->getMessage());
+        }
+
+        $this->merge($first, $second)->assertCreated();
+        $this->assertTrue($invitations->accountFor($invitation)?->is($first));
     }
 
     public function test_the_preview_names_applications_both_accounts_have_used(): void

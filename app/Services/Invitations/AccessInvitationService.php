@@ -569,6 +569,9 @@ final class AccessInvitationService
 
         // None holds it: another spelling of someone's mailbox. Merged: the account that was kept.
         $account = $matches->first();
+        if ($account === null && count(User::mailboxHolders(clone $query, $invitation->email_normalized)) > 1) {
+            throw new InvitationUnavailable('ambiguous_account');
+        }
 
         return $account === null || $account->isMerged() ? User::reachedBy($query, $invitation->email_normalized) : $account;
     }
