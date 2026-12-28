@@ -130,7 +130,7 @@ final class EmailProofTest extends TestCase
         $code = (string) TwoFactorAttempt::where('token', TwoFactorAttempt::tokenIndex($token))->sole()->code;
 
         Auth::forgetGuards();
-        $this->actingAs($this->administrator())
+        $this->recentlySignedIn($this->administrator())
             ->patchJson("/api/admin/users/{$user->id}/email", ['email' => 'changed@example.test'])
             ->assertOk();
         Auth::forgetGuards();
@@ -147,7 +147,7 @@ final class EmailProofTest extends TestCase
     {
         $user = $this->person(verified: true);
 
-        $this->actingAs($this->administrator())
+        $this->recentlySignedIn($this->administrator())
             ->patchJson("/api/admin/users/{$user->id}/email", ['email' => 'changed@example.test'])
             ->assertOk();
 
@@ -195,7 +195,7 @@ final class EmailProofTest extends TestCase
         $token = Password::broker()->createToken($user);
         $formerEmail = $user->email;
 
-        $this->actingAs($this->administrator())
+        $this->recentlySignedIn($this->administrator())
             ->patchJson("/api/admin/users/{$user->id}/email", ['email' => 'changed@example.test'])
             ->assertOk();
         $this->app['auth']->guard('web')->logout();
@@ -209,7 +209,7 @@ final class EmailProofTest extends TestCase
     public function test_an_account_an_administrator_creates_is_proven_by_the_link_mailed_to_it(): void
     {
         $admin = $this->administrator();
-        $id = $this->actingAs($admin)->postJson('/api/admin/users', $this->newPerson())
+        $id = $this->recentlySignedIn($admin)->postJson('/api/admin/users', $this->newPerson())
             ->assertCreated()->assertJsonPath('email_proof_sent', true)->json('user.id');
         $person = User::query()->findOrFail($id);
         // Created unproven, so a relying application that needs proof refuses the person.
@@ -224,7 +224,7 @@ final class EmailProofTest extends TestCase
         $this->get($link)->assertOk()->assertSee('Your email address is confirmed');
 
         $this->assertNotNull($person->fresh()->email_verified_at);
-        $this->actingAs($admin)->getJson("/api/admin/users/{$id}")->assertJsonPath('user.email_verified', true);
+        $this->recentlySignedIn($admin)->getJson("/api/admin/users/{$id}")->assertJsonPath('user.email_verified', true);
         $this->identityFor($person->fresh())->assertOk()->assertJsonPath('email_verified', true);
     }
 
@@ -232,7 +232,7 @@ final class EmailProofTest extends TestCase
     {
         config(['app.url' => 'https://id.example.test']);
         $admin = $this->administrator();
-        $id = $this->actingAs($admin)->postJson('https://other.example.test/api/admin/users', $this->newPerson())->assertCreated()->json('user.id');
+        $id = $this->recentlySignedIn($admin)->postJson('https://other.example.test/api/admin/users', $this->newPerson())->assertCreated()->json('user.id');
 
         $link = $this->mailedProofLink('new-person@example.test');
         $this->assertStringStartsWith('https://id.example.test/', $link);
@@ -246,9 +246,9 @@ final class EmailProofTest extends TestCase
     public function test_a_confirmation_link_mailed_before_an_address_change_does_not_prove_the_new_address(): void
     {
         $admin = $this->administrator();
-        $id = $this->actingAs($admin)->postJson('/api/admin/users', $this->newPerson())->assertCreated()->json('user.id');
+        $id = $this->recentlySignedIn($admin)->postJson('/api/admin/users', $this->newPerson())->assertCreated()->json('user.id');
         $formerLink = $this->mailedProofLink('new-person@example.test');
-        $this->actingAs($admin)->patchJson("/api/admin/users/{$id}/email", ['email' => 'corrected@example.test'])->assertOk();
+        $this->recentlySignedIn($admin)->patchJson("/api/admin/users/{$id}/email", ['email' => 'corrected@example.test'])->assertOk();
 
         $this->signedOut()->get($formerLink)->assertForbidden()->assertDontSee('Confirm my email address');
         $this->post($formerLink)->assertForbidden();
@@ -259,7 +259,7 @@ final class EmailProofTest extends TestCase
         // Only a link mailed to the corrected address proves it.
         Mail::fake();
         $this->travel(61)->seconds();
-        $this->actingAs($admin)->postJson("/api/admin/users/{$id}/email-proof")->assertOk();
+        $this->recentlySignedIn($admin)->postJson("/api/admin/users/{$id}/email-proof")->assertOk();
         $link = $this->mailedProofLink('corrected@example.test');
         $this->identityFor($person)->assertJsonMissingPath('email_verified');
 

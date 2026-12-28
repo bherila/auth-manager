@@ -217,3 +217,29 @@ export function errorText(error: unknown): string {
 }
 
 export const passwordMinLength = Number(document.getElementById('directory-admin-mount')?.dataset.passwordMinLength);
+
+/**
+ * What the directory keeps in this tab while its administrator signs in again
+ * (docs/account-security.md#signing-in-again). Never a password.
+ */
+export interface PersonDraft {
+  userId: number;
+  email: string;
+  groups: Record<number, boolean>;
+  clients: Record<string, boolean>;
+}
+
+export interface NewPersonDraft {
+  name: string;
+  email: string;
+  enabled: boolean;
+  clientIds: string[];
+}
+
+export interface DirectoryDraft {
+  person?: PersonDraft;
+  created?: NewPersonDraft;
+}
+
+/** Set by a form while it is mounted: what it would keep now, or null when nothing is unsaved. */
+export type DraftSource<Draft> = { current: (() => Draft | null) | null };

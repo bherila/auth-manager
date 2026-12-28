@@ -178,7 +178,7 @@ class ApplicationAccessListTest extends TestCase
 
         $this->assertTrue($this->allows($existing, $clientId));
         $this->assertTrue($this->allows($this->admin, $clientId));
-        $created = (int) $this->asAdmin()->postJson('/api/admin/users', [
+        $created = (int) $this->recentlySignedIn($this->admin)->postJson('/api/admin/users', [
             'name' => 'New Person', 'email' => 'new.person@example.test', 'password' => 'correct horse battery staple', 'password_confirmation' => 'correct horse battery staple',
             'enabled' => true, 'client_ids' => [],
         ])->assertCreated()->json('user.id');
@@ -248,7 +248,7 @@ class ApplicationAccessListTest extends TestCase
         $this->assertFalse(app(OAuthClientGrantService::class)->grant((string) $person->id, $clientId, ApplicationAccessEntry::SOURCE_INVITATION));
         $this->assertFalse($this->allows($person, $clientId));
 
-        $this->asAdmin()->putJson("/api/admin/users/{$person->id}/clients/{$clientId}")->assertOk();
+        $this->recentlySignedIn($this->admin)->putJson("/api/admin/users/{$person->id}/clients/{$clientId}")->assertOk();
         $this->assertTrue($this->allows($person, $clientId));
         $this->assertDatabaseHas('application_access_entries', ['principal_key' => 'person:'.$person->id, 'effect' => 'allow', 'source' => 'administrator', 'created_by' => $this->admin->id]);
     }
@@ -258,7 +258,7 @@ class ApplicationAccessListTest extends TestCase
         [$application, $web, $mobile] = $this->application(clients: 2);
         $person = User::factory()->create(['user_role' => 'user']);
 
-        $this->asAdmin()->putJson("/api/admin/users/{$person->id}/clients/{$web}")->assertOk();
+        $this->recentlySignedIn($this->admin)->putJson("/api/admin/users/{$person->id}/clients/{$web}")->assertOk();
         $this->assertTrue($this->allows($person, $mobile));
         $token = $this->accessToken($person, $mobile);
 

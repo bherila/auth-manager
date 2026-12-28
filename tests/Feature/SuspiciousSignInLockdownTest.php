@@ -48,6 +48,20 @@ final class SuspiciousSignInLockdownTest extends TestCase
         Mail::assertSent(SuspiciousSignInNoticeMail::class, fn (SuspiciousSignInNoticeMail $mail): bool => $mail->passwordResetUrl === 'https://id.example.test/forgot-password');
     }
 
+    public function test_a_configured_reset_address_that_names_its_own_host_keeps_it_on_the_application_urls_scheme(): void
+    {
+        $this->requireLibraryEvent();
+        config([
+            'auth-manager.sign_in.password_reset' => true, 'app.url' => 'https://id.example.test',
+            'bherila-auth.password_resets.request_url' => '//accounts.example.test/forgot-password',
+        ]);
+        $attempt = $this->challenge($this->person('owner@example.test'));
+
+        $this->post($this->emailedReportUrl($attempt))->assertOk();
+
+        Mail::assertSent(SuspiciousSignInNoticeMail::class, fn (SuspiciousSignInNoticeMail $mail): bool => $mail->passwordResetUrl === 'https://accounts.example.test/forgot-password');
+    }
+
     public function test_the_emailed_report_link_signs_the_account_out_everywhere_and_tells_everyone(): void
     {
         $this->requireLibraryEvent();

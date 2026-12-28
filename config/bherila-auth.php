@@ -205,7 +205,8 @@ return [
             'intro' => 'This application is requesting access to your :app account.',
             'identity' => true,
             'trust_warning' => 'Only continue if you recognize and trust this application. You can disconnect it later.',
-            'dynamic_client_warning' => 'This application registered automatically. After approval, your browser returns to:',
+            // The sentence the agent consent page uses, so both read alike and share its translations.
+            'dynamic_client_warning' => 'This client registered itself automatically and chose its own name. Allow access only if you recognize where it sends you back:',
             'client_metadata_unverified_label' => 'Unverified application',
             'client_metadata_trusted_label' => 'Recognized application',
             'client_metadata_warning' => 'This application describes itself in a document published by :host. :app has not verified who runs it. After approval, your browser returns to:',
