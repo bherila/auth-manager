@@ -228,6 +228,21 @@ final class EmailProofTest extends TestCase
         $this->identityFor($person->fresh())->assertOk()->assertJsonPath('email_verified', true);
     }
 
+    public function test_a_confirmation_link_is_on_the_configured_application_url_and_still_proves_the_address(): void
+    {
+        config(['app.url' => 'https://id.example.test']);
+        $admin = $this->administrator();
+        $id = $this->actingAs($admin)->postJson('https://other.example.test/api/admin/users', $this->newPerson())->assertCreated()->json('user.id');
+
+        $link = $this->mailedProofLink('new-person@example.test');
+        $this->assertStringStartsWith('https://id.example.test/', $link);
+        $this->assertStringNotContainsString('other.example.test', $link);
+
+        // The signature covers the path alone, so the link holds on the address it now names.
+        $this->signedOut()->post($link)->assertRedirect();
+        $this->assertNotNull(User::query()->findOrFail($id)->email_verified_at);
+    }
+
     public function test_a_confirmation_link_mailed_before_an_address_change_does_not_prove_the_new_address(): void
     {
         $admin = $this->administrator();

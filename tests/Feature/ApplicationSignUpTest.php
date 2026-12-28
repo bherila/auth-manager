@@ -102,6 +102,19 @@ class ApplicationSignUpTest extends TestCase
         $this->assertMatchesRegularExpression('/<a\b[^>]*href="https:\/\/app\.example\.test[^"]*"[^>]*class="[^"]*\bbg-primary\b/', $joined);
     }
 
+    /** The link is opened later and elsewhere, so it goes to the configured address whichever host was asked. */
+    public function test_the_emailed_link_is_on_the_configured_application_url_whatever_host_the_request_names(): void
+    {
+        config(['app.url' => 'https://id.example.test/']);
+
+        $this->post('https://other.example.test'.self::PAGE, ['email' => 'newcomer@example.test'])->assertRedirect();
+
+        $link = Mail::sent(AccessInvitationMail::class)->sole()->link;
+        $this->assertStringStartsWith('https://id.example.test/invitations/', $link);
+        $this->assertStringNotContainsString('other.example.test', $link);
+        $this->get((string) parse_url($link, PHP_URL_PATH))->assertOk();
+    }
+
     public function test_someone_without_an_account_signs_up_through_an_emailed_link_and_is_admitted_as_a_registration(): void
     {
         $this->get(self::PAGE)->assertOk()->assertSee('Sign up for Synthetic Application')->assertSee('Email me a link');

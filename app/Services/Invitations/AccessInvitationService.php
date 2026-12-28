@@ -18,6 +18,7 @@ use BWH\AuthManager\Services\Mail\OutboundMail;
 use BWH\AuthManager\Services\OAuthClientGrantService;
 use BWH\AuthManager\Support\ApplicationInvitations;
 use BWH\AuthManager\Support\ApplicationRegistration;
+use BWH\AuthManager\Support\PublicUrl;
 use BWH\AuthManager\Support\StaticApplicationClients;
 use Carbon\CarbonInterface;
 use Illuminate\Database\QueryException;
@@ -707,9 +708,10 @@ final class AccessInvitationService
         return true;
     }
 
+    /** On the configured application URL: the link is mailed, or handed to an application to send. */
     public function link(#[SensitiveParameter] string $token): string
     {
-        return route('auth-manager.invitations.show', ['token' => $token]);
+        return PublicUrl::route('auth-manager.invitations.show', ['token' => $token]);
     }
 
     /** How long an invitation lasts: the application's own setting, or the operator's for every other one. */
