@@ -209,18 +209,19 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
 
   const isAdministrator = user.roles.includes('admin');
   const pending = stagedCount(staged);
-  useUnsavedChanges(leaving ? 0 : pending);
+  const emailChanged = email !== user.email ? 1 : 0;
+  useUnsavedChanges(leaving ? 0 : pending + emailChanged);
   useEffect(() => {
     if (!draftSource) return undefined;
     draftSource.current = () => {
-      if (email === user.email && pending === 0) return null;
+      if (emailChanged === 0 && pending === 0) return null;
       flushSync(() => setLeaving(true));
 
       return { userId: user.id, email, groups: staged.groups, clients: staged.clients };
     };
 
     return () => { draftSource.current = null; };
-  }, [draftSource, email, pending, staged, user.id, user.email]);
+  }, [draftSource, email, emailChanged, pending, staged, user.id]);
   const ids = (id: PersonTab) => tabIds(key, id);
 
   return (
