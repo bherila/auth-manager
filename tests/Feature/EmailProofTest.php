@@ -232,7 +232,7 @@ final class EmailProofTest extends TestCase
     {
         config(['app.url' => 'https://id.example.test']);
         $admin = $this->administrator();
-        $id = $this->actingAs($admin)->postJson('https://other.example.test/api/admin/users', $this->newPerson())->assertCreated()->json('user.id');
+        $id = $this->recentlySignedIn($admin)->postJson('https://other.example.test/api/admin/users', $this->newPerson())->assertCreated()->json('user.id');
 
         $link = $this->mailedProofLink('new-person@example.test');
         $this->assertStringStartsWith('https://id.example.test/', $link);

@@ -288,9 +288,6 @@ class AppServiceProvider extends ServiceProvider
         // Only presenting a credential records how the person authenticated. Login events
         // don't, because restoring a remember-me cookie fires them too.
         Event::listen(PasskeyLoginSucceeded::class, static function (PasskeyLoginSucceeded $event): void {
-            if ($event->user instanceof User) {
-                app(TypedCodeBudget::class)->restore($event->user);
-            }
             if ($event->user instanceof User && request()->hasSession()) {
                 AuthenticationContext::recordPasskey(request(), $event->user, $event->credential, $event->userVerified);
                 if ($event->userVerified) {
@@ -298,12 +295,20 @@ class AppServiceProvider extends ServiceProvider
                 }
                 app(FederationPolicy::class)->signedInLocally(request(), $event->user, SignInRule::FALLBACK_PASSKEY, $event->userVerified);
             }
-        });
-        Event::listen(TwoFactorLoginSucceeded::class, static function (TwoFactorLoginSucceeded $event): void {
+            // Last, and never able to interrupt: the evidence of this sign-in is already recorded.
             if ($event->user instanceof User) {
                 app(TypedCodeBudget::class)->restore($event->user);
             }
-            if (! $event->user instanceof User || ! request()->hasSession()) {
+        });
+        Event::listen(TwoFactorLoginSucceeded::class, static function (TwoFactorLoginSucceeded $event): void {
+            if (! $event->user instanceof User) {
+                return;
+            }
+            // Runs last, and can never interrupt: by then the evidence of this sign-in is recorded.
+            $allowance = static fn () => app(TypedCodeBudget::class)->restore($event->user);
+            if (! request()->hasSession()) {
+                $allowance();
+
                 return;
             }
 
@@ -338,6 +343,7 @@ class AppServiceProvider extends ServiceProvider
             if ($afterPassword && TrustedDevices::enabled() && request()->boolean('trust_device')) {
                 app(TrustedDevices::class)->trust(request(), $event->user);
             }
+            $allowance();
         });
 
         // Keys live under the private storage root, which the deploy excludes from its
