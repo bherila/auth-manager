@@ -225,6 +225,10 @@ return [
             'policy_notice' => 'Your current permissions still apply to every request.',
             'approve_label' => 'Authorize',
             'deny_label' => 'Cancel',
+            // Granting less than an application asked for stays off.
+            'choose_access' => false,
+            'choose_access_heading' => 'What may :client do?',
+            'everything_label' => 'Everything it asked for',
             'ungrouped_label' => 'Other permissions',
             'sensitive_notice' => 'These permissions allow sensitive actions. Only approve them if you need them.',
         ],
