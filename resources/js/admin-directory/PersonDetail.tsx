@@ -1,8 +1,8 @@
+import { tabIds, Tabs } from 'bwh-ui';
 import { ArrowLeft } from 'lucide-react';
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 
 import { type ConfirmOptions, useConfirm } from '@/components/confirm-dialog';
-import { TabList, tabIds } from '@/components/tab-list';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -213,7 +213,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
         <StatusPill user={user} />
       </div>
 
-      <TabList label={user.name} idPrefix={key} items={TABS.map((item) => item.id === 'access' && pending > 0 ? { ...item, label: t('Access (:count)', { count: pending }) } : item)}
+      <Tabs label={user.name} idPrefix={key} items={TABS.map((item) => item.id === 'access' && pending > 0 ? { ...item, label: t('Access (:count)', { count: pending }) } : item)}
         value={tab} onChange={onTab} />
 
       <div role="tabpanel" id={ids('access').panel} aria-labelledby={ids('access').tab} hidden={tab !== 'access'} className="space-y-5">
@@ -232,7 +232,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
 
                 return (
                   <li key={group.id}>
-                    <label className="pick-row flex items-start gap-2 rounded-md p-2 text-sm">
+                    <label className="ui-pick flex items-start gap-2 rounded-md p-2 text-sm">
                       <input type="checkbox" className="mt-0.5" checked={member} disabled={busy}
                         onChange={() => setStaged((current) => ({ ...current, groups: toggle(current.groups, group.id, saved) }))} />
                       <span>
@@ -276,7 +276,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
 
                 return (
                   <li key={client.id}>
-                    <label className="pick-row flex items-start gap-2 rounded-md p-2 text-sm">
+                    <label className="ui-pick flex items-start gap-2 rounded-md p-2 text-sm">
                       <input type="checkbox" className="mt-0.5" checked={granted} disabled={busy}
                         onChange={() => setStaged((current) => ({ ...current, clients: toggle(current.clients, client.id, saved) }))} />
                       <span>{client.name}{client.id in staged.clients ? <Unsaved /> : null}</span>

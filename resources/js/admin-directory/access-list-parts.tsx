@@ -81,7 +81,7 @@ export function PersonSearch({ id, label, onPick }: { id: string; label: string;
         <ul className="border-border divide-border divide-y rounded-md border text-sm">
           {matches.map((person) => (
             <li key={person.id}>
-              <button type="button" className="pick-row w-full px-3 py-1.5 text-start"
+              <button type="button" className="ui-pick w-full px-3 py-1.5 text-start"
                 onClick={() => { onPick(person); setText(''); setMatches([]); }}>
                 {person.name} <span className="text-muted-foreground">{person.email}</span>
               </button>

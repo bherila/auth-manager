@@ -4,3 +4,12 @@ virtualStoreType: global
 allowBuilds:
   # Match the verified official release artifact source; other builds stay unapproved.
   'bwh-auth@https://github.com/bherila/ui/releases/download/bwh-auth-v0.13.0/bwh-auth-0.13.0.tgz': true
+
+# bwh-ui's types use React's, which it can't reach from the shared store unless they are a peer.
+packageExtensions:
+  bwh-ui@0.3.0:
+    peerDependencies:
+      '@types/react': ^18.3.0 || ^19.0.0
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true

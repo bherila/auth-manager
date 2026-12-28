@@ -1,3 +1,5 @@
+import { Pill } from 'bwh-ui';
+
 import { t } from '@/lib/i18n';
 
 import type { DirectoryUser } from './types';
@@ -8,23 +10,9 @@ export function StatusPill({ user }: { user: Pick<DirectoryUser, 'status' | 'rol
 
   return (
     <span className="flex shrink-0 gap-1">
-      {user.roles.includes('admin') ? (
-        <span className="bg-card border-border rounded-full border px-2 py-0.5 text-[11px] font-medium">{t('Admin')}</span>
-      ) : null}
-      {user.email_bounced_at ? (
-        <span className="pill-destructive rounded-full px-2 py-0.5 text-[11px] font-semibold" data-test="admin-user-email-bounced-pill">
-          {t('Mail bounced')}
-        </span>
-      ) : null}
-      <span
-        className={
-          active
-            ? 'pill-success rounded-full px-2 py-0.5 text-[11px] font-semibold'
-            : 'pill-destructive rounded-full px-2 py-0.5 text-[11px] font-semibold'
-        }
-      >
-        {active ? t('Active') : t('Inactive')}
-      </span>
+      {user.roles.includes('admin') ? <Pill>{t('Admin')}</Pill> : null}
+      {user.email_bounced_at ? <Pill tone="alert" data-test="admin-user-email-bounced-pill">{t('Mail bounced')}</Pill> : null}
+      <Pill tone={active ? 'ok' : 'alert'}>{active ? t('Active') : t('Inactive')}</Pill>
     </span>
   );
 }

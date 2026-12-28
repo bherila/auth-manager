@@ -1,9 +1,9 @@
 import { useListSelection } from 'bwh-auth';
+import { Panel, PickList, PickRow, SearchField } from 'bwh-ui';
 import { ArrowLeft, ArrowUpRight, Plus, Trash2, UsersRound, X } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useConfirm } from '@/components/confirm-dialog';
-import { PickPanel, PickRow, SearchField } from '@/components/pick-list';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -55,15 +55,17 @@ function GroupsList({ groups, selectedId, onSelect, onNew }: {
   }, [groups, search]);
 
   return (
-    <PickPanel>
+    <Panel compact>
       <div className="flex gap-2">
-        <SearchField placeholder={t('Search groups')} value={search} onChange={(event) => setSearch(event.target.value)} />
+        <SearchField label={t('Search groups')} value={search} onChange={(event) => setSearch(event.target.value)} />
         <Button type="button" size="icon" variant="outline" aria-label={t('Create a group')} title={t('Create a group')} onClick={onNew}><Plus /></Button>
       </div>
-      <ul role="list" aria-label={t('Groups')} hidden={shown.length === 0} className="-mx-1 space-y-0.5">
-        {shown.map((group) => (
-          <li key={group.id}>
-            <PickRow id={`group-item-${group.id}`} onClick={() => onSelect(group)} selected={group.id === selectedId} data-test="admin-group">
+      {shown.length === 0 ? (
+        <p className="text-muted-foreground px-2 py-6 text-center text-sm">{groups.length === 0 ? t('No groups yet.') : t('Nothing matches.')}</p>
+      ) : (
+        <PickList label={t('Groups')} className="-mx-1">
+          {shown.map((group) => (
+            <PickRow key={group.id} id={`group-item-${group.id}`} onClick={() => onSelect(group)} selected={group.id === selectedId} data-test="admin-group">
               <span className="bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-lg" aria-hidden="true"><UsersRound className="size-4" /></span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{group.name}</span>
@@ -71,11 +73,10 @@ function GroupsList({ groups, selectedId, onSelect, onNew }: {
               </span>
               {group.auto_join ? <DefaultBadge /> : null}
             </PickRow>
-          </li>
-        ))}
-      </ul>
-      {shown.length === 0 ? <p className="text-muted-foreground px-2 py-6 text-center text-sm">{groups.length === 0 ? t('No groups yet.') : t('Nothing matches.')}</p> : null}
-    </PickPanel>
+          ))}
+        </PickList>
+      )}
+    </Panel>
   );
 }
 
@@ -320,7 +321,7 @@ function Members({ group, groups, busy, run, onError }: MembersProps) {
             className="border-border divide-border max-h-96 divide-y overflow-y-auto rounded-md border" data-test="admin-group-members">
             {members.map((member) => (
               <li key={memberKey(member)} {...selection.getOptionProps(memberKey(member))}
-                className="pick-row flex cursor-pointer items-center gap-3 px-3 py-2 text-sm">
+                className="ui-pick flex items-center gap-3 px-3 py-2 text-sm">
                 <PrincipalIcon principal={member.kind === 'group'
                   ? { kind: 'group', id: member.group.id, name: member.group.name }
                   : { kind: 'person', id: member.person.id, name: member.person.name, email: member.person.email }} />

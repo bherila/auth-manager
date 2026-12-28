@@ -1,3 +1,4 @@
+import { Panel, PickList, PickRow, SearchField, tabIds, Tabs } from 'bwh-ui';
 import { ArrowLeft, ExternalLink, Plus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -12,10 +13,8 @@ import { InviteCodes, InviteRules } from '@/admin-directory/access-list-parts';
 import type { AccessGroup, AccessListResponse, GroupsResponse } from '@/admin-directory/types';
 import { errorText } from '@/admin-directory/types';
 import { ConfirmProvider } from '@/components/confirm-dialog';
-import { TabList, tabIds } from '@/components/tab-list';
 import { useConfirmDiscard } from '@/components/use-unsaved-changes';
 import { Button } from '@/components/ui/button';
-import { PickPanel, PickRow, SearchField } from '@/components/pick-list';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 import { focusAfterRender } from '@/lib/focus';
@@ -78,9 +77,9 @@ function ApplicationsList({ applications, selectedKey, onSelect, onNew }: {
   }, [applications, search, filter]);
 
   return (
-    <PickPanel>
+    <Panel compact>
       <div className="flex gap-2">
-        <SearchField placeholder={t('Search applications')} value={search} onChange={(event) => setSearch(event.target.value)} />
+        <SearchField label={t('Search applications')} value={search} onChange={(event) => setSearch(event.target.value)} />
         <Button type="button" size="icon" variant="outline" aria-label={t('Register an application')} title={t('Register an application')} onClick={onNew}><Plus /></Button>
       </div>
       <div role="group" aria-label={t('Show')} className="flex flex-wrap gap-1">
@@ -91,10 +90,12 @@ function ApplicationsList({ applications, selectedKey, onSelect, onNew }: {
           </button>
         ))}
       </div>
-      <ul role="list" aria-label={t('Applications')} hidden={shown.length === 0} className="-mx-1 space-y-0.5">
-        {shown.map((application) => (
-          <li key={application.key}>
-            <PickRow id={`application-${application.key}`} onClick={() => onSelect(application)} selected={application.key === selectedKey}>
+      {shown.length === 0 ? (
+        <p className="text-muted-foreground px-2 py-6 text-center text-sm">{applications.length === 0 ? t('No applications are registered.') : t('Nothing matches.')}</p>
+      ) : (
+        <PickList label={t('Applications')} className="-mx-1">
+          {shown.map((application) => (
+            <PickRow key={application.key} id={`application-${application.key}`} onClick={() => onSelect(application)} selected={application.key === selectedKey}>
               <AppIcon application={application} />
               <span className="min-w-0 flex-1">
                 <span className={`block truncate text-sm font-medium ${application.enabled ? '' : 'text-muted-foreground'}`}>{application.name}</span>
@@ -106,11 +107,10 @@ function ApplicationsList({ applications, selectedKey, onSelect, onNew }: {
                 {!application.enabled ? <Badge tone="warning">{t('Disabled')}</Badge> : null}
               </span>
             </PickRow>
-          </li>
-        ))}
-      </ul>
-      {shown.length === 0 ? <p className="text-muted-foreground px-2 py-6 text-center text-sm">{applications.length === 0 ? t('No applications are registered.') : t('Nothing matches.')}</p> : null}
-    </PickPanel>
+          ))}
+        </PickList>
+      )}
+    </Panel>
   );
 }
 
@@ -190,7 +190,7 @@ function ApplicationDetail({ application, registry, groups, tab, onTab, onBack, 
         </div>
       </header>
 
-      <TabList label={application.name} idPrefix="app" items={TABS} value={tab} onChange={onTab} />
+      <Tabs label={application.name} idPrefix="app" items={TABS} value={tab} onChange={onTab} />
 
       <div role="tabpanel" id={tabIds('app', tab).panel} aria-labelledby={tabIds('app', tab).tab}>
         {tab === 'registration' ? (
