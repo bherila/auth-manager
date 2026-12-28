@@ -367,7 +367,7 @@ The settings are in `config/application-invitations.php` under `verification`.
 
 Accepting marks the invitation used and gives that account a person allow entry (source
 `invitation`) on the application's [access list](application-access-lists.md), which covers every
-client of the application. Nothing else: no roles, no provider permissions, and a deny on the list
+client of the application. Nothing else, unless an administrator chose groups (below): no roles, no provider permissions, and a deny on the list
 still wins. The provider makes no call to the
 application.
 
@@ -376,6 +376,11 @@ the application is no longer listed for invitations, its registry entry is disab
 requesting client is no longer one of its sign-in clients.
 
 The provider's own access pages neither list nor manage these invitations.
+
+**Access groups.** A provider administrator can choose [access groups](access-groups.md#joining-by-invitation)
+for the invited person while the invitation is pending, and the person joins them on acceptance. That is
+the administrator's authority, not the application's: a request that names groups is refused, no answer
+mentions them, resending keeps them, and a new invitation for the same address starts with none.
 
 ## Enabling
 
