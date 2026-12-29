@@ -7,7 +7,7 @@
     @isset($plan)
         <section class="space-y-4 rounded border p-5">
             <h2 class="text-lg font-semibold">{{ $remove ? __('Remove sign-in grant?') : __('Add sign-in grant?') }}</h2>
-            <p class="break-words font-medium"><bdi>{{ $plan['label'] }}</bdi></p>
+            <p class="wrap-anywhere font-medium"><bdi>{{ $plan['label'] }}</bdi></p>
             <p>{{ $plan['impact'] }}</p>
             <form method="post" action="{{ route('auth-manager.applications.access.sign-in.apply', $application->key) }}" class="flex flex-wrap items-center gap-4">
                 @csrf
@@ -20,16 +20,16 @@
         <x-sign-in-again-bar :href="$signInAgain['href']" :upstream="$signInAgain['upstream']" :title="__('Sign in again to change access to :application', ['application' => $application->name])" />
     @else
         @if(session('sign_in_saved'))
-            <p role="status" class="break-words rounded border p-3">{{ __('Saved.') }} {{ session('sign_in_saved') }}</p>
+            <p role="status" class="wrap-anywhere rounded border p-3">{{ __('Saved.') }} {{ session('sign_in_saved') }}</p>
         @endif
         @if($errors->any())<p role="alert" class="rounded border p-3">{{ $errors->first() }}</p>@endif
         <p>{{ __('Manage sign-in for this application only. Removing a grant leaves other grants and group memberships in place.') }}</p>
         @php($preview = route('auth-manager.applications.access.sign-in.preview', $application->key))
         <section class="space-y-4 rounded border p-4">
             <h2 class="text-lg font-semibold">{{ __('People with direct access') }}</h2>
-            <form method="post" action="{{ $preview }}" class="flex flex-wrap items-end gap-3">
+            <form method="post" action="{{ $preview }}" class="flex flex-col gap-3 sm:flex-row sm:items-end">
                 @csrf
-                <label class="min-w-0 flex-1">{{ __('Existing account email') }}
+                <label class="min-w-0 sm:flex-1">{{ __('Existing account email') }}
                     <input name="email" type="email" maxlength="254" required autocomplete="off" class="mt-1 block w-full rounded border bg-transparent px-3 py-2">
                 </label>
                 <button class="rounded border px-3 py-2">{{ __('Review access') }}</button>
@@ -50,9 +50,9 @@
             <section class="space-y-4 rounded border p-4">
                 <h2 class="text-lg font-semibold">{{ __('Groups') }}</h2>
                 @if($available->isNotEmpty())
-                    <form method="post" action="{{ $preview }}" class="flex flex-wrap items-end gap-3">
+                    <form method="post" action="{{ $preview }}" class="flex flex-col gap-3 sm:flex-row sm:items-end">
                         @csrf
-                        <label class="min-w-0 flex-1">{{ __('Add group') }}
+                        <label class="min-w-0 sm:flex-1">{{ __('Add group') }}
                             <select name="group_id" required class="mt-1 block w-full rounded border bg-transparent px-3 py-2">
                                 @foreach($available as $group)<option value="{{ $group->id }}">{{ $group->name }}</option>@endforeach
                             </select>

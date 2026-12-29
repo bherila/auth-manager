@@ -18,14 +18,10 @@ final class ManagedSignIns
     /** @return Collection<int,RegisteredApplication> */
     public function applications(User $actor): Collection
     {
-        $ids = Entry::query()->where('verb', Entry::VERB_MANAGE_SIGN_IN)
-            ->where('effect', Entry::EFFECT_ALLOW)->distinct()->pluck('registered_application_id');
-        if ($ids->isEmpty()) {
-            return collect();
-        }
+        $ids = $this->lists->signInManagementIds($actor);
 
-        return RegisteredApplication::query()->whereKey($ids->all())->where('enabled', true)->orderBy('name')->get()
-            ->filter(fn (RegisteredApplication $app): bool => $this->allows($actor, $app));
+        return $ids === [] ? collect() : RegisteredApplication::query()
+            ->whereKey($ids)->where('enabled', true)->orderBy('name')->get();
     }
 
     private function allows(User $actor, RegisteredApplication $app): bool
@@ -70,7 +66,8 @@ final class ManagedSignIns
         return compact('people', 'groups');
     }
 
-    /** @param Collection<int,Entry> $entries
+    /**
+     * @param  Collection<int,Entry>  $entries
      * @return array<int,true>
      */
     private function subjects(Collection $entries): array
@@ -85,7 +82,7 @@ final class ManagedSignIns
     public function page(User $actor, RegisteredApplication $app): array
     {
         $users = User::query()->get(['id', 'user_role', 'disabled_at', 'merged_into_id', 'is_test_login']);
-        ['people' => $people,'groups' => $groups] = $this->eligible($app, $actor, $users);
+        ['people' => $people, 'groups' => $groups] = $this->eligible($app, $actor, $users);
         $entries = Entry::query()->where('registered_application_id', $app->id)->where('verb', Entry::VERB_ACCESS);
         $existing = (clone $entries)->where('principal', Entry::PRINCIPAL_GROUP)->pluck('access_group_id');
         $direct = $entries->where('effect', Entry::EFFECT_ALLOW)->where('principal', Entry::PRINCIPAL_PERSON)
@@ -112,7 +109,7 @@ final class ManagedSignIns
      */
     public function plan(User $actor, RegisteredApplication $app, Collection $users, array $input): array
     {
-        ['people' => $people,'groups' => $groups] = $this->eligible($app, $actor, $users);
+        ['people' => $people, 'groups' => $groups] = $this->eligible($app, $actor, $users);
         $entries = Entry::query()->where('registered_application_id', $app->id)
             ->where('verb', Entry::VERB_ACCESS)->orderBy('id')->lockForUpdate()->get();
         $entry = null;

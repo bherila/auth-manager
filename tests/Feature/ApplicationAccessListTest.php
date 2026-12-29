@@ -545,6 +545,46 @@ class ApplicationAccessListTest extends TestCase
         return $manager;
     }
 
+    public function test_sign_in_manager_directory_requires_both_verbs_and_respects_nested_groups_and_denies(): void
+    {
+        $this->withoutVite();
+        config(['delegated-access.enabled' => false]);
+        [$app] = $this->application();
+        [$other] = $this->application();
+        $person = User::factory()->create(['user_role' => 'user']);
+        $parent = $this->group('Hosts');
+        $child = $this->group('Team', [$person]);
+        $this->asAdmin()->putJson("/api/admin/groups/$parent/groups/$child")->assertOk();
+        $allow = ['principal' => 'group', 'group_id' => $parent, 'effect' => 'allow'];
+        $this->entry($app, $allow + ['verb' => 'manage_sign_in']);
+        $this->entry($other, $allow + ['verb' => 'manage']);
+        $this->entry($other, $allow);
+        $this->actingAs($person)->get('/applications/manage')->assertNotFound();
+        $this->entry($app, $allow);
+        $this->actingAs($person)->get('/applications/manage')->assertOk()
+            ->assertSee("/applications/$app->key/access/sign-in")->assertDontSee("/applications/$other->key/access/sign-in");
+        $this->entry($app, ['principal' => 'person', 'subject' => $person->id, 'effect' => 'deny']);
+        $this->actingAs($person)->get('/applications/manage')->assertNotFound();
+        $this->get("/applications/$app->key/access/sign-in")->assertNotFound();
+    }
+
+    public function test_sign_in_manager_reviews_expire_and_cannot_substitute_another_person(): void
+    {
+        [$app,$client] = $this->application();
+        $actor = $this->signInManager($app);
+        $guest = User::factory()->create();
+        $other = User::factory()->unverified()->create();
+        $url = "/applications/$app->key/access/sign-in";
+        $this->recentlySignedIn($actor)->post("$url/preview", ['email' => $other->email])->assertSessionHasErrors('access');
+        $preview = $this->post("$url/preview", ['email' => $guest->email])->assertOk();
+        $this->post("$url/apply", ['confirmation' => $preview->viewData('token'), 'email' => $other->email])->assertConflict();
+        $preview = $this->post("$url/preview", ['email' => $guest->email])->assertOk();
+        $this->travel(6)->minutes();
+        $this->recentlySignedIn($actor)->post("$url/apply", ['confirmation' => $preview->viewData('token')])->assertConflict();
+        $this->assertFalse($this->allows($other, $client));
+        $this->assertFalse($this->allows($guest, $client));
+    }
+
     public function test_sign_in_managers_share_a_list_and_only_the_last_grant_removal_revokes_tokens(): void
     {
         config(['delegated-access.enabled' => false, 'application-registry.launch_enabled' => false]);
