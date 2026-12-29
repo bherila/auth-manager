@@ -26,7 +26,7 @@ type Permissions = { principal: Principal } & Record<Verb, Effect>;
 
 /** A principal with no entry for any verb. */
 function unlisted(principal: Principal): Permissions {
-  return { principal, access: null, invite: null, view: null, manage: null, directory: null, invite_roles: null };
+  return { principal, access: null, invite: null, view: null, manage: null, directory: null, invite_roles: null, manage_sign_in: null, offer_group: null };
 }
 
 function isUnlisted(permissions: Permissions): boolean {
@@ -111,7 +111,7 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
     const add = (entry: AccessEntry, verb: Verb): void => {
       const principal = entryPrincipal(entry);
       const key = principalKey(principal);
-      rows[key] ??= { ...unlisted(principal), ids: { access: null, invite: null, view: null, manage: null, directory: null, invite_roles: null } };
+      rows[key] ??= { ...unlisted(principal), ids: { access: null, invite: null, view: null, manage: null, directory: null, invite_roles: null, manage_sign_in: null, offer_group: null } };
       rows[key][verb] = entry.effect;
       rows[key].ids[verb] = entry.id;
     };
@@ -252,9 +252,10 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
 
   const allEntries = [...list.entries, ...list.invite.entries, ...(list.administration?.entries ?? [])];
   // Advanced permissions show when asked for, or when the selected principal already has one.
-  const shownVerbs = selected === null ? [] : VERBS.filter((info) => !info.advanced || advanced || selected[info.verb] !== null);
-  const hiddenAdvanced = selected !== null && VERBS.some((info) => info.advanced && !shownVerbs.includes(info));
-  const administers = (row: Permissions): Effect => row.manage ?? row.view ?? row.directory ?? row.invite_roles;
+  const availableVerbs = VERBS.filter(({ verb }) => verb !== 'offer_group' || selected?.principal.kind === 'group');
+  const shownVerbs = selected === null ? [] : availableVerbs.filter((info) => !info.advanced || advanced || selected[info.verb] !== null);
+  const hiddenAdvanced = selected !== null && shownVerbs.length < availableVerbs.length;
+  const administers = (row: Permissions): Effect => row.manage ?? row.view ?? row.directory ?? row.invite_roles ?? row.manage_sign_in;
 
   return (
     <div className="space-y-6" data-test="admin-access-list">
@@ -386,7 +387,7 @@ export function SecurityTab({ application, list, groups, base, onList, onReload,
           </table>
           {hiddenAdvanced || advanced ? (
             <button type="button" className="text-ui-title text-xs hover:underline" aria-expanded={advanced} onClick={() => setAdvanced((value) => !value)}>
-              {advanced ? t('Hide advanced permissions') : t('Show advanced permissions: View access, Browse people, Invite with roles')}
+              {advanced ? t('Hide advanced permissions') : t('Show advanced permissions')}
             </button>
           ) : null}
           {!list.invite.in_force ? (

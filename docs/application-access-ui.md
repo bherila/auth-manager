@@ -1,6 +1,44 @@
 # Central application access controls
 
-The application-access pages build on the trusted registry and signed delegated
+## Manage sign-in access
+
+A provider administrator opens **Applications → Security**, selects a person or group,
+and checks **Sign in** and **Show advanced permissions → Manage sign-in access**.
+Apply the changes. To let managers add or remove a particular group, select it and
+allow **Make group available**. Withdrawing that permission leaves existing grants
+intact. No consumer integration or change to the launch settings is needed.
+
+A manager chooses **Application access → Manage sign-in access** and the application.
+After a recent sign-in they can review direct grants, enter an existing account's
+exact verified email, or choose an approved group. Exact lookup is rate limited and
+can confirm eligibility for the address supplied. No directory search or membership
+list is available. Invitations still follow the existing invitation rules.
+
+- The boundary is the entire registered application and its mapped clients. For one
+  event or workspace in a shared application, use its own membership controls.
+  The provider has no knowledge of roles stored only in that application.
+- Managers share the same list. This permission cannot change identities, memberships,
+  roles, invitations, blocks, built-ins, the manager's own access or another delegate's
+  access. Only active ordinary users are eligible. A group containing any protected
+  person, even indirectly, requires a provider administrator. Group grants also cover
+  future members. Provider administrators control group membership.
+- Review shows the effect, including nested members. Removing a grant deletes only
+  that allow. A person with another grant can still sign in. Only provider
+  administrators can block them. Review again if the five-minute confirmation expires,
+  another preview replaces it or the affected people change.
+- Confirmation rechecks permission and impact under the directory lock. The ordinary
+  access-list audit records the acting user. Losing the last grant revokes tokens
+  for that application's clients. Existing consumer sessions depend on when the
+  consumer checks access again. Verify session rechecks before relying on prompt removal.
+
+To test the setup, give an ordinary synthetic account both direct and group access.
+Remove its direct entry and check the group is named before and after confirmation.
+Remove the group's grant and verify only the affected application loses access.
+Remove the manager's permission and confirm an outstanding review can no longer be applied.
+
+## Application-owned accounts and roles
+
+The application account pages build on the trusted registry and signed delegated
 transport. They remain unavailable until their integration is configured.
 Enable registry launch navigation and delegated access only after reviewing
 each instance's registered applications and configured API endpoints. Keep

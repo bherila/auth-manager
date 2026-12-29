@@ -534,6 +534,158 @@ class ApplicationAccessListTest extends TestCase
         $this->artisan('migrate', ['--database' => 'list-copy-target', '--force' => true])->assertSuccessful()->run();
     }
 
+    private function signInManager(RegisteredApplication $app): User
+    {
+        $this->withoutVite();
+        $manager = User::factory()->create(['user_role' => 'user']);
+        foreach (['access', 'manage_sign_in'] as $verb) {
+            $this->entry($app, ['principal' => 'person', 'subject' => $manager->id, 'effect' => 'allow', 'verb' => $verb]);
+        }
+
+        return $manager;
+    }
+
+    public function test_sign_in_manager_directory_requires_both_verbs_and_respects_nested_groups_and_denies(): void
+    {
+        $this->withoutVite();
+        config(['delegated-access.enabled' => false]);
+        [$app] = $this->application();
+        [$other] = $this->application();
+        $person = User::factory()->create(['user_role' => 'user']);
+        $parent = $this->group('Hosts');
+        $child = $this->group('Team', [$person]);
+        $this->asAdmin()->putJson("/api/admin/groups/$parent/groups/$child")->assertOk();
+        $allow = ['principal' => 'group', 'group_id' => $parent, 'effect' => 'allow'];
+        $this->entry($app, $allow + ['verb' => 'manage_sign_in']);
+        $this->entry($other, $allow + ['verb' => 'manage']);
+        $this->entry($other, $allow);
+        $this->actingAs($person)->get('/applications/manage')->assertNotFound();
+        $this->entry($app, $allow);
+        $this->actingAs($person)->get('/applications/manage')->assertOk()
+            ->assertSee("/applications/$app->key/access/sign-in")->assertDontSee("/applications/$other->key/access/sign-in");
+        $this->entry($app, ['principal' => 'person', 'subject' => $person->id, 'effect' => 'deny']);
+        $this->actingAs($person)->get('/applications/manage')->assertNotFound();
+        $this->get("/applications/$app->key/access/sign-in")->assertNotFound();
+    }
+
+    public function test_sign_in_manager_reviews_expire_and_cannot_substitute_another_person(): void
+    {
+        [$app,$client] = $this->application();
+        $actor = $this->signInManager($app);
+        $guest = User::factory()->create();
+        $other = User::factory()->unverified()->create();
+        $url = "/applications/$app->key/access/sign-in";
+        $this->recentlySignedIn($actor)->post("$url/preview", ['email' => $other->email])->assertSessionHasErrors('access');
+        $preview = $this->post("$url/preview", ['email' => $guest->email])->assertOk();
+        $this->post("$url/apply", ['confirmation' => $preview->viewData('token'), 'email' => $other->email])->assertConflict();
+        $preview = $this->post("$url/preview", ['email' => $guest->email])->assertOk();
+        $this->travel(6)->minutes();
+        $this->recentlySignedIn($actor)->post("$url/apply", ['confirmation' => $preview->viewData('token')])->assertConflict();
+        $this->assertFalse($this->allows($other, $client));
+        $this->assertFalse($this->allows($guest, $client));
+    }
+
+    public function test_sign_in_managers_share_a_list_and_only_the_last_grant_removal_revokes_tokens(): void
+    {
+        config(['delegated-access.enabled' => false, 'application-registry.launch_enabled' => false]);
+        [$app,$client] = $this->application();
+        [$other,$elsewhere] = $this->application();
+        $manager = $this->signInManager($app);
+        $second = $this->signInManager($app);
+        $guest = User::factory()->create();
+        $this->entry($other, ['principal' => 'person', 'subject' => $guest->id, 'effect' => 'allow']);
+        $group = $this->group('Family', [$guest]);
+        $this->entry($app, ['principal' => 'group', 'group_id' => $group, 'effect' => 'allow', 'verb' => 'offer_group']);
+        $url = "/applications/{$app->key}/access/sign-in";
+        $this->recentlySignedIn($manager)->get('/applications/manage')->assertOk()->assertSee($url)->assertDontSee($other->key);
+        $this->get($url)->assertOk()->assertSee('Family')->assertDontSee($guest->email)->assertDontSee($second->email);
+        $preview = $this->post("$url/preview", ['email' => strtoupper($guest->email)])->assertOk()->assertSee($guest->email);
+        $this->assertFalse($this->allows($guest, $client));
+        $confirm = ['confirmation' => $preview->viewData('token')];
+        $this->post("$url/apply", $confirm)->assertRedirect($url);
+        $this->post("$url/apply", $confirm)->assertConflict();
+        $this->assertTrue($this->allows($guest, $client));
+        $this->assertDatabaseHas('auth_audit_log', ['event' => AccessListAdministration::EVENT_ENTRY_SET, 'acting_user_id' => $manager->id, 'auth_method' => 'sign_in_manager']);
+        $this->assertDatabaseHas('application_admissions', ['registered_application_id' => $app->id, 'subject' => $guest->id, 'source' => 'sign_in_manager']);
+        $token = $this->accessToken($guest, $client);
+        $unrelated = $this->accessToken($guest, $elsewhere);
+
+        $preview = $this->post("$url/preview", ['group_id' => $group])->assertOk()->assertSee('Already allowed: 1');
+        $this->post("$url/apply", ['confirmation' => $preview->viewData('token')])->assertRedirect($url);
+        $this->recentlySignedIn($second)->get($url)->assertOk()->assertSee($guest->email);
+        $direct = $app->accessEntries()->where('subject', $guest->id)->sole();
+        $preview = $this->post("$url/preview", ['entry_id' => $direct->id])->assertOk()->assertSee('Still has access through Family.');
+        $this->post("$url/apply", ['confirmation' => $preview->viewData('token')])->assertRedirect($url);
+        $this->get($url)->assertSee('Still has access through Family.');
+        $this->assertDatabaseHas('oauth_access_tokens', ['id' => $token, 'revoked' => false]);
+        $this->assertDatabaseHas('auth_audit_log', ['event' => AccessListAdministration::EVENT_ENTRY_REMOVED, 'acting_user_id' => $second->id, 'auth_method' => 'sign_in_manager']);
+        $groupGrant = $app->accessEntries()->where('access_group_id', $group)->where('verb', 'access')->sole();
+        $preview = $this->post("$url/preview", ['entry_id' => $groupGrant->id])->assertOk()->assertSee('Losing access: 1');
+        $this->post("$url/apply", ['confirmation' => $preview->viewData('token')])->assertRedirect($url);
+        $this->assertFalse($this->allows($guest, $client));
+        $this->assertDatabaseHas('oauth_access_tokens', ['id' => $token, 'revoked' => true]);
+        $this->assertDatabaseHas('oauth_access_tokens', ['id' => $unrelated, 'revoked' => false]);
+        $this->assertDatabaseHas('access_group_members', ['subject' => $guest->id, 'access_group_id' => $group]);
+    }
+
+    public function test_sign_in_managers_cannot_change_blocks_roles_other_apps_or_protected_people_even_indirectly(): void
+    {
+        [$app] = $this->application();
+        [$other] = $this->application();
+        $actor = $this->signInManager($app);
+        $peer = $this->signInManager($app);
+        $guest = User::factory()->create();
+        $this->entry($other, ['principal' => 'person', 'subject' => $guest->id, 'effect' => 'allow']);
+        $this->entry($app, ['principal' => 'person', 'subject' => $guest->id, 'effect' => 'deny']);
+        $this->entry($app, ['principal' => 'administrators', 'effect' => 'allow']);
+        $group = $this->group('Family');
+        $child = $this->group('Private', [$this->admin]);
+        $this->asAdmin()->putJson("/api/admin/groups/$group/groups/$child")->assertOk();
+        $this->entry($app, ['principal' => 'group', 'group_id' => $group, 'effect' => 'allow', 'verb' => 'offer_group']);
+        $this->entry($app, ['principal' => 'group', 'group_id' => $group, 'effect' => 'allow']);
+        $url = "/applications/{$app->key}/access/sign-in";
+        $this->recentlySignedIn($actor)->get($url)->assertOk()->assertDontSee('Family')->assertDontSee('Private')->assertDontSee($guest->email);
+        $this->get("/applications/{$other->key}/access/sign-in")->assertNotFound();
+        $this->post("$url/preview", ['email' => $guest->email, 'effect' => 'deny'])->assertStatus(422);
+        foreach ([$this->admin, $actor, $peer, $guest] as $target) {
+            $this->post("$url/preview", ['email' => $target->email])->assertSessionHasErrors('access');
+        }
+        $this->post("$url/preview", ['group_id' => $child])->assertSessionHasErrors('access');
+        foreach (ApplicationAccessEntry::all() as $entry) {
+            $this->post("$url/preview", ['entry_id' => $entry->id])->assertSessionHasErrors('access');
+        }
+        $this->assertTrue($this->admin->refresh()->hasRole('admin'));
+    }
+
+    public function test_sign_in_managers_need_current_authority_and_the_same_members_even_when_the_count_matches(): void
+    {
+        [$app,$client] = $this->application();
+        $actor = $this->signInManager($app);
+        $guest = User::factory()->create();
+        $other = User::factory()->create();
+        $group = $this->group('Family', [$guest]);
+        $this->entry($app, ['principal' => 'group', 'group_id' => $group, 'effect' => 'allow', 'verb' => 'offer_group']);
+        $url = "/applications/{$app->key}/access/sign-in";
+        $this->actingAs($actor)->get($url)->assertSee('Sign in again')->assertDontSee('Family');
+        $this->post("$url/preview", ['group_id' => $group])->assertForbidden();
+        $preview = $this->recentlySignedIn($actor)->post("$url/preview", ['group_id' => $group])->assertOk();
+        $this->asAdmin()->deleteJson("/api/admin/groups/$group/members/$guest->id")->assertOk();
+        $this->asAdmin()->putJson("/api/admin/groups/$group/members/$other->id")->assertOk();
+        $this->recentlySignedIn($actor)->post("$url/apply", ['confirmation' => $preview->viewData('token')])->assertConflict();
+        $this->assertFalse($this->allows($other, $client));
+
+        $preview = $this->post("$url/preview", ['email' => $guest->email])->assertOk();
+        $guest->forceFill(['user_role' => 'admin'])->save();
+        $this->post("$url/apply", ['confirmation' => $preview->viewData('token')])->assertNotFound();
+        $this->assertFalse($this->allows($guest, $client));
+
+        $preview = $this->post("$url/preview", ['email' => $other->email])->assertOk();
+        $this->entry($app, ['principal' => 'person', 'subject' => $actor->id, 'verb' => 'manage_sign_in', 'effect' => 'deny']);
+        $this->recentlySignedIn($actor)->post("$url/apply", ['confirmation' => $preview->viewData('token')])->assertNotFound();
+        $this->get($url)->assertNotFound();
+        $this->assertFalse($this->allows($other, $client));
+    }
+
     /**
      * A registered application, governed by its access list. `$legacy` leaves it as an older
      * directory had it: not yet upgraded, so `LegacyAccessUpgrade` still moves its grants.
