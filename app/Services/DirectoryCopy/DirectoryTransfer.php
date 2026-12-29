@@ -576,7 +576,7 @@ final class DirectoryTransfer
         $principal = $row['principal'];
         $valid = in_array($row['verb'], ApplicationAccessEntry::VERBS, true)
             && in_array($principal, ApplicationAccessEntry::PRINCIPALS, true)
-            && ApplicationAccessEntry::principalMayHold($principal, $row['verb'])
+            && ApplicationAccessEntry::principalMayHold($principal, $row['verb'], $row['effect'])
             && in_array($row['effect'], ApplicationAccessEntry::EFFECTS, true)
             && in_array($row['source'], ApplicationAccessEntry::SOURCES, true)
             && ($principal === ApplicationAccessEntry::PRINCIPAL_GROUP) === ($row['access_group_id'] !== null)

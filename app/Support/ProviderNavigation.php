@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Support;
 
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessLists\ManagedSignIns;
 use BWH\AuthManager\Services\Mail\MailAttention;
 use Illuminate\Http\Request;
 
@@ -39,7 +40,7 @@ final class ProviderNavigation
             $this->item($request, 'home', __('Your applications'), 'auth-manager.applications', 'layout-grid', ['auth-manager.applications', 'auth-manager.home']),
             $this->item($request, 'account', __('Account and security'), 'auth-manager.settings.account', 'circle-user', ['auth-manager.settings.*', 'auth-manager.api-tokens.*', 'auth-manager.agents.connections']),
         ];
-        if (config('delegated-access.enabled') && config('application-registry.launch_enabled')) {
+        if ((config('delegated-access.enabled') && config('application-registry.launch_enabled')) || app(ManagedSignIns::class)->applications($user)->isNotEmpty()) {
             $you[] = $this->item($request, 'application-access', __('Application access'), 'auth-manager.applications.manage', 'key-round', ['auth-manager.applications.manage', 'auth-manager.applications.access*']);
         }
         $sections = [['label' => __('You'), 'items' => $you]];

@@ -161,6 +161,9 @@ operator runbook for connecting an application: choosing a shared or dedicated
 instance, registering its OAuth client, granting users, the application registry,
 delegated access on both sides, verification, and rollback.
 
+A provider administrator can [delegate sign-in for one application](docs/application-access-ui.md#manage-sign-in-access)
+to organizers from **Applications → Security**. This works independently of the application's role integration.
+
 Where delegated access is configured, people change an application's own roles from the
 provider's [application access pages](docs/application-access-ui.md), which reach the
 application over the signed [delegated access transport](docs/delegated-access-transport.md).

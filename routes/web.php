@@ -31,6 +31,7 @@ use BWH\AuthManager\Http\Controllers\LinkedIdentityController;
 use BWH\AuthManager\Http\Controllers\LocaleController;
 use BWH\AuthManager\Http\Controllers\LoginController;
 use BWH\AuthManager\Http\Controllers\MailDeliveryController;
+use BWH\AuthManager\Http\Controllers\ManagedSignInController;
 use BWH\AuthManager\Http\Controllers\ManagementController;
 use BWH\AuthManager\Http\Controllers\OAuthUserController;
 use BWH\AuthManager\Http\Controllers\PasskeyOfferController;
@@ -282,6 +283,9 @@ Route::get('/applications/manage', [ApplicationAccessController::class, 'directo
 
 Route::middleware([Authenticate::class, RequireActiveUser::class, ApplicationAccessResponse::class, 'throttle:auth-manager.access-writes'])
     ->prefix('/applications/{application}/access')->group(function (): void {
+        Route::get('/sign-in', [ManagedSignInController::class, 'index'])->name('applications.access.sign-in');
+        Route::post('/sign-in/preview', [ManagedSignInController::class, 'preview'])->middleware('throttle:auth-manager.sign-in-preview')->name('applications.access.sign-in.preview');
+        Route::post('/sign-in/apply', [ManagedSignInController::class, 'apply'])->name('applications.access.sign-in.apply');
         Route::get('/', [ApplicationAccessController::class, 'index'])->name('applications.access');
         Route::post('/browse', [ApplicationAccessController::class, 'browse'])->name('applications.access.browse');
         Route::post('/update', [ApplicationAccessController::class, 'update'])->name('applications.access.update');

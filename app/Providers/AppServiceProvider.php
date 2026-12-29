@@ -184,6 +184,7 @@ class AppServiceProvider extends ServiceProvider
             ? Limit::none()
             : Limit::perMinute(300)->by('admin-writes:'.$person($request)));
         // An application's access pages: plain forms, answered on the page they came from.
+        RateLimiter::for('auth-manager.sign-in-preview', static fn (Request $request): Limit => Limit::perMinute(15)->by('sign-in-preview:'.$person($request)));
         RateLimiter::for('auth-manager.access-writes', static fn (Request $request): Limit => $request->isMethodSafe()
             ? Limit::none()
             : Limit::perMinute(120)->by('access-writes:'.$person($request))->response(

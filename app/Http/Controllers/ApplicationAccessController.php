@@ -9,6 +9,7 @@ use BWH\AuthManager\Models\AccessGroup;
 use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessLists\ManagedSignIns;
 use BWH\AuthManager\Services\DelegatedAccess\DelegatedAccessTransport;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
@@ -43,10 +44,12 @@ class ApplicationAccessController extends Controller
 
     public function directory(Request $request, RelyingApplications $applications, DelegatedAccessApplications $delegated): View
     {
-        abort_unless(config('delegated-access.enabled') && config('application-registry.launch_enabled'), 404);
+        $integrations = config('delegated-access.enabled') && config('application-registry.launch_enabled');
+        $signInApplications = app(ManagedSignIns::class)->applications($request->user());
+        abort_unless($integrations || $signInApplications->isNotEmpty(), 404);
 
         // A malformed application map lists nothing: the page's existing no-integrations state.
-        return view('applications.manage', ['applications' => $delegated->malformed() ? [] : array_values(array_filter(
+        return view('applications.manage', ['signInApplications' => $signInApplications, 'applications' => ! $integrations || $delegated->malformed() ? [] : array_values(array_filter(
             $applications->forSubject((string) $request->user()->getAuthIdentifier()),
             fn (array $application): bool => $delegated->find($application['key']) !== null
                 && $this->permissions->canView($request->user(), $application['key']),

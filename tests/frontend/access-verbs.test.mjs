@@ -4,7 +4,7 @@ import test from 'node:test';
 import { administrationSummary, isAdministrationVerb, mayHold, VERBS, verbLabel } from '../../resources/js/admin-applications/verbs.ts';
 
 test('administration is never given to Everyone or Authenticated Users', () => {
-  for (const verb of ['view', 'manage', 'directory', 'invite_roles']) {
+  for (const verb of ['view', 'manage', 'directory', 'invite_roles', 'manage_sign_in']) {
     assert.equal(isAdministrationVerb(verb), true);
     for (const effect of ['allow', 'deny']) {
       assert.equal(mayHold('everyone', verb, effect), false);
@@ -37,4 +37,12 @@ test('the summary counts browsing and inviting only with Administer', () => {
   assert.equal(administrationSummary(['view', 'directory']), 'Views its access pages.');
   assert.equal(administrationSummary(['manage']), 'Administers it from its access pages.');
   assert.equal(administrationSummary(['manage', 'directory', 'invite_roles']), 'Administers it, browses people and invites with roles from its access pages.');
+});
+
+test('offering a group gives its members no administration permission', () => {
+  assert.equal(mayHold('person', 'offer_group', 'allow'), false);
+  assert.equal(mayHold('group', 'offer_group', 'deny'), false);
+  assert.equal(mayHold('group', 'offer_group', 'allow'), true);
+  assert.equal(isAdministrationVerb('offer_group'), false);
+  assert.equal(administrationSummary(['manage_sign_in']), 'Manages sign-in access.');
 });

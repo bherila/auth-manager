@@ -4,6 +4,8 @@ namespace BWH\AuthManager\Services\AccessLists;
 
 use BWH\Auth\Models\AuthAuditLog;
 use BWH\Auth\Support\ClientIp;
+use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
+use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
 use BWH\AuthManager\Models\AccessGroup;
 use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\ApplicationInviteAllowance;
@@ -81,6 +83,38 @@ class AccessListAdministration
             abort_unless((int) $entry->registered_application_id === (int) $application->getKey(), 404);
 
             return $this->deleteEntry($request, $actor, $application, $entry);
+        }, 3);
+    }
+
+    /**
+     * A sign-in manager can only add an absent allow or remove one specific allow.
+     * Preview and confirmation resolve the target again under the same locks.
+     *
+     * @param  array{email?:string,group_id?:int,entry_id?:int}  $input
+     * @return array{label:string,impact:string,revision:string}
+     */
+    public function manageSignIn(Request $request, User $actor, string $key, array $input, ?string $expected = null): array
+    {
+        return DB::transaction(function () use ($request, $actor, $key, $input, $expected): array {
+            $users = $this->administrators->lockDirectory();
+            $manager = $this->administrators->target($users, $actor);
+            abort_unless($request->session()->get(EnsureCredentialVersion::SESSION_KEY) === (int) $manager->credential_version, 409);
+            abort_unless(RequireRecentPasskeyAuthentication::applicationAccessUntil($request, $manager) !== null, 403);
+            $policy = app(ManagedSignIns::class);
+            $application = $policy->application($manager, $key);
+            $plan = $policy->plan($manager, $application, $users, $input);
+            if ($expected !== null) {
+                abort_unless(hash_equals($expected, $plan['revision']), 409);
+                if ($plan['entry'] !== null) {
+                    $this->deleteEntry($request, $manager, $application, $plan['entry']);
+                } else {
+                    $this->putEntry($request, $manager, $application,
+                        $plan['subject'] === null ? ApplicationAccessEntry::PRINCIPAL_GROUP : ApplicationAccessEntry::PRINCIPAL_PERSON,
+                        ApplicationAccessEntry::EFFECT_ALLOW, $plan['group_id'], $plan['subject'], ApplicationAccessEntry::VERB_ACCESS);
+                }
+            }
+
+            return ['label' => $plan['label'], 'impact' => $plan['impact'], 'revision' => $plan['revision']];
         }, 3);
     }
 

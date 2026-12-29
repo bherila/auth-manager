@@ -182,7 +182,10 @@ class ApplicationAccessLists
         if (! in_array($verb, ApplicationAccessEntry::VERBS, true)) {
             throw ValidationException::withMessages(['verb' => __('Unknown verb.')]);
         }
-        if (! ApplicationAccessEntry::principalMayHold($principal, $verb)) {
+        if (! ApplicationAccessEntry::principalMayHold($principal, $verb, $effect)) {
+            if ($verb === ApplicationAccessEntry::VERB_OFFER_GROUP) {
+                throw ValidationException::withMessages(['principal' => __('Only groups can be made available to sign-in managers.')]);
+            }
             throw ValidationException::withMessages(['principal' => in_array($verb, ApplicationAccessEntry::ADMINISTRATION_VERBS, true)
                 ? __('Administration is given to people, groups or Administrators, never to Everyone or Authenticated Users.')
                 : __('Only people with an account can invite: use Authenticated Users instead of Everyone.')]);
