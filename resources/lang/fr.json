@@ -1339,6 +1339,7 @@
   "Sign up with this account": "S’inscrire avec ce compte",
   "Sign-in": "Connexion",
   "Sign-in and tokens stop immediately. Connected applications reconcile independently, and the provider record is retained temporarily. This cannot be undone from this screen.": "La connexion et les jetons s’arrêtent immédiatement. Les applications connectées se mettent à jour séparément, et l’enregistrement du fournisseur est conservé temporairement. Cette action ne peut pas être annulée depuis cet écran.",
+  "Sign-in manager": "Gestionnaire de connexion",
   "Sign-in mode": "Mode de connexion",
   "Sign-in restrictions for its domains and addresses will be removed.": "Les restrictions de connexion de ses domaines et adresses seront supprimées.",
   "Sign-in rule deleted.": "Règle de connexion supprimée.",

@@ -37,7 +37,7 @@ An access list puts the answer on the application:
 | Principal | `everyone`, `all_users`, `administrators`, a group, or a person |
 | Verb | `access` (sign in and receive tokens), `invite` (invite people; see [Inviting](#inviting)), or a [delegated administration](#delegated-administration) verb: `manage`, `view`, `directory` or `invite_roles`. The [sign-in manager](application-access-ui.md#manage-sign-in-access) controls are `manage_sign_in` and `offer_group`. |
 | Effect | `allow` or `deny` |
-| Source | How the entry was made: `administrator`, `invitation`, `code`, `registration`, `import`, `migration` or `test_login` |
+| Source | How the entry was made: `administrator`, `sign_in_manager`, `invitation`, `code`, `registration`, `import`, `migration` or `test_login` |
 | Created by | The acting provider account, when there is one |
 
 One entry per application, principal and verb.

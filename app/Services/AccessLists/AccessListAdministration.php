@@ -106,11 +106,11 @@ class AccessListAdministration
             if ($expected !== null) {
                 abort_unless(hash_equals($expected, $plan['revision']), 409);
                 if ($plan['entry'] !== null) {
-                    $this->deleteEntry($request, $manager, $application, $plan['entry']);
+                    $this->deleteEntry($request, $manager, $application, $plan['entry'], delegated: true);
                 } else {
                     $this->putEntry($request, $manager, $application,
                         $plan['subject'] === null ? ApplicationAccessEntry::PRINCIPAL_GROUP : ApplicationAccessEntry::PRINCIPAL_PERSON,
-                        ApplicationAccessEntry::EFFECT_ALLOW, $plan['group_id'], $plan['subject'], ApplicationAccessEntry::VERB_ACCESS);
+                        ApplicationAccessEntry::EFFECT_ALLOW, $plan['group_id'], $plan['subject'], ApplicationAccessEntry::VERB_ACCESS, delegated: true);
                 }
             }
 
@@ -233,24 +233,25 @@ class AccessListAdministration
     }
 
     /** @return array{entry: ApplicationAccessEntry, granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>} */
-    private function putEntry(?Request $request, ?User $actor, RegisteredApplication $application, string $principal, string $effect, ?int $groupId, ?int $subject, string $verb): array
+    private function putEntry(?Request $request, ?User $actor, RegisteredApplication $application, string $principal, string $effect, ?int $groupId, ?int $subject, string $verb, bool $delegated = false): array
     {
-        $put = $this->lists->put($application, $principal, $effect, ApplicationAccessEntry::SOURCE_ADMINISTRATOR,
-            groupId: $groupId, subject: $subject, createdBy: $actor?->getKey(), verb: $verb);
+        $source = $delegated ? ApplicationAccessEntry::SOURCE_SIGN_IN_MANAGER : ApplicationAccessEntry::SOURCE_ADMINISTRATOR;
+        $put = $this->lists->put($application, $principal, $effect, $source,
+            groupId: $groupId, subject: $subject, createdBy: $actor?->getKey(), overrideDeny: ! $delegated, verb: $verb);
         $changes = $put['changed'] ? $this->recompute($application, $put['entry']) : ['granted' => [], 'revoked' => []];
         if ($put['changed']) {
             $this->record($request, $actor, self::EVENT_ENTRY_SET, $application, [
                 'entry' => $this->describe($put['entry']),
                 'previous_effect' => $put['previous'],
                 ...$changes,
-            ]);
+            ], $delegated);
         }
 
         return ['entry' => $put['entry'], ...$changes];
     }
 
     /** @return array{granted: list<array{subject: string, oauth_client_id: string}>, revoked: list<array{subject: string, oauth_client_id: string}>} */
-    private function deleteEntry(?Request $request, ?User $actor, RegisteredApplication $application, ApplicationAccessEntry $entry): array
+    private function deleteEntry(?Request $request, ?User $actor, RegisteredApplication $application, ApplicationAccessEntry $entry, bool $delegated = false): array
     {
         $removed = $this->lists->remove($application, $entry->principal_key, $entry->verb);
         abort_unless($removed instanceof ApplicationAccessEntry, 404);
@@ -258,7 +259,7 @@ class AccessListAdministration
         $this->record($request, $actor, self::EVENT_ENTRY_REMOVED, $application, [
             'entry' => $this->describe($removed),
             ...$changes,
-        ]);
+        ], $delegated);
 
         return $changes;
     }
@@ -407,14 +408,14 @@ class AccessListAdministration
     }
 
     /** @param array<string, mixed> $metadata */
-    private function record(?Request $request, ?User $actor, string $event, RegisteredApplication $application, array $metadata): void
+    private function record(?Request $request, ?User $actor, string $event, RegisteredApplication $application, array $metadata, bool $delegated = false): void
     {
         AuthAuditLog::create([
             'user_id' => null,
             'acting_user_id' => $actor?->getKey(),
             'email' => null,
             'event' => $event,
-            'auth_method' => $request === null ? 'console' : 'admin',
+            'auth_method' => $request === null ? 'console' : ($delegated ? ApplicationAccessEntry::SOURCE_SIGN_IN_MANAGER : 'admin'),
             'succeeded' => true,
             'ip_address' => $request === null ? null : ClientIp::resolve($request),
             'user_agent' => $request?->userAgent(),

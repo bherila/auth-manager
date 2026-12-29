@@ -605,7 +605,8 @@ class ApplicationAccessListTest extends TestCase
         $this->post("$url/apply", $confirm)->assertRedirect($url);
         $this->post("$url/apply", $confirm)->assertConflict();
         $this->assertTrue($this->allows($guest, $client));
-        $this->assertDatabaseHas('auth_audit_log', ['event' => AccessListAdministration::EVENT_ENTRY_SET, 'acting_user_id' => $manager->id]);
+        $this->assertDatabaseHas('auth_audit_log', ['event' => AccessListAdministration::EVENT_ENTRY_SET, 'acting_user_id' => $manager->id, 'auth_method' => 'sign_in_manager']);
+        $this->assertDatabaseHas('application_admissions', ['registered_application_id' => $app->id, 'subject' => $guest->id, 'source' => 'sign_in_manager']);
         $token = $this->accessToken($guest, $client);
         $unrelated = $this->accessToken($guest, $elsewhere);
 
@@ -617,7 +618,7 @@ class ApplicationAccessListTest extends TestCase
         $this->post("$url/apply", ['confirmation' => $preview->viewData('token')])->assertRedirect($url);
         $this->get($url)->assertSee('Still has access through Family.');
         $this->assertDatabaseHas('oauth_access_tokens', ['id' => $token, 'revoked' => false]);
-        $this->assertDatabaseHas('auth_audit_log', ['event' => AccessListAdministration::EVENT_ENTRY_REMOVED, 'acting_user_id' => $second->id]);
+        $this->assertDatabaseHas('auth_audit_log', ['event' => AccessListAdministration::EVENT_ENTRY_REMOVED, 'acting_user_id' => $second->id, 'auth_method' => 'sign_in_manager']);
         $groupGrant = $app->accessEntries()->where('access_group_id', $group)->where('verb', 'access')->sole();
         $preview = $this->post("$url/preview", ['entry_id' => $groupGrant->id])->assertOk()->assertSee('Losing access: 1');
         $this->post("$url/apply", ['confirmation' => $preview->viewData('token')])->assertRedirect($url);

@@ -1339,6 +1339,7 @@
   "Sign up with this account": "用此帳號註冊",
   "Sign-in": "登入",
   "Sign-in and tokens stop immediately. Connected applications reconcile independently, and the provider record is retained temporarily. This cannot be undone from this screen.": "登入和權杖會立即失效。已連線的應用程式會各自更新，提供者記錄會暫時保留。此操作無法在本頁面撤銷。",
+  "Sign-in manager": "登入權限管理者",
   "Sign-in mode": "登入模式",
   "Sign-in restrictions for its domains and addresses will be removed.": "將移除其網域和地址的登入限制。",
   "Sign-in rule deleted.": "登入規則已刪除。",

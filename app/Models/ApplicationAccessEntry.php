@@ -99,6 +99,8 @@ class ApplicationAccessEntry extends Model
 
     public const SOURCE_ADMINISTRATOR = 'administrator';
 
+    public const SOURCE_SIGN_IN_MANAGER = 'sign_in_manager';
+
     public const SOURCE_INVITATION = 'invitation';
 
     public const SOURCE_REGISTRATION = 'registration';
@@ -114,6 +116,7 @@ class ApplicationAccessEntry extends Model
 
     public const SOURCES = [
         self::SOURCE_ADMINISTRATOR,
+        self::SOURCE_SIGN_IN_MANAGER,
         self::SOURCE_INVITATION,
         self::SOURCE_REGISTRATION,
         self::SOURCE_IMPORT,

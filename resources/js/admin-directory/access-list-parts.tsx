@@ -15,6 +15,7 @@ import { errorText } from './types';
 
 export const SOURCE_LABELS: Record<string, string> = {
   administrator: t('Administrator'),
+  sign_in_manager: t('Sign-in manager'),
   invitation: t('Invitation'),
   registration: t('Application registration'),
   import: t('Identity import'),

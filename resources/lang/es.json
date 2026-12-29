@@ -1339,6 +1339,7 @@
   "Sign up with this account": "Registrarse con esta cuenta",
   "Sign-in": "Inicio de sesión",
   "Sign-in and tokens stop immediately. Connected applications reconcile independently, and the provider record is retained temporarily. This cannot be undone from this screen.": "El inicio de sesión y los tokens dejan de funcionar de inmediato. Las aplicaciones conectadas se ajustan por su cuenta y el registro del proveedor se conserva durante un tiempo. Esto no se puede deshacer desde esta pantalla.",
+  "Sign-in manager": "Responsable de acceso",
   "Sign-in mode": "Modo de inicio de sesión",
   "Sign-in restrictions for its domains and addresses will be removed.": "Se quitarán las restricciones de inicio de sesión de sus dominios y direcciones.",
   "Sign-in rule deleted.": "Se eliminó la regla de inicio de sesión.",
