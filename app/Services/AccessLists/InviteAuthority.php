@@ -66,7 +66,7 @@ class InviteAuthority
     }
 
     /**
-     * Check, and spend one of, the inviter's invitations. Call inside the transaction that
+     * Check and spend one or more of the inviter's invitations. Call inside the transaction that
      * creates the invitation, so a refusal or a later failure spends nothing. A replacement (a
      * new invitation that supersedes the inviter's own pending one to the same address) is
      * checked but spends nothing.
@@ -77,10 +77,17 @@ class InviteAuthority
      *
      * @throws InviteRefused
      */
-    public function spend(User $inviter, RegisteredApplication $application, bool $administrator, bool $replacement = false): array
+    public function spend(User $inviter, RegisteredApplication $application, bool $administrator, bool $replacement = false, int $places = 1, bool $requireRules = false): array
     {
         $nothing = ['allowance_subject' => null, 'allowance_expires_at' => null, 'allowance_settled_at' => CarbonImmutable::now()];
+        if ($places < 1) {
+            throw new \InvalidArgumentException('A reservation requires a positive number of places.');
+        }
         if ($administrator || ! $this->inForce($application)) {
+            if ($requireRules) {
+                throw new InviteRefused(InviteRefused::NOT_PERMITTED, __('You may not invite people to this application.'));
+            }
+
             return $nothing;
         }
         // Someone who cannot sign in to the application cannot invite to it, whatever an application still holding their session asks.
@@ -97,10 +104,10 @@ class InviteAuthority
         if ($replacement) {
             return $nothing;
         }
-        if ($allowance->remaining < 1) {
+        if ($allowance->remaining < $places) {
             throw new InviteRefused(InviteRefused::ALLOWANCE_SPENT, __('You have no invitations left for this application.'));
         }
-        $allowance->forceFill(['remaining' => $allowance->remaining - 1])->save();
+        $allowance->forceFill(['remaining' => $allowance->remaining - $places])->save();
 
         return ['allowance_subject' => (int) $inviter->getKey(), 'allowance_expires_at' => $allowance->expires_at, 'allowance_settled_at' => null];
     }
@@ -159,9 +166,16 @@ class InviteAuthority
             ->where('subject', $payer)
             ->lockForUpdate()
             ->first();
-        $allowance?->increment('remaining');
+        if ($allowance === null || $allowance->expired()) {
+            return false;
+        }
+        $unused = $spentOn instanceof ApplicationInviteCode ? $spentOn->max_uses - $spentOn->uses : 1;
+        if ($unused <= 0) {
+            return false;
+        }
+        $allowance->increment('remaining', $unused);
 
-        return $allowance !== null;
+        return true;
     }
 
     private function unrecordedPayer(AccessInvitation $invitation, RegisteredApplication $application): ?int

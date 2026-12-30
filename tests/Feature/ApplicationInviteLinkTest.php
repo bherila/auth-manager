@@ -293,6 +293,93 @@ class ApplicationInviteLinkTest extends TestCase
         $this->post('/codes', ['code' => $shared, 'email' => 'last@example.test'])->assertTooManyRequests();
     }
 
+    public function test_reserved_group_codes_refund_only_unused_places_once_even_after_a_partial_redemption(): void
+    {
+        config(['application-invitations.administration' => ['example-app']]);
+        $this->application->forceFill(['default_invite_allowance' => 5, 'return_expired_invites' => false])->save();
+        $body = ['reserve_invites' => true, 'label' => 'Outing', 'max_uses' => 4, 'expires_at' => now()->addDays(30)->toIso8601String()];
+        $path = '/api/application-invite-codes';
+        $made = $this->send($path, json_encode($body, JSON_THROW_ON_ERROR))->assertCreated()
+            ->assertJsonPath('code.max_uses', 4)->assertJsonPath('code.uses', 0);
+        $this->assertSame(1, $this->remaining());
+        $this->send($path, json_encode($body, JSON_THROW_ON_ERROR))->assertForbidden()->assertJsonPath('error', 'invite_allowance_spent');
+        $this->assertSame(1, $this->remaining());
+        $this->assertDatabaseCount('application_invite_codes', 1);
+        $this->send(self::LINKS.'/list', '{}')->assertJsonCount(0, 'links');
+        $this->send($path.'/list', '{"reserve_invites":true}')->assertJsonCount(1, 'codes')->assertJsonMissingPath('codes.0.plaintext');
+        $code = $made->json('plaintext');
+        $this->actingAs($this->actor)->post('/codes', ['code' => $code])->assertSessionHasNoErrors();
+        $guest = User::factory()->create(['user_role' => 'user']);
+        $this->actingAs($guest)->post('/codes', ['code' => $code])->assertSessionHasNoErrors();
+        $this->post('/codes', ['code' => $code])->assertSessionHasNoErrors();
+        $this->assertSame(1, ApplicationInviteCode::query()->sole()->uses);
+        $this->travel(31)->days();
+        $this->artisan('auth-manager:return-expired-invites')->expectsOutput('Returned 3 expired invitations.')->assertSuccessful();
+        $this->artisan('auth-manager:return-expired-invites')->expectsOutput('Returned 0 expired invitations.')->assertSuccessful();
+        $this->send($path.'/'.$made->json('code.id').'/revoke', '{}')->assertOk();
+        $this->assertSame(4, $this->remaining());
+    }
+
+    public function test_group_cancellation_returns_unused_places_and_rejects_a_pending_email_afterward(): void
+    {
+        config(['application-invitations.administration' => ['example-app']]);
+        $body = ['reserve_invites' => true, 'label' => 'Study', 'max_uses' => 2, 'expires_at' => now()->addDay()->toIso8601String()];
+        $path = '/api/application-invite-codes';
+        $made = $this->send($path, json_encode($body, JSON_THROW_ON_ERROR))->assertCreated();
+        $this->assertSame(0, $this->remaining());
+        $pending = $this->requestInvitation($made, 'guest@example.test');
+        $this->actingAs(User::factory()->create(['user_role' => 'user']))->post('/codes', ['code' => $made->json('plaintext')])->assertSessionHasNoErrors();
+        $this->assertSame(1, ApplicationInviteCode::query()->sole()->uses);
+        $this->send($path.'/'.$made->json('code.id').'/revoke', '{}')->assertOk();
+        $this->send($path.'/'.$made->json('code.id').'/revoke', '{}')->assertOk();
+        $this->assertSame(1, $this->remaining());
+        $this->assertSame('revoked', ApplicationInviteCode::query()->sole()->unavailable());
+        $this->post('/logout');
+        $this->createAccount($pending, 'Late Guest')->assertSessionHas('invitation_error');
+        $this->assertDatabaseMissing('users', ['email' => 'guest@example.test']);
+    }
+
+    public function test_a_full_group_cannot_be_used_again_and_has_nothing_to_return(): void
+    {
+        config(['application-invitations.administration' => ['example-app']]);
+        $body = ['reserve_invites' => true, 'label' => 'Study', 'max_uses' => 2, 'expires_at' => now()->addDays(2)->toIso8601String()];
+        $path = '/api/application-invite-codes';
+        $made = $this->send($path, json_encode($body, JSON_THROW_ON_ERROR))->assertCreated();
+        foreach (['first', 'second'] as $guest) {
+            $this->createAccount($this->requestInvitation($made, $guest.'@example.test'), 'Guest')->assertRedirect(route('auth-manager.invitations.accepted'));
+            $this->post('/logout');
+        }
+        $this->assertSame(2, ApplicationInviteCode::query()->sole()->uses);
+        $this->actingAs(User::factory()->create(['user_role' => 'user']))->post('/codes', ['code' => $made->json('plaintext')])->assertSessionHasErrors();
+        $this->send($path.'/'.$made->json('code.id').'/revoke', '{}')->assertOk();
+        $this->assertSame(0, $this->remaining());
+    }
+
+    public function test_a_group_cannot_credit_an_expired_balance_or_reserve_without_invite_rules(): void
+    {
+        config(['application-invitations.administration' => ['example-app']]);
+        $body = ['reserve_invites' => true, 'label' => 'Study', 'max_uses' => 2, 'expires_at' => now()->addDays(2)->toIso8601String()];
+        $path = '/api/application-invite-codes';
+        $made = $this->send($path, json_encode($body, JSON_THROW_ON_ERROR))->assertCreated();
+        ApplicationInviteAllowance::query()->where('subject', $this->actor->id)->update(['expires_at' => now()->subMinute()]);
+        $this->send($path.'/'.$made->json('code.id').'/revoke', '{}')->assertOk();
+        $this->assertSame(0, $this->remaining());
+        ApplicationAccessEntry::query()->where('verb', ApplicationAccessEntry::VERB_INVITE)->delete();
+        $this->send($path, json_encode($body, JSON_THROW_ON_ERROR))->assertForbidden();
+    }
+
+    public function test_group_reservations_require_delegation_and_a_bounded_lifetime(): void
+    {
+        $body = ['reserve_invites' => true, 'label' => 'Study', 'max_uses' => 2, 'expires_at' => now()->addDay()->toIso8601String()];
+        $path = '/api/application-invite-codes';
+        $this->send($path, json_encode($body, JSON_THROW_ON_ERROR))->assertForbidden();
+        config(['application-invitations.administration' => ['example-app']]);
+        foreach ([['reserve_invites' => false], ['expires_at' => null], ['expires_at' => now()->addDays(91)->toIso8601String()], ['payload' => ['x' => 1]], ['code' => 'CHOSEN'], ['label' => null]] as $bad) {
+            $this->send($path, json_encode($bad + $body, JSON_THROW_ON_ERROR))->assertUnprocessable();
+        }
+        $this->assertDatabaseCount('application_invite_codes', 0);
+    }
+
     private function make(string $body = '{}'): TestResponse
     {
         return $this->send(self::LINKS, $body);
@@ -306,7 +393,7 @@ class ApplicationInviteLinkTest extends TestCase
     /** The address in the email the link sent. */
     private function requestInvitation(TestResponse $made, string $email): string
     {
-        $this->post('/codes', ['code' => $made->json('code'), 'email' => $email])->assertRedirect($made->json('url'))->assertSessionHas('invite_code_sent');
+        $this->post('/codes', ['code' => $made->json('plaintext') ?? $made->json('code'), 'email' => $email])->assertRedirect($made->json('url'))->assertSessionHas('invite_code_sent');
         $link = '';
         Mail::assertSent(AccessInvitationMail::class, static function (AccessInvitationMail $mail) use ($email, &$link): bool {
             if (! $mail->hasTo($email)) {

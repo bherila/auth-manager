@@ -70,13 +70,24 @@ class ApplicationInviteCode extends Model
     }
 
     /**
-     * The links this person made for this application.
+     * Only administrative groups are personal links with a label. The single-use API
+     * never accepts a label and must never manage a group, even one with one spot.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeReservedGroup(Builder $query): void
+    {
+        $query->where('personal', true)->whereNotNull('label');
+    }
+
+    /**
+     * Single-use links this person made for this application.
      *
      * @param  Builder<self>  $query
      */
     public function scopePersonalTo(Builder $query, User $owner, RegisteredApplication $application): void
     {
-        $query->where('personal', true)->where('owner', $owner->getKey())->where('registered_application_id', $application->getKey());
+        $query->where('personal', true)->whereNull('label')->where('owner', $owner->getKey())->where('registered_application_id', $application->getKey());
     }
 
     public static function normalize(string $code): string

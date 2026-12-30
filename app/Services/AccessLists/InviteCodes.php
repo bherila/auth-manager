@@ -129,7 +129,7 @@ class InviteCodes
      *
      * @throws ApplicationInvitationRefused
      */
-    public function createLink(Request $request, User $owner, RegisteredApplication $application, ?array $payload, RequestingClient $via): array
+    public function createLink(Request $request, User $owner, RegisteredApplication $application, ?array $payload, RequestingClient $via, int $places = 1, ?CarbonInterface $expiresAt = null, ?string $label = null): array
     {
         if ($payload !== null && strlen((string) json_encode($payload)) > self::MAX_PAYLOAD_BYTES) {
             throw new ApplicationInvitationRefused('invalid_request', 422, 'The payload is too large.');
@@ -138,9 +138,9 @@ class InviteCodes
         $plaintext = ApplicationInviteCode::generate();
         $normalized = ApplicationInviteCode::normalize($plaintext);
 
-        $code = DB::transaction(function () use ($request, $owner, $application, $normalized, $payload, $via): ApplicationInviteCode {
+        $code = DB::transaction(function () use ($request, $owner, $application, $normalized, $payload, $via, $places, $expiresAt, $label): ApplicationInviteCode {
             try {
-                $paid = $this->invites->spend($owner, $application, administrator: false);
+                $paid = $this->invites->spend($owner, $application, administrator: false, places: $places, requireRules: $label !== null);
             } catch (InviteRefused $refused) {
                 throw new ApplicationInvitationRefused($refused->error, 403, $refused->getMessage());
             }
@@ -151,14 +151,15 @@ class InviteCodes
                 'hint' => substr($normalized, 0, 4),
                 'owner' => $owner->getKey(),
                 'created_by' => $owner->getKey(),
-                'max_uses' => 1,
+                'max_uses' => $places,
+                'label' => $label,
                 'uses' => 0,
-                'expires_at' => now()->addDays($this->invitations->expiresAfterDays($application)),
+                'expires_at' => $expiresAt ?? now()->addDays($this->invitations->expiresAfterDays($application)),
                 'payload' => $payload,
                 'personal' => true,
                 ...$paid,
             ])->save();
-            $this->record($request, $owner, self::EVENT_CREATED, $application, $code, ['personal' => true, ...$this->viaMetadata($via)]);
+            $this->record($request, $owner, self::EVENT_CREATED, $application, $code, ['personal' => true, 'max_uses' => $places, ...$this->viaMetadata($via)]);
 
             return $code;
         }, 3);
@@ -192,17 +193,26 @@ class InviteCodes
     public function returnExpiredLinks(): int
     {
         $returned = 0;
-        foreach (RegisteredApplication::query()->where('return_expired_invites', true)->get() as $application) {
+        $applications = RegisteredApplication::query()->where('return_expired_invites', true)
+            ->orWhereIn('id', ApplicationInviteCode::query()->reservedGroup()->whereNull('allowance_settled_at')
+                ->where('expires_at', '<', now())->select('registered_application_id'));
+        foreach ($applications->get() as $application) {
             ApplicationInviteCode::query()->where('registered_application_id', $application->getKey())
-                ->where('uses', 0)->whereNull('revoked_at')->where('expires_at', '<', now())
+                ->when(! $application->return_expired_invites, fn ($query) => $query->reservedGroup())
+                ->whereColumn('uses', '<', 'max_uses')->whereNull('revoked_at')->where('expires_at', '<', now())
                 ->whereNotNull('allowance_subject')->whereNull('allowance_settled_at')
                 ->select('id')->lazyById(500)
                 ->each(function (ApplicationInviteCode $expired) use ($application, &$returned): void {
-                    $returned += (int) DB::transaction(function () use ($expired, $application): bool {
+                    $returned += DB::transaction(function () use ($expired, $application): int {
                         // It may have been used just before it expired, since it was found.
                         $locked = ApplicationInviteCode::query()->lockForUpdate()->find($expired->getKey());
 
-                        return $locked instanceof ApplicationInviteCode && $locked->uses === 0 && $this->invites->settle($locked, $application);
+                        if (! $locked instanceof ApplicationInviteCode || $locked->revoked_at !== null || ! $locked->expires_at?->isPast()
+                            || $locked->uses >= $locked->max_uses) {
+                            return 0;
+                        }
+
+                        return $this->invites->settle($locked, $application) ? $locked->max_uses - $locked->uses : 0;
                     });
                 });
         }
@@ -215,7 +225,7 @@ class InviteCodes
     {
         if ($code->revoked_at === null) {
             $code->forceFill(['revoked_at' => now(), 'revoked_by' => $actor->getKey()])->save();
-            if ($code->uses === 0) {
+            if ($code->uses < $code->max_uses) {
                 $this->invites->settle($code, $application);
             }
             $this->record($request, $actor, self::EVENT_REVOKED, $application, $code, ['uses' => $code->uses, ...$this->viaMetadata($via)]);

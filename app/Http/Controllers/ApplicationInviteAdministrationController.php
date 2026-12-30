@@ -47,8 +47,22 @@ final class ApplicationInviteAdministrationController extends Controller
     /** Create a code. Its text is returned only in this answer. */
     public function storeCode(Request $request): JsonResponse
     {
-        $body = $this->body($request, ['code', 'label', 'max_uses', 'expires_at', 'payload']);
+        $body = $this->body($request, ['code', 'label', 'max_uses', 'expires_at', 'payload', 'reserve_invites']);
         $this->requireAdministration($request);
+        if ($this->reserved($body)) {
+            $input = $this->validated($body, [
+                'code' => ['missing'],
+                'payload' => ['missing'],
+                'label' => ['required', 'string', 'max:120'],
+                'max_uses' => ['required', 'integer', 'min:1', 'max:500'],
+                'expires_at' => ['required', 'date', 'after:now', 'before_or_equal:+90 days'],
+            ]);
+            $created = $this->refusing(fn (): array => $this->codes->createLink($request, $this->actor($request), $this->application($request),
+                null, $this->via($request), (int) $input['max_uses'], CarbonImmutable::parse($input['expires_at']), $input['label']));
+
+            return $this->json(['code' => $this->code($created['code']), 'plaintext' => $created['plaintext']], 201);
+        }
+
         $input = $this->validated($body, [
             'code' => ['nullable', 'string', 'max:64'],
             'label' => ['nullable', 'string', 'max:120'],
@@ -70,13 +84,27 @@ final class ApplicationInviteAdministrationController extends Controller
         return $this->json(['code' => $this->code($created['code']), 'plaintext' => $created['plaintext']], 201);
     }
 
+    /** @param array<string, mixed> $body */
+    private function reserved(array $body): bool
+    {
+        if (! array_key_exists('reserve_invites', $body)) {
+            return false;
+        }
+        if ($body['reserve_invites'] !== true) {
+            throw new ApplicationInvitationRefused('invalid_request', 422, 'Invalid reservation option.');
+        }
+
+        return true;
+    }
+
     /** The application's codes, newest first, without their text. */
     public function codes(Request $request): JsonResponse
     {
-        $this->body($request, []);
+        $body = $this->body($request, ['reserve_invites']);
         $this->requireAdministration($request);
         $codes = ApplicationInviteCode::query()
             ->where('registered_application_id', $this->application($request)->getKey())
+            ->when($this->reserved($body), fn ($query) => $query->reservedGroup())
             ->orderBy('personal') // Personal links after the application's own codes.
             ->orderByDesc('id')
             ->limit(self::MAX_LIST)

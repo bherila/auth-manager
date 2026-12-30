@@ -235,6 +235,24 @@ a `POST` with a JSON body, which the assertion covers; unknown members are refus
 Every change is audited like the same change on the provider's pages, with `via: application` and
 the client's id.
 
+### Reserved group links
+
+An administrator can share one address with a group without collecting email addresses.
+Send `reserve_invites: true` to the create-code endpoint with a label, 1–500 uses and
+a future expiry within 90 days. Do not include a custom code or payload. The provider
+requires administration delegation and active invite rules. Share the returned plaintext
+as the URL-encoded `code` parameter of `/codes`. Treat this URL as private.
+
+Each spot reserves one invitation from the actor in the creation transaction. When
+a group is revoked or an expiry sweep runs, unused spots return once to the original
+active balance, even if refunds for individual invitations are off. Unlimited senders
+receive no credit. A pending email does not hold a spot. The code must still work at
+acceptance. No reservation can be managed as an ordinary single-use personal link.
+
+Use `{"reserve_invites":true}` on the code list endpoint for group links only.
+The ordinary administrative revoke endpoint ends a group. Older providers reject the
+new option. Never retry as an unmetered code.
+
 ### Personal links
 
 A person can invite one other with a link they share themselves, instead of by email. It needs
