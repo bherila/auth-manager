@@ -43,6 +43,17 @@ final class PasskeyOfferTest extends TestCase
         $this->postJson('/api/passkeys/register/options')->assertOk()->assertJsonStructure(['challenge']);
     }
 
+    public function test_revisiting_the_offer_continues_until_another_reset(): void
+    {
+        $user = $this->person();
+        $this->reset($user)->assertRedirect('/passkey-offer');
+        $this->get('/passkey-offer')->assertOk();
+        $this->get('/passkey-offer')->assertRedirect(route('auth-manager.home'));
+
+        $this->reset($user->refresh())->assertRedirect('/passkey-offer');
+        $this->get('/passkey-offer')->assertOk();
+    }
+
     public function test_someone_with_a_passkey_goes_straight_on(): void
     {
         $user = $this->person();

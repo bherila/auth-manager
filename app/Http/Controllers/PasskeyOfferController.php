@@ -19,9 +19,12 @@ final class PasskeyOfferController
             return redirect()->to($offer->destination($request, $user));
         }
 
-        return response()->view('passkey-offer', [
+        $response = response()->view('passkey-offer', [
             'application' => $offer->application($request, $user)?->name,
             'continueUrl' => $offer->destination($request, $user),
         ])->header('Cache-Control', 'no-store, private');
+        $offer->markShown($request);
+
+        return $response;
     }
 }
