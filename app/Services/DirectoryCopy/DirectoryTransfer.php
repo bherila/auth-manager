@@ -37,7 +37,7 @@ final class DirectoryTransfer
         'application_access_entries' => ['id', 'registered_application_id', 'verb', 'principal', 'principal_key', 'access_group_id', 'subject', 'effect', 'source', 'source_id', 'created_by', 'created_at', 'updated_at'],
         'application_admissions' => ['id', 'registered_application_id', 'subject', 'source', 'source_id', 'invited_by', 'admitted_at', 'created_at', 'updated_at'],
         'application_invite_allowances' => ['id', 'registered_application_id', 'subject', 'remaining', 'expires_at', 'issued_by', 'created_at', 'updated_at'],
-        'application_invite_codes' => ['id', 'registered_application_id', 'code_hash', 'hint', 'label', 'owner', 'max_uses', 'uses', 'expires_at', 'revoked_at', 'revoked_by', 'created_by', 'payload', 'personal', 'allowance_subject', 'allowance_expires_at', 'allowance_settled_at', 'created_at', 'updated_at'],
+        'application_invite_codes' => ['id', 'registered_application_id', 'code_hash', 'hint', 'label', 'owner', 'max_uses', 'uses', 'expires_at', 'revoked_at', 'revoked_by', 'created_by', 'payload', 'personal', 'generated', 'allowance_subject', 'allowance_expires_at', 'allowance_settled_at', 'created_at', 'updated_at'],
         'application_invite_code_redemptions' => ['id', 'application_invite_code_id', 'user_id', 'redeemed_at'],
         'access_invitations' => ['id', 'application', 'email', 'email_normalized', 'token_hash', 'pending_key', 'inviter_id', 'inviter_credential_version', 'access', 'access_group_ids', 'groups_chosen_by', 'groups_chooser_credential_version', 'groups_outcome', 'expires_at', 'last_sent_at', 'link_handed_over', 'send_count', 'revoked_at', 'revoked_by', 'accepted_at', 'accepted_user_id', 'roles_status', 'roles_outcome', 'roles_request_id', 'roles_operation_id', 'roles_checked_at', 'requesting_client_id', 'invite_code_id', 'registration', 'allowance_subject', 'allowance_expires_at', 'allowance_settled_at', 'created_at', 'updated_at'],
         'identity_tombstones' => ['id', 'public_id', 'subject', 'provider_subject', 'tombstoned_at', 'purge_after', 'provider_purged_at', 'purge_reason', 'unacknowledged_clients', 'created_at', 'updated_at'],
@@ -48,7 +48,7 @@ final class DirectoryTransfer
     ];
 
     /** Boolean columns carried as '0' or '1', whichever form the driver returns. */
-    private const FLAGS = ['access_invitations' => 'registration', 'application_invite_codes' => 'personal', 'registered_applications' => 'return_expired_invites'];
+    private const FLAGS = ['access_invitations' => ['registration'], 'application_invite_codes' => ['personal', 'generated'], 'registered_applications' => ['return_expired_invites']];
 
     /** @return array<string, mixed> */
     public function snapshot(): array
@@ -117,9 +117,9 @@ final class DirectoryTransfer
                     }
                     unset($row);
                 }
-                if (isset(self::FLAGS[$name])) {
+                foreach (self::FLAGS[$name] ?? [] as $flag) {
                     foreach ($rows as &$row) {
-                        $row[self::FLAGS[$name]] = (bool) $row[self::FLAGS[$name]] ? '1' : '0';
+                        $row[$flag] = (bool) $row[$flag] ? '1' : '0';
                     }
                     unset($row);
                 }
@@ -309,8 +309,10 @@ final class DirectoryTransfer
                 if ($name === 'access_groups' && ! in_array($row['auto_join'], ['0', '1'], true)) {
                     throw new InvalidArgumentException('Directory archive has an invalid group default-access flag.');
                 }
-                if (isset(self::FLAGS[$name]) && ! in_array($row[self::FLAGS[$name]], ['0', '1'], true)) {
-                    throw new InvalidArgumentException("Directory archive has an invalid {$name} flag.");
+                foreach (self::FLAGS[$name] ?? [] as $flag) {
+                    if (! in_array($row[$flag], ['0', '1'], true)) {
+                        throw new InvalidArgumentException("Directory archive has an invalid {$name} flag.");
+                    }
                 }
                 foreach ($name === 'registered_applications' ? ['minimum_sign_in', 'minimum_sign_in_on_refresh'] : [] as $column) {
                     if (! in_array($row[$column], [null, ...array_keys(MinimumSignIn::LEVELS)], true)) {

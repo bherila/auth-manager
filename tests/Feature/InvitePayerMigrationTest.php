@@ -81,7 +81,7 @@ class InvitePayerMigrationTest extends TestCase
         foreach ([
             'registered_applications' => ['invitation_days', 'return_expired_invites'],
             'access_invitations' => ['allowance_subject', 'allowance_expires_at', 'allowance_settled_at'],
-            'application_invite_codes' => ['personal', 'allowance_subject', 'allowance_expires_at', 'allowance_settled_at'],
+            'application_invite_codes' => ['personal', 'generated', 'allowance_subject', 'allowance_expires_at', 'allowance_settled_at'],
         ] as $table => $columns) {
             $this->assertCount(1, $older['tables'][$table]);
             $older['tables'][$table][0] = array_diff_key($older['tables'][$table][0], array_flip($columns));

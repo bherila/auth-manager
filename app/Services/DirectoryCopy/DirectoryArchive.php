@@ -24,9 +24,9 @@ final class DirectoryArchive
      * `invitation_days` and `return_expired_invites`. 11: each application's minimum sign-in.
      * 12: `sign_in_rules.automatic_linking`, and links made automatically. 13: the access groups an
      * invitation gives, who chose them and what became of them. 14: merged accounts, `users.merged_into_id`,
-     * `identity_merges` and `identity_merge_clients`.
+     * `identity_merges` and `identity_merge_clients`. 15: `application_invite_codes.generated`.
      */
-    public const VERSION = 14;
+    public const VERSION = 15;
 
     /**
      * Versions still read. A version 2 archive's subjects were its account ids; an archive
@@ -38,7 +38,7 @@ final class DirectoryArchive
      * than 11 had no minimum sign-in. One older than 12 had no rule that links automatically. One
      * older than 13 had no invitation that gives groups.
      */
-    public const READABLE = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+    public const READABLE = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
     public const MAX_BYTES = 67108864;
 
@@ -125,6 +125,10 @@ final class DirectoryArchive
                 $payload['tables'][$name] ??= [];
                 $payload['sequence_floors'][$name] ??= 1;
             }
+        }
+
+        if ($envelope['version'] < 15) {
+            $payload = self::fromVersion14($payload);
         }
 
         return ['checksum' => $envelope['sha256'], 'payload' => $payload];
@@ -454,5 +458,24 @@ final class DirectoryArchive
 
             return $decoded;
         }, $row);
+    }
+
+    /**
+     * Version 14 did not record which invite codes were generated. Personal links always were; any
+     * other keeps the tighter limits of a chosen one. Anything malformed is left for the import's
+     * validation to refuse.
+     *
+     * @param  array<mixed>  $payload
+     * @return array<mixed>
+     */
+    private static function fromVersion14(array $payload): array
+    {
+        if (isset($payload['tables']['application_invite_codes']) && is_array($payload['tables']['application_invite_codes'])) {
+            $payload['tables']['application_invite_codes'] = array_map(static fn (mixed $row): mixed => is_array($row)
+                ? self::insertAfter($row, 'personal', 'generated', $row['personal'] ?? null)
+                : $row, $payload['tables']['application_invite_codes']);
+        }
+
+        return $payload;
     }
 }

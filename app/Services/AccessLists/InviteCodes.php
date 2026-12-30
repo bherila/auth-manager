@@ -78,14 +78,15 @@ class InviteCodes
         }
 
         try {
-            $code = DB::transaction(function () use ($request, $actor, $application, $normalized, $label, $maxUses, $expiresAt, $owner, $payload, $via): ApplicationInviteCode {
+            $code = DB::transaction(function () use ($request, $actor, $application, $chosen, $normalized, $label, $maxUses, $expiresAt, $owner, $payload, $via): ApplicationInviteCode {
                 $users = $this->administrators->lockDirectory();
                 $this->administrators->actorOrApplicationPerson($users, $actor, $request, $via);
                 if ($owner !== null) {
                     $person = $users->first(static fn (User $user): bool => (int) $user->getKey() === $owner);
                     abort_unless($person instanceof User && ! $person->trashed(), 404);
                 }
-                $code = ApplicationInviteCode::query()->create([
+                $code = new ApplicationInviteCode;
+                $code->forceFill([
                     'registered_application_id' => $application->getKey(),
                     'code_hash' => ApplicationInviteCode::hashCode($normalized),
                     'hint' => substr($normalized, 0, 4),
@@ -96,7 +97,8 @@ class InviteCodes
                     'expires_at' => $expiresAt,
                     'created_by' => $actor->getKey(),
                     'payload' => $payload,
-                ]);
+                    'generated' => $chosen === null,
+                ])->save();
                 $this->record($request, $actor, self::EVENT_CREATED, $application, $code, ['max_uses' => $maxUses, 'owner' => $owner === null ? null : (string) $owner, ...$this->viaMetadata($via)]);
 
                 return $code;
@@ -156,6 +158,7 @@ class InviteCodes
                 'expires_at' => now()->addDays($this->invitations->expiresAfterDays($application)),
                 'payload' => $payload,
                 'personal' => true,
+                'generated' => true,
                 ...$paid,
             ])->save();
             $this->record($request, $owner, self::EVENT_CREATED, $application, $code, ['personal' => true, ...$this->viaMetadata($via)]);
@@ -224,13 +227,18 @@ class InviteCodes
         return $code;
     }
 
-    /** The personal link with this text, whether or not it can still be used. */
+    /**
+     * The code with this text when it can be shared as a link, whether or not it still works: a
+     * personal link, or one the provider generated. A chosen code can be guessed, so it is never
+     * found here, and nor is one from before that was recorded.
+     */
     public function link(#[SensitiveParameter] string $plaintext): ?ApplicationInviteCode
     {
         $normalized = ApplicationInviteCode::normalize($plaintext);
 
         return preg_match(ApplicationInviteCode::PATTERN, $normalized) !== 1 ? null
-            : ApplicationInviteCode::query()->where('code_hash', ApplicationInviteCode::hashCode($normalized))->where('personal', true)->first();
+            : ApplicationInviteCode::query()->where('code_hash', ApplicationInviteCode::hashCode($normalized))
+                ->where(static fn ($shareable) => $shareable->where('personal', true)->orWhere('generated', true))->first();
     }
 
     /**

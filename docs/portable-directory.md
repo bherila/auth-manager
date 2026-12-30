@@ -46,7 +46,11 @@ first-party. `historical_client_owners` reports these preserved references.
 
 ## Protect the material
 
-Archive version 14 carries [merged accounts](identity-merges.md) and which applications have
+Archive version 15 records whether the provider generated each
+[invite code](application-access-lists.md#invite-codes). Earlier archives still import.
+Only their personal links are known to be generated.
+
+Version 14 carries [merged accounts](identity-merges.md) and which applications have
 confirmed them; an older archive has none.
 
 Version 13 carries the [access groups an invitation gives](access-groups.md#joining-by-invitation),
