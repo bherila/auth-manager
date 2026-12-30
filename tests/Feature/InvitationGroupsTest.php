@@ -382,6 +382,28 @@ class InvitationGroupsTest extends TestCase
             ->assertJsonPath('accepted.0.groups', [['id' => $second->id, 'name' => 'Synthetic Reviewers', 'reason' => null]]);
     }
 
+    public function test_recently_accepted_invitations_are_limited_by_acceptance_time_then_id(): void
+    {
+        $this->freezeTime();
+        $group = $this->group('Synthetic Staff', 'first-app');
+        $ids = [];
+        for ($i = 0; $i <= 20; $i++) {
+            $email = "invitee{$i}@example.test";
+            $ids[] = AccessInvitation::create([
+                'application' => 'invited-app', 'email' => $email, 'email_normalized' => $email,
+                'token_hash' => AccessInvitation::hashToken(Str::random(64)), 'inviter_credential_version' => 1,
+                'access' => self::ROLES, 'access_group_ids' => [$group->id], 'expires_at' => now()->addDay(),
+                'groups_outcome' => [['id' => $group->id, 'outcome' => 'joined']],
+                // The first invitation issued was the last accepted.
+                'accepted_at' => $i === 0 ? now() : now()->subMinute(),
+            ])->id;
+        }
+
+        $this->signedInAs($this->admin);
+        $response = $this->getJson('/api/admin/applications/invited-app/access/invitations')->assertOk();
+        $this->assertSame([$ids[0], ...array_reverse(array_slice($ids, 2))], array_column($response->json('accepted'), 'id'));
+    }
+
     public function test_groups_taken_off_a_pending_invitation_are_not_given(): void
     {
         $group = $this->group('Synthetic Staff', 'first-app');
