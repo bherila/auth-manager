@@ -57,18 +57,18 @@ class EmailKeyTest extends TestCase
         $existing = User::factory()->create(['email' => 'person@example.test']);
         $other = User::factory()->create(['email' => 'other@example.test']);
 
-        $this->actingAs($admin)->postJson('/api/admin/users', [
+        $this->recentlySignedIn($admin)->postJson('/api/admin/users', [
             'name' => 'New Person', 'email' => 'Person@Example.test',
             'password' => 'long-temporary-password', 'password_confirmation' => 'long-temporary-password',
             'enabled' => true, 'client_ids' => [],
         ])->assertUnprocessable()->assertJsonValidationErrors('email');
 
-        $this->actingAs($admin)->patchJson("/api/admin/users/{$other->id}/email", ['email' => 'PERSON@example.test'])
+        $this->recentlySignedIn($admin)->patchJson("/api/admin/users/{$other->id}/email", ['email' => 'PERSON@example.test'])
             ->assertUnprocessable()->assertJsonValidationErrors('email');
         $this->assertSame('other@example.test', $other->fresh()->email);
 
         // An account may change the capitalization of its own address.
-        $this->actingAs($admin)->patchJson("/api/admin/users/{$existing->id}/email", ['email' => 'Person@Example.test'])
+        $this->recentlySignedIn($admin)->patchJson("/api/admin/users/{$existing->id}/email", ['email' => 'Person@Example.test'])
             ->assertOk();
         $this->assertSame('Person@Example.test', $existing->fresh()->email);
     }

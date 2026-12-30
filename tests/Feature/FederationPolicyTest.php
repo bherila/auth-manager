@@ -250,6 +250,7 @@ class FederationPolicyTest extends TestCase
 
     public function test_a_fresh_upstream_sign_in_adds_a_first_passkey_and_nothing_else(): void
     {
+        $this->freezeTime();
         $this->link->forceFill(['window_renewed_at' => now()])->save();
         $this->federated(now()->timestamp)->getJson('/api/session/fresh-sign-in')->assertOk()
             ->assertJsonPath('available.credentials', true)->assertJsonPath('fresh_until.credentials', now()->timestamp + FreshSignIn::seconds());

@@ -17,6 +17,8 @@ export interface ProviderType {
   /** The issuer every provider of this type has, with `{name}` for one of its settings; null when it is entered. */
   issuer_template: string | null;
   callback_issuer_policy: string | null;
+  /** Whether a rule for a provider of this type may link people automatically. */
+  automatic_linking: boolean;
   fields: ProviderField[];
 }
 
@@ -50,6 +52,7 @@ export interface Rule {
   fallback_mode: 'never' | 'provider_disabled' | 'always';
   fallback_methods: ('passkey' | 'email_code')[];
   refresh_window_days: number;
+  automatic_linking: boolean;
 }
 
 export interface Configuration {
@@ -58,6 +61,7 @@ export interface Configuration {
     allowed_issuers: string[];
     issuer_allowlist_required: boolean;
     secret_references: string[];
+    automatic_linking: boolean;
     website_recovery: boolean;
     code_only: boolean;
   };
@@ -151,6 +155,7 @@ export function ruleInput(data: FormData) {
     fallback_mode: data.get('fallback_mode'),
     fallback_methods: data.getAll('fallback_methods'),
     refresh_window_days: Number(data.get('refresh_window_days')),
+    automatic_linking: data.get('automatic_linking') === 'on',
   };
 }
 

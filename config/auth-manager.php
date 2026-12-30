@@ -167,6 +167,9 @@ return [
     'sign_in' => [
         'code_after_password' => $signInSetting('AUTH_MANAGER_REQUIRE_CODE_AFTER_PASSWORD', false),
         'code_only' => $signInSetting('AUTH_MANAGER_ALLOW_CODE_ONLY_SIGN_IN', true),
+        // Wrong typed codes an account may take across all its code-only challenges before typed
+        // codes stop being accepted for it; the emailed link keeps working (docs/account-security.md).
+        'code_only_wrong_codes' => ['hour' => 10, 'day' => 30],
         'passwordless' => $signInSetting('AUTH_MANAGER_ALLOW_PASSWORDLESS', false),
         'verified_password_change' => $signInSetting('AUTH_MANAGER_ALLOW_VERIFIED_PASSWORD_CHANGE', false),
         'password_reset' => $signInSetting('AUTH_MANAGER_ALLOW_PASSWORD_RESET', false),
@@ -229,6 +232,8 @@ return [
         'enabled' => $signInSetting('AUTH_MANAGER_FEDERATION_ENABLED', false),
         // Enable only after relying applications check the authentication context.
         'website_recovery' => $signInSetting('AUTH_MANAGER_FEDERATION_WEBSITE_RECOVERY', false),
+        // Whether a rule may link a Google Workspace identity to the account that holds its address.
+        'automatic_linking' => $signInSetting('AUTH_MANAGER_FEDERATION_AUTOMATIC_LINKING', false),
         'allowed_issuers' => $federationIssuers,
         'client_secrets' => $federationSecrets,
     ],

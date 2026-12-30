@@ -15,6 +15,7 @@ use BWH\AuthManager\Models\SignInRule;
 use BWH\AuthManager\Models\SignInRuleDomain;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
+use BWH\AuthManager\Services\Federation\AutomaticLinking;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Federation\LinkedIdentities;
@@ -37,7 +38,8 @@ use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
  *
  * Nothing here signs a person in by the address they typed: the address only chooses a route. Only
  * an upstream identity already linked to an account signs in, as that account, with its own subject,
- * grants and roles. An unlinked upstream identity is never linked automatically.
+ * grants and roles. An unlinked one is linked by its owner after a local sign-in, or at once where the
+ * deployment and the rule both allow it ({@see AutomaticLinking}).
  */
 class FederatedSignInController extends Controller
 {
@@ -49,6 +51,7 @@ class FederatedSignInController extends Controller
     public function __construct(
         private readonly FederatedSignIn $signIn,
         private readonly LinkedIdentities $links,
+        private readonly AutomaticLinking $automatic,
         private readonly ProviderTypes $types,
     ) {}
 
@@ -243,6 +246,14 @@ class FederatedSignInController extends Controller
             $this->auditLoginFailed($request, $current, null, 'Federated reauthentication returned a different account', 'federated');
             abort(403, __('Sign in again with the same account.'));
         }
+        // Linked once and retired: the pair stays claimed, and only an administrator binds it again.
+        if (! $link instanceof LinkedIdentity && $this->links->claimed($issuer, $subject)) {
+            $this->auditLoginFailed($request, null, null, 'Federated sign-in through a retired link', 'federated');
+
+            return $this->failed(__("This :provider account can't sign in here. Ask an administrator.", ['provider' => $provider->display_name]));
+        }
+
+        $link ??= $this->automatic->link($request, $provider, $type, $result->identity);
         if ($link instanceof LinkedIdentity) {
             // Checked again under the locks unlinking takes: a link retired in between signs nobody in.
             $user = $this->links->lockForSignIn($link, $provider);
@@ -260,14 +271,7 @@ class FederatedSignInController extends Controller
             return $this->signInAs($request, $user, $provider);
         }
 
-        // Linked once and retired: the pair stays claimed, and only an administrator binds it again.
-        if ($this->links->claimed($issuer, $subject)) {
-            $this->auditLoginFailed($request, null, null, 'Federated sign-in through a retired link', 'federated');
-
-            return $this->failed(__("This :provider account can't sign in here. Ask an administrator.", ['provider' => $provider->display_name]));
-        }
-
-        // Never linked automatically: the person may sign in here and link it themselves.
+        // The person may sign in here and link it themselves.
         $this->signIn->rememberPendingLink($request, [
             'provider_id' => (int) $provider->getKey(),
             'issuer' => $issuer,

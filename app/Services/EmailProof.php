@@ -3,6 +3,7 @@
 namespace BWH\AuthManager\Services;
 
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Support\PublicUrl;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
@@ -99,11 +100,12 @@ final class EmailProof
 
     /**
      * A link that proves the account's current address when opened from the mail sent there.
-     * Signed over the path alone, so a proxy that reports another scheme or host cannot break it.
+     * Signed over the path alone, so a proxy that reports another scheme or host cannot break it,
+     * and placed on the configured application URL, whichever host asked for the mail.
      */
     public function link(User $user): string
     {
-        return url(URL::temporarySignedRoute(self::LINK_ROUTE, now()->addDays(self::LINK_DAYS), [
+        return PublicUrl::to(URL::temporarySignedRoute(self::LINK_ROUTE, now()->addDays(self::LINK_DAYS), [
             'user' => $user->getKey(),
             'address' => self::addressHash((string) $user->email),
         ], absolute: false));

@@ -47,7 +47,8 @@ final class EmbeddedPasswordResetTest extends EmbeddedTestCase
             'email' => $user->email,
             'password' => 'a-new-synthetic-password',
             'password_confirmation' => 'a-new-synthetic-password',
-        ])->assertRedirect(self::HOST.'/auth/login');
+        ])->assertRedirect(self::HOST.'/auth/passkey-offer');
+        $this->get('/auth/passkey-offer')->assertOk()->assertSee('data-continue-url="'.self::HOST.'/auth"', false);
 
         $password = app(EmbeddedContext::class)->run(fn () => User::query()->findOrFail($user->getKey())->password);
         $this->assertTrue(Hash::check('a-new-synthetic-password', $password));

@@ -88,7 +88,8 @@ The relying-application contract for deletion feeds, acknowledgements, and the
 [`docs/identity-deletion.md`](docs/identity-deletion.md). What a subject is, and how one
 is never issued twice, is in [`docs/identity-subjects.md`](docs/identity-subjects.md).
 An application revalidates a subject's liveness and credential generation between sign-ins
-through [identity status](docs/identity-status.md).
+through [identity status](docs/identity-status.md). Two accounts of one person can be
+[merged](docs/identity-merges.md), and applications are told.
 A central name or email change can reach an application before the person's next sign-in
 through [profile refresh](docs/identity-profile-refresh.md), which needs a credential bound to
 that person's own sign-in.
@@ -159,6 +160,9 @@ re-registering anyone: see [switching between embedded and standalone](docs/swit
 operator runbook for connecting an application: choosing a shared or dedicated
 instance, registering its OAuth client, granting users, the application registry,
 delegated access on both sides, verification, and rollback.
+
+A provider administrator can [delegate sign-in for one application](docs/application-access-ui.md#manage-sign-in-access)
+to organizers from **Applications → Security**. This works independently of the application's role integration.
 
 Where delegated access is configured, people change an application's own roles from the
 provider's [application access pages](docs/application-access-ui.md), which reach the

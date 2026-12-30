@@ -42,7 +42,7 @@ final class ProviderTypes
         return array_map('strval', array_keys($this->types));
     }
 
-    /** @return list<array{key: string, label: string, issuer_template: string|null, callback_issuer_policy: string|null, fields: list<array<string, mixed>>}> */
+    /** @return list<array{key: string, label: string, issuer_template: string|null, callback_issuer_policy: string|null, automatic_linking: bool, fields: list<array<string, mixed>>}> */
     public function payload(): array
     {
         return array_map(static fn (ProviderType $type): array => [
@@ -50,6 +50,7 @@ final class ProviderTypes
             'label' => $type->label(),
             'issuer_template' => $type->issuerTemplate(),
             'callback_issuer_policy' => $type->callbackIssuerPolicy(),
+            'automatic_linking' => $type->linksAutomatically(),
             'fields' => array_map(static fn (ProviderField $field): array => $field->payload(), $type->fields()),
         ], $this->all());
     }

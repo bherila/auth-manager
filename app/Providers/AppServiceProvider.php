@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Providers;
 use BWH\Auth\Contracts\LocalCredentialPolicy;
 use BWH\Auth\Events\AuthMailSent;
 use BWH\Auth\Events\PasskeyLoginSucceeded;
+use BWH\Auth\Events\PasskeyRegistered;
 use BWH\Auth\Events\TwoFactorLoginSucceeded;
 use BWH\Auth\OAuth\AuthenticationRequirement;
 use BWH\Auth\OAuth\Server\ResourceAccessToken;
@@ -29,16 +30,19 @@ use BWH\AuthManager\Services\Federation\FederatedCredentials;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Impersonation\ImpersonationTokenContext;
 use BWH\AuthManager\Services\Mail\RecordAuthMailSent;
+use BWH\AuthManager\Services\Mail\SendPasskeyAddedNotice;
 use BWH\AuthManager\Services\OAuthAuthenticationContextCarrier;
 use BWH\AuthManager\Services\OAuthCredentialGenerationContext;
 use BWH\AuthManager\Services\PasswordChangeProof;
 use BWH\AuthManager\Services\TrustedDevices;
+use BWH\AuthManager\Services\TypedCodeBudget;
 use BWH\AuthManager\Support\ApplicationInvitationKeys;
 use BWH\AuthManager\Support\ApplicationInvitations;
 use BWH\AuthManager\Support\DelegatedAccessApplications;
 use BWH\AuthManager\Support\DelegatedAccessKeys;
 use BWH\AuthManager\Support\Locales;
 use BWH\AuthManager\Support\Mount;
+use BWH\AuthManager\Support\OAuthConsentPage;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\StatefulGuard;
@@ -180,6 +184,7 @@ class AppServiceProvider extends ServiceProvider
             ? Limit::none()
             : Limit::perMinute(300)->by('admin-writes:'.$person($request)));
         // An application's access pages: plain forms, answered on the page they came from.
+        RateLimiter::for('auth-manager.sign-in-preview', static fn (Request $request): Limit => Limit::perMinute(15)->by('sign-in-preview:'.$person($request)));
         RateLimiter::for('auth-manager.access-writes', static fn (Request $request): Limit => $request->isMethodSafe()
             ? Limit::none()
             : Limit::perMinute(120)->by('access-writes:'.$person($request))->response(
@@ -280,6 +285,9 @@ class AppServiceProvider extends ServiceProvider
         // The shared sign-in library's own mail (sign-in codes), recorded for delivery feedback.
         Event::listen(AuthMailSent::class, RecordAuthMailSent::class);
 
+        // The owner hears of every new passkey, whichever page added it (docs/account-security.md).
+        Event::listen(PasskeyRegistered::class, SendPasskeyAddedNotice::class);
+
         // "This wasn't me" on an emailed code signs the account out everywhere
         // (docs/account-security.md). Named as a string: older library versions never dispatch it.
         Event::listen('BWH\\Auth\\Events\\TwoFactorReportedSuspicious', LockDownReportedAccount::class);
@@ -294,19 +302,32 @@ class AppServiceProvider extends ServiceProvider
                 }
                 app(FederationPolicy::class)->signedInLocally(request(), $event->user, SignInRule::FALLBACK_PASSKEY, $event->userVerified);
             }
+            // Last, and never able to interrupt: the evidence of this sign-in is already recorded.
+            if ($event->user instanceof User) {
+                app(TypedCodeBudget::class)->restore($event->user);
+            }
         });
         Event::listen(TwoFactorLoginSucceeded::class, static function (TwoFactorLoginSucceeded $event): void {
-            if (! $event->user instanceof User || ! request()->hasSession()) {
+            if (! $event->user instanceof User) {
+                return;
+            }
+            // Runs last, and can never interrupt: by then the evidence of this sign-in is recorded.
+            $allowance = static fn () => app(TypedCodeBudget::class)->restore($event->user);
+            if (! request()->hasSession()) {
+                $allowance();
+
                 return;
             }
 
             app(FederationPolicy::class)->signedInLocally(request(), $event->user, SignInRule::FALLBACK_EMAIL_CODE);
             $afterPassword = request()->session()->get(LoginController::PASSWORD_CHALLENGE_SESSION_KEY.'.token') === (string) $event->attempt->getAttribute('token');
+            // After a reset, the link and the code both came from the mailbox: one factor, not two.
+            $twoFactors = $afterPassword && request()->session()->get(LoginController::PASSWORD_CHALLENGE_SESSION_KEY.'.recovery') !== true;
             AuthenticationContext::record(
                 request(),
                 $event->user,
-                $afterPassword ? ['pwd', 'otp', 'mfa'] : ['otp'],
-                $afterPassword ? AuthenticationRequirement::ACR_MFA : AuthenticationRequirement::ACR_SINGLE,
+                $twoFactors ? ['pwd', 'otp', 'mfa'] : ['otp'],
+                $twoFactors ? AuthenticationRequirement::ACR_MFA : AuthenticationRequirement::ACR_SINGLE,
             );
             // The emailed link finishes with a redirect, not the JSON response the passkey
             // middleware recognizes, so the account-bound sign-in proof (the recent sign-in a
@@ -331,6 +352,7 @@ class AppServiceProvider extends ServiceProvider
             if ($afterPassword && TrustedDevices::enabled() && request()->boolean('trust_device')) {
                 app(TrustedDevices::class)->trust(request(), $event->user);
             }
+            $allowance();
         });
 
         // Keys live under the private storage root, which the deploy excludes from its
@@ -352,10 +374,14 @@ class AppServiceProvider extends ServiceProvider
             : 'oauth.authorize');
         // The consent page shows each scope's description in the reader's language.
         View::composer(['bherila-auth::oauth.authorize', 'oauth.authorize'], static function (ViewContract $view): void {
-            $view->with('scopes', array_map(
+            $view->with('scopes', $scopes = array_map(
                 static fn (Scope $scope): Scope => new Scope($scope->id, __($scope->description)),
                 [...$view->getData()['scopes'] ?? []],
             ));
+            // The provider's own page says what was asked for and where the browser goes next.
+            if ($view->name() === 'oauth.authorize') {
+                $view->with('consentPage', app(OAuthConsentPage::class)->describe(request(), $view->getData()['client'] ?? null, array_values($scopes)));
+            }
         });
         // The admission invitation scope is Passport's only: it is not in the profile's catalog, so
         // it is never advertised, offered to a person or registered by a dynamic client, and

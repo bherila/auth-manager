@@ -19,7 +19,9 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
+use BWH\AuthManager\Services\PasswordChallenge;
 use BWH\AuthManager\Services\TrustedDevices;
+use BWH\AuthManager\Services\TypedCodeBudget;
 use BWH\AuthManager\Support\ApplicationRegistration;
 use BWH\AuthManager\Support\SignInApplicationContext;
 use Illuminate\Contracts\View\View;
@@ -27,7 +29,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 
 class LoginController extends Controller
@@ -38,11 +39,6 @@ class LoginController extends Controller
 
     /** Request attribute: a submitted password was checked and refused (the `auth-manager.password-login` limiter). */
     public const PASSWORD_REJECTED = 'auth_manager_password_rejected';
-
-    /** Codes one address can be sent through the password flow in the window below. */
-    private const PASSWORD_CHALLENGE_MAIL_LIMIT = 5;
-
-    private const PASSWORD_CHALLENGE_MAIL_WINDOW_SECONDS = 300;
 
     public function show(Request $request, SignInApplicationContext $application, ApplicationRegistration $registration): View
     {
@@ -82,6 +78,7 @@ class LoginController extends Controller
             'passwordChallenge' => $attempt === null ? null : [
                 'attempt_token' => (string) $attempt->getAttribute('token'),
                 'email' => (string) $request->session()->get(self::PASSWORD_CHALLENGE_SESSION_KEY.'.email'),
+                'recovery' => (bool) $request->session()->get(self::PASSWORD_CHALLENGE_SESSION_KEY.'.recovery', false),
                 'trust_days' => TrustedDevices::enabled() ? (int) config('auth-manager.sign_in.trusted_device_days') : null,
             ],
         ]);
@@ -171,7 +168,7 @@ class LoginController extends Controller
         return $rps;
     }
 
-    public function login(Request $request, LoginThrottle $throttle, TwoFactorService $twoFactor, PasswordCredentials $passwords): RedirectResponse
+    public function login(Request $request, LoginThrottle $throttle, PasswordCredentials $passwords): RedirectResponse
     {
         $email = $request->input('email', '');
         $credentials = $request->only('email', 'password');
@@ -213,7 +210,7 @@ class LoginController extends Controller
         }
 
         if (config('auth-manager.sign_in.code_after_password') && ! $user->isTestLogin()) {
-            return $this->startPasswordChallenge($request, $user, $remember, $twoFactor);
+            return $this->startPasswordChallenge($request, $user, $remember);
         }
 
         if ($user->isTestLogin()) {
@@ -249,13 +246,14 @@ class LoginController extends Controller
             return response()->json(['success' => false, 'message' => 'That sign-in expired. Start again.'], 422);
         }
 
-        if (! $this->mayMailPasswordChallenge($user)) {
+        if (! app(PasswordChallenge::class)->mayMail($user)) {
             return response()->json(['success' => false, 'message' => 'Too many sign-in code requests. Please try again later.'], 429);
         }
 
         $attempt->update(['is_used' => true]);
         $remember = (bool) $request->session()->get((string) config('bherila-auth.two_factor.session_remember_key'), false);
         $next = $twoFactor->startChallenge($user, $request, $remember);
+        app(TypedCodeBudget::class)->followsPassword($next);
         $request->session()->put(self::PASSWORD_CHALLENGE_SESSION_KEY.'.token', (string) $next->getAttribute('token'));
 
         return response()->json(['success' => true, 'attempt_token' => (string) $next->getAttribute('token')]);
@@ -271,25 +269,18 @@ class LoginController extends Controller
             : redirect()->route('auth-manager.login');
     }
 
-    private function startPasswordChallenge(Request $request, User $user, bool $remember, TwoFactorService $twoFactor): RedirectResponse
+    private function startPasswordChallenge(Request $request, User $user, bool $remember): RedirectResponse
     {
         $device = app(TrustedDevices::class)->standingInFor($request, $user);
         if ($device !== null) {
             return $this->finishOnTrustedDevice($request, $user, $device, $remember);
         }
 
-        if (! $this->mayMailPasswordChallenge($user)) {
+        if (! app(PasswordChallenge::class)->open($request, $user, $remember)) {
             return back()
                 ->withErrors(['email' => __('Too many sign-in code requests. Please try again later.')])
                 ->withInput($request->only('email', 'remember'));
         }
-
-        $request->session()->regenerate();
-        $attempt = $twoFactor->startChallenge($user, $request, $remember);
-        $request->session()->put(self::PASSWORD_CHALLENGE_SESSION_KEY, [
-            'token' => (string) $attempt->getAttribute('token'),
-            'email' => (string) $user->getAttribute('email'),
-        ]);
 
         return redirect()->route('auth-manager.login');
     }
@@ -362,18 +353,6 @@ class LoginController extends Controller
         ]);
     }
 
-    /** Only someone holding the password gets here, so this can't reveal whether an account exists. */
-    private function mayMailPasswordChallenge(User $user): bool
-    {
-        $key = 'password-challenge-mail:'.$user->getKey();
-        if (RateLimiter::tooManyAttempts($key, self::PASSWORD_CHALLENGE_MAIL_LIMIT)) {
-            return false;
-        }
-        RateLimiter::hit($key, self::PASSWORD_CHALLENGE_MAIL_WINDOW_SECONDS);
-
-        return true;
-    }
-
     private function invalidCredentials(Request $request): RedirectResponse
     {
         $request->attributes->set(self::PASSWORD_REJECTED, true);
@@ -411,7 +390,7 @@ class LoginController extends Controller
             $request->session()->put('url.intended', route('auth-manager.settings.account'));
         }
         $remember = $request->boolean('remember');
-        $user = User::firstHoldingEmail(User::query(), $email);
+        $user = User::reachedBy(User::query(), $email);
 
         $policy = app(FederationPolicy::class);
         $rule = $user ? $policy->required($user) : null;

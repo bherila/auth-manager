@@ -12,7 +12,8 @@ enabled, the sign-in page is also unchanged.
 
 An upstream is another Auth Manager instance, signing in through its existing OAuth identity contract
 (`GET /api/oauth/user`), one [Google Workspace](#google-workspace) or one
-[Microsoft Entra ID](#microsoft-entra-id) tenant. Automatic account linking is a separate issue (#313).
+[Microsoft Entra ID](#microsoft-entra-id) tenant. Nobody is linked
+automatically unless the deployment and a rule both [allow it](#automatic-linking).
 
 ## Deployment limits
 
@@ -23,6 +24,7 @@ own; embedded, a host can also set them through `auth-manager-embedded.config.au
 | --- | --- | --- |
 | `AUTH_MANAGER_FEDERATION_ENABLED` | `false` | Whether federation can be configured at all. Anything other than true or false stops the configuration from loading. |
 | `AUTH_MANAGER_FEDERATION_WEBSITE_RECOVERY` | `false` | Permit a configured outage email code when code-only sign-in is enabled. Check every relying application's assurance policy first. |
+| `AUTH_MANAGER_FEDERATION_AUTOMATIC_LINKING` | `false` | Whether a rule may turn on [automatic linking](#automatic-linking) for a Google Workspace. Alone it links nobody. |
 | `AUTH_MANAGER_IDENTITY_RESPONSE_ISSUER` | `false` | On the upstream identity profile, advertise and include the local authorization response issuer. The resource profile already supplies its issuer. |
 | `AUTH_MANAGER_FEDERATION_ISSUERS` | empty | Comma-separated issuers an upstream provider may have, compared exactly (no trailing slash). Standalone, empty permits any HTTPS issuer and a non-empty list permits only its entries. **Embedded, the list is mandatory**: empty permits no upstream at all. |
 | `AUTH_MANAGER_FEDERATION_SECRET_REFERENCES` | empty | Comma-separated names of upstream client secrets (lowercase letters, digits and dashes). For each name, `AUTH_MANAGER_FEDERATION_SECRET_<NAME>` holds the secret, with the name upper-cased and dashes as underscores: `family-upstream` is read from `AUTH_MANAGER_FEDERATION_SECRET_FAMILY_UPSTREAM`. A listed name without a value stops the configuration from loading. |
@@ -122,6 +124,7 @@ client to another application.
 - the scopes, where the identity comes from and how a forced sign-in is asked for
 - extra authorization request parameters, which are hints only
 - which claim is the stable subject, which subjects are valid, and whether the address was proved
+- whether the upstream controls the addresses it proves, so that a rule may link automatically
 - why a validated identity is still refused, as the audit log records it
 - the settings of its own an administrator fills in, stored in `type_settings`
 
@@ -146,9 +149,6 @@ stored provider whose type or settings are not usable starts no sign-in. `type_s
 place for a secret: it appears in the administrator's responses. Changing it needs a new test
 sign-in, like any other connection setting.
 
-Automatic account linking is not in this release, so there is no deployment setting for it and the
-rule endpoints refuse an `automatic_linking` field.
-
 ### Google Workspace
 
 One provider is one Workspace, and an installation can have one, because issuers are unique.
@@ -170,6 +170,7 @@ Who can sign in:
 - A personal account, such as a Gmail one, can't use this provider even if a rule names its address.
 - `hd` and `prompt=select_account` are sent only to help the person choose the right account.
 - `verified_email` is recorded only when Google reports `email_verified`.
+- A rule can link people at their first Google sign-in ([automatic linking](#automatic-linking)).
 
 **Signing in again.** Google has no `prompt=login`. When an application or this provider needs a
 fresh sign-in, the request asks for `max_age=0` and `auth_time`, and the sign-in is refused unless
@@ -236,9 +237,9 @@ sign in to test it, then delete the old secret.
 | Table | Holds |
 | --- | --- |
 | `identity_providers` | One upstream: a stable `key`, `display_name`, `type` (`auth_manager`, `google` or `entra`), the exact `issuer`, `client_id`, `client_secret_reference` or the encrypted `client_secret` of a [connected instance](#connecting-two-instances), `enabled`, `callback_issuer_policy` for the RFC 9207 `iss` on its authorization response (`required`, `advertised` or `when_present`), and `type_settings`, the values its [type](#provider-types) declares. Key and issuer are unique. |
-| `sign_in_rules` | Routing for the domains and addresses it applies to: its provider, `enabled`, `mode` (`preferred` or `required`; the former `optional` always behaved as `preferred` and is now stored as it), `upstream_prompt` (`redirect` straight after the address, or `confirm` first), `fallback_mode` (`always`, `provider_disabled` or `never`) with `fallback_methods` (`passkey`, `email_code`), and `refresh_window_days` (default 7, at most 90). A rule's provider cannot be deleted while the rule exists. |
+| `sign_in_rules` | Routing for the domains and addresses it applies to: its provider, `enabled`, `mode` (`preferred` or `required`; the former `optional` always behaved as `preferred` and is now stored as it), `upstream_prompt` (`redirect` straight after the address, or `confirm` first), `fallback_mode` (`always`, `provider_disabled` or `never`) with `fallback_methods` (`passkey`, `email_code`), `refresh_window_days` (default 7, at most 90) and `automatic_linking` (default false). A rule's provider cannot be deleted while the rule exists. |
 | `sign_in_rule_domains` | What each rule applies to, normalized: in `domain`, a whole domain or, with an `@`, one address, unique across all rules. The first has `alias` false, which only orders the list. |
-| `linked_identities` | An upstream identity linked to a local account: `user_id`, `identity_provider_id`, `issuer`, `upstream_subject`, `linked_by` (`self` or `admin`), `linked_at`, `last_authenticated_at`, `window_renewed_at`, the verification evidence (`verification_source`, `verified_email`), and `retired_at`/`retired_reason`/`former_user_id`. |
+| `linked_identities` | An upstream identity linked to a local account: `user_id`, `identity_provider_id`, `issuer`, `upstream_subject`, `linked_by` (`self`, `admin` or `auto`), `linked_at`, `last_authenticated_at`, `window_renewed_at`, the verification evidence (`verification_source`, `verified_email`), and `retired_at`/`retired_reason`/`former_user_id`. |
 | `emergency_access_designations` | The accounts designated for emergency access, with who designated them and when. |
 
 Issuers and upstream subjects are compared byte for byte, like `users.subject`
@@ -362,7 +363,7 @@ While federation is enabled and at least one rule is, `/login` is one form that 
    an account outside the Workspace or tenant. The upstream tokens are dropped; nothing upstream is
    stored but the link's timestamps.
 
-The identity's issuer and subject choose the account, never an address:
+The identity's issuer and subject choose the account, never the address the person typed:
 
 - **Linked** to an active account: it signs in as that account, with its own subject, grants and
   roles. The session records `amr` `fed` at the `single` rung and the callback's time as `auth_time`,
@@ -371,8 +372,8 @@ The identity's issuer and subject choose the account, never an address:
   `federated`.
 - **Linked to a disabled account**, or a **retired** pair: refused. A retired pair is taken over only
   by an administrator's binding.
-- **Not linked**: nobody signs in, and nothing links automatically. The person is asked to sign in to
-  their account here to link it ([below](#linking-your-own-account)).
+- **Not linked**: nobody signs in. The person is asked to sign in to their account here to link it
+  ([below](#linking-your-own-account)). The one exception is [automatic linking](#automatic-linking).
 
 The page to return to is the one the flow started from: each flow keeps its own copy of the pending
 authorization request (`url.intended`), so two tabs each return to their own consent screen. Only a
@@ -415,6 +416,46 @@ When the local sign-in is not recent enough, the confirmation page offers
 [Sign in again](account-security.md#signing-in-again), which keeps the pending link and returns to
 the page; an account that must sign in through its organization is told to sign out instead.
 
+### Automatic linking
+
+With automatic linking, a person's Google Workspace identity is linked to their existing account at
+their first Google sign-in, without the local sign-in above. It is off by default and needs two
+switches: `AUTH_MANAGER_FEDERATION_AUTOMATIC_LINKING` for the deployment, and **Link people
+automatically** (`automatic_linking`) on the rule, which is the administrator's approval in advance
+for everyone the rule covers.
+
+It links only when all of these hold, read under the lock that every change to people, rules and
+providers takes (`AutomaticLinking`). Otherwise nothing changes and the person links the identity
+themselves:
+
+- The provider is a Google Workspace, and the signed `hd` claim is its primary domain. Other Auth
+  Managers and Entra tenants never link automatically.
+- Google reports `email_verified` as true. Signing in through an existing link doesn't need it, so
+  linking checks it itself.
+- The rule that covers the returned address opted in. An address with a rule of its own follows
+  that rule, not its domain's.
+- Exactly one account here holds that address, and the address is confirmed here
+  (`users.email_verified_at`, by the person or by an administrator who vouched for it) with no mail
+  bounced since. Changing an address clears that, so it has to be confirmed again.
+- It is the account's first link to that provider, and the first link of that Google identity.
+  Unlinked ones count.
+- The account can sign in and is not a provider administrator, an emergency-access administrator or a
+  test login. Google roles and groups are never read.
+
+The link records `linked_by` `auto`, `verification_source` `upstream_sign_in` and the address as
+`verified_email`. It is audited, and the person is emailed (`automatic_link_notice`). The email names the
+provider and nothing of the Google identity. No sign-in method is removed, and the local address is not
+marked confirmed by it. If the email can't be sent, the link stands and the failure is reported.
+
+**Before turning it on**, consider who could receive an address after someone else. Once an account is
+linked, a new person given its address has another Google subject and is never linked to it. But an
+account that was never linked goes to whoever holds its address at Google, so disable or delete
+the accounts of people who left first. Don't use it where addresses are reused.
+
+Turning the deployment setting off stops new links at once and keeps the existing ones. The rule
+keeps its choice, shown as locked. An administrator can unlink any of them, and an unlinked identity is
+never linked automatically again.
+
 ## Emergency access
 
 An emergency-access administrator is a provider administrator designated to keep local sign-in,
@@ -454,7 +495,7 @@ throttle bucket, per administrator, and also spends the administrator API's
 | `POST /federation/connection-requests/find` | `auth-manager.federation.connection-requests.find`, 10/min | `code`. Which instance asks, for its callback, and the application it already has. |
 | `POST /federation/connection-requests/approve` | `auth-manager.federation.connection-requests.approve`, 10/min | `code`, and either `access` for a new application (`all_users`, `group` with `group`, or `nobody`) or `renew`, the key of the one `find` showed. |
 | `POST /federation/connection-requests/deny` | `auth-manager.federation.connection-requests.deny`, 10/min | `code`. |
-| `POST /federation/rules` | `auth-manager.federation.rules.store`, 20/min | `provider` is the provider's key. |
+| `POST /federation/rules` | `auth-manager.federation.rules.store`, 20/min | `provider` is the provider's key. `automatic_linking` true is refused unless the deployment allows it and the provider is a Google Workspace. |
 | `PATCH /federation/rules/{id}` | `auth-manager.federation.rules.update`, 20/min | |
 | `DELETE /federation/rules/{id}` | `auth-manager.federation.rules.destroy`, 20/min | |
 | `GET /users/{id}/linked-identities` | none (read) | Also in every directory user payload as `linked_identities`. |
@@ -562,7 +603,7 @@ changed fields (`changed_fields`), never their secret values.
 | `identity_provider_created`, `identity_provider_updated`, `identity_provider_deleted` | The provider: `identity_provider_id`, `identity_provider_key`, `issuer` (no person) |
 | `federation_connection_approved`, `federation_connection_denied`, `federation_connection_collected` | On the approving instance: the asking `issuer` and, except for a denial, the `oauth_client_id`. Collecting has no administrator. Approving also writes `application_registered` and the access list entry, or has `renewed`. |
 | `sign_in_rule_created`, `sign_in_rule_updated`, `sign_in_rule_deleted` | The rule: `sign_in_rule_id`, its provider and `domains` (no person) |
-| `linked_identity_bound`, `linked_identity_unlinked` | The person: `linked_identity_id`, `identity_provider_id`, `issuer`, `upstream_subject_sha256`, `linked_by` |
+| `linked_identity_bound`, `linked_identity_unlinked` | The person: `linked_identity_id`, `identity_provider_id`, `issuer`, `upstream_subject_sha256`, `linked_by`. An automatic link has no administrator: it names the person as the actor, and `sign_in_rule_id`, the rule that allowed it. |
 | `emergency_access_designated`, `emergency_access_removed` | The person |
 
 Link events store a SHA-256 of the upstream subject, never the subject itself, and never an upstream

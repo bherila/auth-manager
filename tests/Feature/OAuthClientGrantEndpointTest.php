@@ -198,6 +198,34 @@ class OAuthClientGrantEndpointTest extends TestCase
         $this->withToken($accessToken)->getJson('/api/oauth/user')->assertUnauthorized();
     }
 
+    /**
+     * The decision on the consent page names no client of its own: it is checked against the
+     * client of the authorization it answers, with federation on or off.
+     */
+    public function test_approving_or_denying_consent_rechecks_access_to_the_pending_client(): void
+    {
+        $this->withoutVite();
+        foreach ([false, true] as $federation) {
+            config(['auth-manager.federation.enabled' => $federation]);
+            foreach (['POST', 'DELETE'] as $method) {
+                [$user, $client] = $this->grantedClient();
+                $this->actingAs($user)->get($this->authorizationUrl($client).'&prompt=consent')->assertOk();
+                $token = session('authToken');
+                app(OAuthClientGrantService::class)->revoke((string) $user->getKey(), (string) $client->getKey());
+
+                $this->call($method, '/oauth/authorize', ['auth_token' => $token])
+                    ->assertForbidden()->assertSee('Example Application');
+            }
+        }
+
+        // With access intact the decision goes through as before.
+        [$user, $client] = $this->grantedClient();
+        $this->actingAs($user)->get($this->authorizationUrl($client).'&prompt=consent')->assertOk();
+        $location = (string) $this->post('/oauth/authorize', ['auth_token' => session('authToken')])->assertRedirect()->headers->get('Location');
+        $this->assertStringStartsWith('https://app.example.test/oauth/callback?', $location);
+        $this->assertStringContainsString('code=', $location);
+    }
+
     /** @return array{User, Client, string} */
     private function grantedClient(): array
     {

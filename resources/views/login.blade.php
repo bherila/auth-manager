@@ -68,6 +68,9 @@
             @endif
 
             @isset($passwordChallenge)
+                @if ($passwordChallenge['recovery'])
+                    <p role="status" class="border-border bg-muted mt-4 rounded-md border px-3 py-2 text-sm">{{ __('Password reset. Enter the emailed code to finish signing in.') }}</p>
+                @endif
                 <div
                     id="email-code-login-mount"
                     class="mt-6"

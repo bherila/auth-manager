@@ -20,17 +20,21 @@ use BWH\AuthManager\Http\Controllers\FederationAdminController;
 use BWH\AuthManager\Http\Controllers\FederationConnectionAdminController;
 use BWH\AuthManager\Http\Controllers\HomeController;
 use BWH\AuthManager\Http\Controllers\IdentityLifecycleController;
+use BWH\AuthManager\Http\Controllers\IdentityMergeAdminController;
 use BWH\AuthManager\Http\Controllers\ImpersonationAdminController;
 use BWH\AuthManager\Http\Controllers\InvitationAcceptanceController;
 use BWH\AuthManager\Http\Controllers\InvitationAgentController;
+use BWH\AuthManager\Http\Controllers\InvitationGroupsController;
 use BWH\AuthManager\Http\Controllers\InviteCodeController;
 use BWH\AuthManager\Http\Controllers\LinkedIdentityAdminController;
 use BWH\AuthManager\Http\Controllers\LinkedIdentityController;
 use BWH\AuthManager\Http\Controllers\LocaleController;
 use BWH\AuthManager\Http\Controllers\LoginController;
 use BWH\AuthManager\Http\Controllers\MailDeliveryController;
+use BWH\AuthManager\Http\Controllers\ManagedSignInController;
 use BWH\AuthManager\Http\Controllers\ManagementController;
 use BWH\AuthManager\Http\Controllers\OAuthUserController;
+use BWH\AuthManager\Http\Controllers\PasskeyOfferController;
 use BWH\AuthManager\Http\Controllers\PasswordResetController;
 use BWH\AuthManager\Http\Controllers\SignInAgainController;
 use BWH\AuthManager\Http\Controllers\SignUpController;
@@ -87,6 +91,8 @@ Route::post('/logout', function (Request $request) {
 Route::middleware([Authenticate::class, RequireActiveUser::class])->group(function (): void {
     Route::get('/applications', HomeController::class)->name('applications');
     Route::get('/sign-in-return', ApplicationSignInReturnController::class)->name('sign-in-return');
+    // Offered once after a forgotten password was replaced (docs/account-security.md).
+    Route::get('/passkey-offer', PasskeyOfferController::class)->name('passkey-offer');
     Route::get('/settings', [AccountSettingsController::class, 'show'])->name('settings.account');
     Route::post('/settings/password/verify', [AccountSettingsController::class, 'verifyPasswordChange'])->middleware('throttle:5,1,auth-manager.settings.password.verify')->name('settings.password.verify');
     Route::delete('/settings/password', [AccountSettingsController::class, 'removePassword'])->middleware('throttle:5,1,auth-manager.settings.password.remove')->name('settings.password.remove');
@@ -160,6 +166,10 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
         Route::post('/users/{user}/email-proof', [DirectoryAdminController::class, 'sendEmailProof'])->middleware('throttle:10,1,auth-manager.admin.users.email-proof');
         Route::put('/users/{user}/email-confirmation', [DirectoryAdminController::class, 'updateEmailConfirmation'])->middleware('throttle:20,1,auth-manager.admin.users.email-confirmation');
         Route::delete('/users/{user}', [DirectoryAdminController::class, 'destroy']);
+        // Two accounts, one person (docs/identity-merges.md). {user} is the account that is kept.
+        Route::get('/users/{user}/merges', [IdentityMergeAdminController::class, 'index'])->whereNumber('user');
+        Route::post('/users/{user}/merges/preview', [IdentityMergeAdminController::class, 'preview'])->whereNumber('user')->middleware('throttle:30,1,auth-manager.admin.users.merge-preview');
+        Route::post('/users/{user}/merges', [IdentityMergeAdminController::class, 'store'])->whereNumber('user')->middleware('throttle:10,1,auth-manager.admin.users.merge');
         Route::put('/users/{user}/clients/{client}', [DirectoryAdminController::class, 'grantClient']);
         Route::delete('/users/{user}/clients/{client}', [DirectoryAdminController::class, 'revokeClient']);
         // "View as…" (docs/impersonation.md): off unless AUTH_MANAGER_IMPERSONATION_APPLICATIONS.
@@ -252,6 +262,8 @@ Route::middleware([Authenticate::class, RequireProviderAdmin::class])->group(fun
             Route::put('/invite-settings', [AccessListAdminController::class, 'updateInviteSettings']);
             Route::put('/allowances/{user}', [AccessListAdminController::class, 'updateAllowance'])->whereNumber('user');
             Route::delete('/allowances/{user}', [AccessListAdminController::class, 'destroyAllowance'])->whereNumber('user');
+            Route::get('/invitations', [InvitationGroupsController::class, 'index']);
+            Route::put('/invitations/{invitation}/groups', [InvitationGroupsController::class, 'update'])->whereNumber('invitation');
             Route::post('/codes', [AccessListAdminController::class, 'storeCode']);
             Route::delete('/codes/{code}', [AccessListAdminController::class, 'revokeCode'])->whereNumber('code');
         });
@@ -271,6 +283,9 @@ Route::get('/applications/manage', [ApplicationAccessController::class, 'directo
 
 Route::middleware([Authenticate::class, RequireActiveUser::class, ApplicationAccessResponse::class, 'throttle:auth-manager.access-writes'])
     ->prefix('/applications/{application}/access')->group(function (): void {
+        Route::get('/sign-in', [ManagedSignInController::class, 'index'])->name('applications.access.sign-in');
+        Route::post('/sign-in/preview', [ManagedSignInController::class, 'preview'])->middleware('throttle:auth-manager.sign-in-preview')->name('applications.access.sign-in.preview');
+        Route::post('/sign-in/apply', [ManagedSignInController::class, 'apply'])->name('applications.access.sign-in.apply');
         Route::get('/', [ApplicationAccessController::class, 'index'])->name('applications.access');
         Route::post('/browse', [ApplicationAccessController::class, 'browse'])->name('applications.access.browse');
         Route::post('/update', [ApplicationAccessController::class, 'update'])->name('applications.access.update');
@@ -280,6 +295,8 @@ Route::middleware([Authenticate::class, RequireActiveUser::class, ApplicationAcc
         Route::post('/provision', [ApplicationAccessController::class, 'provision'])->name('applications.access.provision');
         // Invitations by email; off unless AUTH_MANAGER_INVITATIONS_ENABLED.
         Route::post('/invitations', [AccessInvitationController::class, 'store'])->name('applications.access.invitations.store');
+        Route::post('/invitations/{invitation}/access', [AccessInvitationController::class, 'update'])
+            ->whereNumber('invitation')->name('applications.access.invitations.update');
         Route::post('/invitations/{invitation}/resend', [AccessInvitationController::class, 'resend'])
             ->whereNumber('invitation')->name('applications.access.invitations.resend');
         Route::post('/invitations/{invitation}/revoke', [AccessInvitationController::class, 'revoke'])

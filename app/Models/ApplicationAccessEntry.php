@@ -53,10 +53,16 @@ class ApplicationAccessEntry extends Model
      */
     public const VERB_INVITE_ROLES = 'invite_roles';
 
-    /** The verbs that delegate administration of the application rather than use of it. */
-    public const ADMINISTRATION_VERBS = [self::VERB_VIEW, self::VERB_MANAGE, self::VERB_DIRECTORY, self::VERB_INVITE_ROLES];
+    /** Change ordinary sign-in grants for this application only. */
+    public const VERB_MANAGE_SIGN_IN = 'manage_sign_in';
 
-    public const VERBS = [self::VERB_ACCESS, self::VERB_INVITE, ...self::ADMINISTRATION_VERBS];
+    /** An administrator makes this group available to sign-in managers. Grants nothing to its members. */
+    public const VERB_OFFER_GROUP = 'offer_group';
+
+    /** The verbs that delegate administration of the application rather than use of it. */
+    public const ADMINISTRATION_VERBS = [self::VERB_VIEW, self::VERB_MANAGE, self::VERB_DIRECTORY, self::VERB_INVITE_ROLES, self::VERB_MANAGE_SIGN_IN];
+
+    public const VERBS = [self::VERB_ACCESS, self::VERB_INVITE, ...self::ADMINISTRATION_VERBS, self::VERB_OFFER_GROUP];
 
     /**
      * Built in: every account, and people who have none yet. Allowing it opens sign-up through
@@ -93,6 +99,8 @@ class ApplicationAccessEntry extends Model
 
     public const SOURCE_ADMINISTRATOR = 'administrator';
 
+    public const SOURCE_SIGN_IN_MANAGER = 'sign_in_manager';
+
     public const SOURCE_INVITATION = 'invitation';
 
     public const SOURCE_REGISTRATION = 'registration';
@@ -108,6 +116,7 @@ class ApplicationAccessEntry extends Model
 
     public const SOURCES = [
         self::SOURCE_ADMINISTRATOR,
+        self::SOURCE_SIGN_IN_MANAGER,
         self::SOURCE_INVITATION,
         self::SOURCE_REGISTRATION,
         self::SOURCE_IMPORT,
@@ -134,8 +143,11 @@ class ApplicationAccessEntry extends Model
      * has an account. Everyone and Authenticated Users never administer: administration is given
      * to named people and groups, or deliberately to provider administrators.
      */
-    public static function principalMayHold(string $principal, string $verb): bool
+    public static function principalMayHold(string $principal, string $verb, ?string $effect = null): bool
     {
+        if ($verb === self::VERB_OFFER_GROUP) {
+            return $principal === self::PRINCIPAL_GROUP && $effect !== self::EFFECT_DENY;
+        }
         if (in_array($verb, self::ADMINISTRATION_VERBS, true)) {
             return ! in_array($principal, [self::PRINCIPAL_EVERYONE, self::PRINCIPAL_ALL_USERS], true);
         }

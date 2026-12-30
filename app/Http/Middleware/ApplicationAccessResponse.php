@@ -26,6 +26,10 @@ class ApplicationAccessResponse
     /** Back to the application's access page, showing the same person and searches, with why nothing came of the form. */
     public static function refused(Request $request, string $message): RedirectResponse
     {
+        if ($request->routeIs('auth-manager.applications.access.sign-in.*')) {
+            return redirect()->route('auth-manager.applications.access.sign-in', $request->route('application'))->withErrors(['access' => $message]);
+        }
+
         $subject = $request->input('subject');
 
         return redirect()->route('auth-manager.applications.access', array_filter([

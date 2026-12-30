@@ -2,13 +2,14 @@ import { tabIds, Tabs } from 'bwh-ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { directoryDraft, DRAFT_KEY } from '@/admin-directory/draft';
 import { GroupsPanel } from '@/admin-directory/GroupsPanel';
 import { NewPersonForm } from '@/admin-directory/NewPersonForm';
 import { PeopleList } from '@/admin-directory/PeopleList';
 import { PersonDetail, type PersonTab, personTabFrom } from '@/admin-directory/PersonDetail';
 import type { DirectoryQuery } from '@/admin-directory/query';
 import { listQueryString, pageQueryString, readQuery } from '@/admin-directory/query';
-import type { AccessGroup, DirectoryResponse, DirectoryUser, GroupsResponse } from '@/admin-directory/types';
+import type { AccessGroup, DirectoryDraft, DirectoryResponse, DirectoryUser, GroupsResponse, NewPersonDraft, PersonDraft } from '@/admin-directory/types';
 import { errorText } from '@/admin-directory/types';
 import { ConfirmProvider } from '@/components/confirm-dialog';
 import { SignInAgainBar, useFreshSignIn } from '@/components/sign-in-again';
@@ -16,6 +17,7 @@ import { useConfirmDiscard } from '@/components/use-unsaved-changes';
 import { fetchWrapper } from '@/fetchWrapper';
 import { appPath } from '@/lib/app-path';
 import { focusAfterRender } from '@/lib/focus';
+import { saveDraftState, takeDraft } from '@/lib/form-draft';
 import { t } from '@/lib/i18n';
 import { markNav, onNav } from '@/lib/shell-nav';
 
@@ -55,7 +57,24 @@ function DirectoryAdminPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const fresh = useFreshSignIn('admin');
-  const [message, setMessage] = useState<string | null>(null);
+  // What was unsaved when the administrator left to sign in again, read once as the page opens.
+  const [draft, setDraft] = useState<DirectoryDraft | null>(() => directoryDraft(takeDraft<unknown>(DRAFT_KEY)?.meta));
+  const personDraft = useRef<(() => PersonDraft | null) | null>(null);
+  const newPersonDraft = useRef<(() => NewPersonDraft | null) | null>(null);
+  const [message, setMessage] = useState<string | null>(() => draft === null ? null : t('You signed in again. What you had typed is still here: save it to finish.'));
+
+  /** Once a person's draft is back in their form, opening them again shows what is saved. */
+  const forgetPersonDraft = useCallback((): void => {
+    setDraft((current) => (current === null ? null : { ...current, person: undefined }));
+  }, []);
+
+  /** Keep what is unsaved in this tab while the administrator signs in again. Never a password. */
+  function stageDraft(): void {
+    const person = personDraft.current?.() ?? undefined;
+    const created = newPersonDraft.current?.() ?? undefined;
+    const staged = directoryDraft({ person, created });
+    if (staged !== null) saveDraftState<DirectoryDraft>(DRAFT_KEY, staged);
+  }
 
   const updateQuery = useCallback((next: Partial<DirectoryQuery>): void => {
     setQuery((current) => ({ ...current, ...next }));
@@ -209,10 +228,10 @@ function DirectoryAdminPage() {
         </div>
       </header>
 
-      <SignInAgainBar state={fresh} afterRefusal
-        title={t('Sign in again to change administrators, emergency access or linked sign-ins')}
-        unavailableTitle={t("You can't change administrators, emergency access or linked sign-ins here")}
-        detail={t("Those changes need a recent sign-in. Other changes to people don't. You will come straight back here.")} />
+      <SignInAgainBar state={fresh} afterRefusal onNavigate={stageDraft}
+        title={t("Sign in again to change a person's sign-in, access or administration")}
+        unavailableTitle={t("You can't change a person's sign-in, access or administration here")}
+        detail={t("Creating or reactivating an account, changing an address or password, giving access, and changing administrators, emergency access or linked sign-ins need a recent sign-in. Taking access away doesn't. What you typed is kept in this tab, except passwords, and you will come straight back here.")} />
 
       <div aria-live="polite">
         {error ? <p className="border-destructive bg-destructive/10 text-destructive rounded-md border p-3 text-sm" role="alert">{error}</p> : null}
@@ -233,7 +252,7 @@ function DirectoryAdminPage() {
             {selected !== null ? (
               <PersonDetail key={selected.id} user={selected} clients={data.clients} groups={groups}
                 passwordResetAvailable={data.password_reset_available} tab={personTab} onTab={setPersonTab} onBack={() => void confirmDiscard().then((discard) => { if (discard) { open(null); focusAfterRender(`person-${selected.id}`); } })}
-                onChanged={changed} onError={reportError} />
+                draft={draft?.person} onDraftRestored={forgetPersonDraft} draftSource={personDraft} onChanged={changed} onError={reportError} />
             ) : (
               <p className="text-muted-foreground border-border rounded-md border border-dashed p-8 text-center text-sm">
                 {t('Choose a person to see their sign-in, applications and groups.')}
@@ -257,7 +276,7 @@ function DirectoryAdminPage() {
       </div>
 
       <div role="tabpanel" id={tabIds('directory', 'new').panel} aria-labelledby={tabIds('directory', 'new').tab} hidden={tab !== 'new'}>
-        <NewPersonForm clients={data.clients} onError={reportError}
+        <NewPersonForm clients={data.clients} onError={reportError} draft={draft?.created} draftSource={newPersonDraft}
           onCreated={async (person, nextMessage) => {
             open(person);
             await changed(nextMessage);

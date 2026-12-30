@@ -104,6 +104,68 @@ class EndSessionTest extends TestCase
         }
     }
 
+    /**
+     * The address is read as a browser reads it, and anything a browser and a server could read
+     * differently is refused: credentials, backslashes, whitespace, control characters.
+     */
+    public function test_a_destination_that_could_be_read_two_ways_is_refused(): void
+    {
+        foreach ([
+            'https://other.example.test\\@pf.example.test/',
+            'https://other.example.test%5C@pf.example.test/',
+            'https://pf.example.test@other.example.test/',
+            'https://user:secret@pf.example.test/',
+            'https://@pf.example.test/',
+            "https://pf.example.test\t.other.example.test/",
+            'https://pf.example.test /',
+            "https://pf.example.test/\r\nX-Header: 1",
+            'https:\\\\pf.example.test/',
+            'https://pf.example.test\\.other.example.test/',
+            'javascript://pf.example.test/%0aalert(1)',
+            'https://pf.example.test/'.str_repeat('a', 2100),
+        ] as $destination) {
+            $this->endSession([
+                'client_id' => $this->clientId,
+                'post_logout_redirect_uri' => $destination,
+            ])->assertRedirect(url('/'));
+        }
+    }
+
+    /** Scheme and host compare without regard to case, and a default port is no port. */
+    public function test_the_redirect_goes_to_the_address_as_it_was_compared(): void
+    {
+        foreach ([
+            'HTTPS://PF.Example.Test:443/signed-out?from=app#top' => 'https://pf.example.test/signed-out?from=app#top',
+            'https://pf.example.test' => 'https://pf.example.test/',
+            'https://pf.example.test/a/../b' => 'https://pf.example.test/b',
+        ] as $requested => $expected) {
+            $this->endSession([
+                'client_id' => $this->clientId,
+                'post_logout_redirect_uri' => $requested,
+            ])->assertRedirect($expected);
+        }
+
+        DB::table('oauth_clients')->where('id', $this->clientId)
+            ->update(['redirect_uris' => json_encode(['https://PF.example.test:443/oauth/callback'])]);
+        $this->endSession([
+            'client_id' => $this->clientId,
+            'post_logout_redirect_uri' => 'https://pf.example.test/',
+        ])->assertRedirect('https://pf.example.test/');
+    }
+
+    /** Anyone can register a client where registration is open, so such a client names no destination. */
+    public function test_a_client_that_registered_itself_cannot_name_a_destination(): void
+    {
+        DB::table('oauth_clients')->where('id', $this->clientId)->update(['dynamically_registered_at' => now()]);
+        $this->actingAs(User::factory()->create());
+
+        $this->endSession([
+            'client_id' => $this->clientId,
+            'post_logout_redirect_uri' => 'https://pf.example.test/',
+        ])->assertRedirect(url('/'));
+        $this->assertGuest();
+    }
+
     public function test_an_unknown_client_cannot_name_a_destination(): void
     {
         $this->actingAs(User::factory()->create());

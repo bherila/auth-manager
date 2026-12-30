@@ -13,6 +13,7 @@ use BWH\AuthManager\Models\TrustedDevice;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Mail\OutboundMail;
 use BWH\AuthManager\Support\Locales;
+use BWH\AuthManager\Support\PublicUrl;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -139,8 +140,20 @@ final class SuspiciousSignInLockdown
 
     private function passwordResetUrl(): ?string
     {
-        return config('auth-manager.sign_in.password_reset')
-            ? url((string) config('bherila-auth.password_resets.request_url', '/forgot-password'))
-            : null;
+        if (! config('auth-manager.sign_in.password_reset')) {
+            return null;
+        }
+        $page = (string) config('bherila-auth.password_resets.request_url', '/forgot-password');
+
+        // Configuration may name a whole address; a path belongs on the configured application URL.
+        if (preg_match('~\Ahttps?://~i', $page) === 1) {
+            return $page;
+        }
+        // `//host/path` names its own host and takes the application URL's scheme.
+        if (str_starts_with($page, '//')) {
+            return (strtolower((string) parse_url((string) config('app.url'), PHP_URL_SCHEME)) === 'http' ? 'http:' : 'https:').$page;
+        }
+
+        return PublicUrl::to($page);
     }
 }

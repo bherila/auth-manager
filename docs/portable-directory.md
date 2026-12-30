@@ -46,9 +46,21 @@ first-party. `historical_client_owners` reports these preserved references.
 
 ## Protect the material
 
-Archive version 12 carries whether each [invite code](application-access-lists.md#invite-codes) was
-generated. A version 11 archive still imports, with its codes treated as chosen ones, except
-personal links.
+Archive version 15 records whether the provider generated each
+[invite code](application-access-lists.md#invite-codes). Earlier archives still import.
+Only their personal links are known to be generated.
+
+Version 14 carries [merged accounts](identity-merges.md) and which applications have
+confirmed them; an older archive has none.
+
+Version 13 carries the [access groups an invitation gives](access-groups.md#joining-by-invitation),
+who chose them and what became of each. A version 12 archive imports with none. An invitation that
+names a group id not yet allocated is refused, since a later group could take that id.
+
+Version 12 carries each sign-in rule's
+[automatic linking](federation.md#automatic-linking) opt-in and the links made by it. A version 11
+archive still imports, with no rule opted in. The target links nobody automatically until its own
+deployment allows it.
 
 Version 11 carries each application's [minimum sign-in](minimum-sign-in.md). A version 10
 archive still imports, with every application accepting any sign-in.

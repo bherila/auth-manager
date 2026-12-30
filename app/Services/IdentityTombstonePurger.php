@@ -99,6 +99,9 @@ class IdentityTombstonePurger
                 $invitations->delete();
                 // Finds the rows by account id, so it must run before the account goes.
                 app(AuthAuditErasure::class)->erase((int) $subject, $user->email, $tombstone->providerSubject());
+                // Accounts merged into this one were retired with it but may still wait for their own
+                // applications; without this they would name a row that no longer exists.
+                User::withTrashed()->where('merged_into_id', $subject)->toBase()->update(['merged_into_id' => null]);
                 $user->forceDelete();
             }
 

@@ -362,7 +362,7 @@ class ApplicationInviteCodeTest extends TestCase
         unset($payload['tables']['application_invite_codes'][0]['generated']);
         $bytes = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
 
-        $read = DirectoryArchive::decode(json_encode(['format' => DirectoryArchive::FORMAT, 'version' => 11, 'sha256' => hash('sha256', $bytes), 'payload' => base64_encode($bytes)], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES))['payload'];
+        $read = DirectoryArchive::decode(json_encode(['format' => DirectoryArchive::FORMAT, 'version' => 14, 'sha256' => hash('sha256', $bytes), 'payload' => base64_encode($bytes)], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES))['payload'];
 
         $row = $read['tables']['application_invite_codes'][0];
         $this->assertSame(DirectoryTransfer::COLUMNS['application_invite_codes'], array_keys($row));

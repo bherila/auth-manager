@@ -1,6 +1,7 @@
 import { tabIds, Tabs } from 'bwh-ui';
 import { ArrowLeft } from 'lucide-react';
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import { type ConfirmOptions, useConfirm } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
@@ -18,8 +19,9 @@ import { ImpersonationPanel } from './ImpersonationPanel';
 import { NOTHING_STAGED, planAccessChanges, type StagedAccess, stagedCount, unstage } from './person-access-changes';
 import { EmergencyDesignation, PersonFederation } from './PersonFederation';
 import { PersonApplications } from './PersonApplications';
+import { PersonMerges } from './PersonMerges';
 import { StatusPill } from './StatusPill';
-import type { AccessGroup, DirectoryUser, OAuthClient, Outcome } from './types';
+import type { AccessGroup, DirectoryUser, DraftSource, OAuthClient, Outcome, PersonDraft } from './types';
 import { errorText, passwordMinLength } from './types';
 
 export type PersonTab = 'access' | 'profile' | 'sign-in' | 'administration';
@@ -47,6 +49,11 @@ interface PersonDetailProps extends Outcome {
   tab: PersonTab;
   onTab: (tab: PersonTab) => void;
   onBack: () => void;
+  /** What was unsaved before a sign-in again; used only when it is this person's. */
+  draft?: PersonDraft;
+  /** The draft is in the form now, so the page must not offer it again. */
+  onDraftRestored?: () => void;
+  draftSource?: DraftSource<PersonDraft>;
 }
 
 function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
@@ -70,21 +77,36 @@ function Unsaved() {
  * unregistered clients) are staged and saved together with Apply; buttons that name an
  * action, such as Set password or Delete account, act at once after any confirmation.
  */
-export function PersonDetail({ user, clients, groups, passwordResetAvailable, tab, onTab, onBack, onChanged, onError }: PersonDetailProps) {
+export function PersonDetail({ user, clients, groups, passwordResetAvailable, tab, onTab, onBack, onChanged, onError, draft, onDraftRestored, draftSource }: PersonDetailProps) {
+  // Only this person's own draft, and only the address and access they had staged.
+  const restored = draft?.userId === user.id ? draft : undefined;
   const [name, setName] = useState(user.name);
-  const [email, setEmail] = useState(user.email);
+  const [email, setEmail] = useState(restored?.email ?? user.email);
   const [password, setPassword] = useState('');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
-  const [staged, setStaged] = useState<StagedAccess>(NOTHING_STAGED);
+  const [staged, setStaged] = useState<StagedAccess>(restored ? { groups: restored.groups, clients: restored.clients } : NOTHING_STAGED);
   const [applied, setApplied] = useState(0);
+  // Staged for a sign-in again: it is kept, so leaving must not ask about discarding it.
+  const [leaving, setLeaving] = useState(false);
   const confirm = useConfirm();
   const unregistered = clients.filter((client) => client.application_key === null);
   const heading = useRef<HTMLHeadingElement>(null);
   const key = `person-${user.id}`;
 
+  const wasRestored = restored !== undefined;
+  useEffect(() => {
+    if (wasRestored) onDraftRestored?.();
+  }, [wasRestored, onDraftRestored]);
+
   useEffect(() => setName(user.name), [user.name]);
-  useEffect(() => setEmail(user.email), [user.email]);
+  const shownEmail = useRef(user.email);
+  useEffect(() => {
+    // Follow the saved address when it changes, not on the first render, which may hold a draft.
+    if (shownEmail.current === user.email) return;
+    shownEmail.current = user.email;
+    setEmail(user.email);
+  }, [user.email]);
   // Opening a person moves focus to them, so a keyboard or screen-reader user lands where the content changed.
   useEffect(() => heading.current?.focus(), [user.id]);
 
@@ -188,7 +210,19 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
 
   const isAdministrator = user.roles.includes('admin');
   const pending = stagedCount(staged);
-  useUnsavedChanges(pending);
+  const emailChanged = email !== user.email ? 1 : 0;
+  useUnsavedChanges(leaving ? 0 : pending + emailChanged);
+  useEffect(() => {
+    if (!draftSource) return undefined;
+    draftSource.current = () => {
+      if (emailChanged === 0 && pending === 0) return null;
+      flushSync(() => setLeaving(true));
+
+      return { userId: user.id, email, groups: staged.groups, clients: staged.clients };
+    };
+
+    return () => { draftSource.current = null; };
+  }, [draftSource, email, emailChanged, pending, staged, user.id]);
   const ids = (id: PersonTab) => tabIds(key, id);
 
   return (
@@ -213,6 +247,11 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
         <StatusPill user={user} />
       </div>
 
+      {user.merged_into ? (
+        <p className="border-border rounded-md border p-3 text-sm" data-test="admin-user-merged">
+          {t('This account was merged into :name (:email). It stays only so its address and subject are never given to anyone else. Manage the account that was kept.', { name: user.merged_into.name, email: user.merged_into.email })}
+        </p>
+      ) : <>
       <Tabs label={user.name} idPrefix={key} items={TABS.map((item) => item.id === 'access' && pending > 0 ? { ...item, label: t('Access (:count)', { count: pending }) } : item)}
         value={tab} onChange={onTab} />
 
@@ -443,6 +482,12 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
           </Section>
         )}
 
+        {tab === 'administration' && (
+          <Section id={`${key}-merges`} title={t('Merge accounts')} description={t('For one person who ended up with two accounts. This account is kept.')}>
+            <PersonMerges key={user.id} user={user} busy={busy} confirmThen={confirmThen} />
+          </Section>
+        )}
+
         <Section id={`${key}-account`} title={t('Account')} description={t('Deactivating the account stops sign-in and revokes sessions and tokens. Deleting it removes the account; connected applications reconcile their own records.')}>
           <div className="flex flex-wrap gap-2">
             {user.status === 'active' ? (
@@ -481,6 +526,7 @@ export function PersonDetail({ user, clients, groups, passwordResetAvailable, ta
           </div>
         </Section>
       </div>
+      </>}
     </article>
   );
 }

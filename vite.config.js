@@ -34,6 +34,7 @@ export default defineConfig({
                 'resources/js/login.tsx',
                 'resources/js/admin-directory.tsx',
                 'resources/js/passkey-management.tsx',
+                'resources/js/passkey-offer.tsx',
                 'resources/js/account-settings.tsx',
                 'resources/js/test-login-confirm.ts',
                 ...LOCALES.map((locale) => `resources/js/messages/${locale}.js`),

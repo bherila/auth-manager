@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isCodeLocked, mapCodeError, mapPasskeyError } from '../../resources/js/auth/login-errors.ts';
+import { FreshSignInRequiredError, PasswordConfirmationRequiredError } from 'bwh-auth';
+import { isCodeLocked, mapCodeError, mapPasskeyAddError, mapPasskeyError } from '../../resources/js/auth/login-errors.ts';
 
 test('request throttles retain wait-and-retry guidance instead of locking code verification', () => {
   const message = 'Too many sign-in code requests. Please try again later.';
@@ -21,4 +22,13 @@ test('an account that cannot sign in is called inactive, whichever way the serve
     assert.equal(mapPasskeyError(new Error(`Authentication failed: ${message}`)), inactive);
   }
   assert.equal(mapPasskeyError(new Error('Authentication failed: User is not allowed to log in.')), inactive);
+});
+
+test('a passkey that was not added always leaves a way on', () => {
+  assert.equal(mapPasskeyAddError(new DOMException('', 'NotAllowedError')), 'No passkey was added. The request was cancelled or timed out.');
+  for (const lapsed of [new FreshSignInRequiredError(), new PasswordConfirmationRequiredError()]) {
+    assert.equal(mapPasskeyAddError(lapsed), "It's been a while since you signed in. Continue without a passkey, and add one later in Account and security.");
+  }
+  assert.equal(mapPasskeyAddError(new TypeError('Failed to fetch')), "We couldn't reach the server. Check your connection and try again.");
+  assert.equal(mapPasskeyAddError(new Error('Registration failed.')), "We couldn't add a passkey. Try again, or continue without one.");
 });

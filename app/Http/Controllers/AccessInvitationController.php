@@ -8,6 +8,7 @@ use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Services\DelegatedAccess\DelegatedAccessTransport;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
+use BWH\AuthManager\Services\Invitations\InvitationGroups;
 use BWH\AuthManager\Services\Invitations\IssuedInvitation;
 use BWH\AuthManager\Support\DelegatedAccessApplications;
 use BWH\AuthManager\Support\DelegatedAccessPermissions;
@@ -17,13 +18,14 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Invite someone by email to an application, from its access page; resend or revoke an invitation.
+ * Invite someone by email to an application, from its access page; change, resend or revoke an invitation.
  *
- * Inviting and resending need `invite_roles` and `manage` on the application's access list and everything
+ * Inviting, changing and resending need `invite_roles` and `manage` on the application's access list and everything
  * a write needs (a current grant, writes enabled for it, a recent confirmation). Revoking needs the
  * permissions only: it removes access that was never used. The access an invitation carries is
  * chosen explicitly from what the application advertises, and only an application that advertises
- * provisioning can be offered at all, since acceptance may have to create the account there.
+ * provisioning can be offered at all, since acceptance may have to create the account there. A
+ * provider administrator may also choose access groups ({@see InvitationGroups}).
  */
 class AccessInvitationController extends Controller
 {
@@ -47,12 +49,45 @@ class AccessInvitationController extends Controller
         if (($capabilities['controls']['provisioning'] ?? false) !== true) {
             throw ValidationException::withMessages(['invitation' => __('The application does not accept new accounts from this provider, so it cannot be offered in an invitation.')])->redirectTo($back);
         }
+        [$access, $input] = $this->chosenAccess($request, $capabilities, $back, [
+            'email' => ['required', 'string', 'email', 'max:255'], ...InvitationGroups::RULES,
+        ]);
+        $registration = RegisteredApplication::query()->where('key', $application)->where('enabled', true)->firstOrFail();
+
+        return $this->issued($back, $this->invitations->create($request, $request->user(), $registration, $input['email'], $access,
+            groupIds: array_map(intval(...), $input['groups'] ?? [])));
+    }
+
+    /** Change the access a pending invitation gives, keeping its link. Everything inviting needs, except email. */
+    public function update(Request $request, string $application, AccessInvitation $invitation): RedirectResponse
+    {
+        // Neither an application's own invitation nor one from a code or sign-up link carries roles.
+        abort_if($invitation->application !== $application || $invitation->requestedByApplication() || $invitation->fromCode() || $invitation->forRegistration(), 404);
+        $this->authorizeInvite($request, $application, sends: false);
+        $back = route('auth-manager.applications.access', ['application' => $application]);
+        $capabilities = $this->transport->send($request, $application, ['operation' => 'capabilities']);
+        abort_unless($invitation->isVisibleTo($request->user(), $capabilities), 404);
+        [$access, $input] = $this->chosenAccess($request, $capabilities, $back, ['revision' => ['required', 'string', 'size:64']]);
+        $this->invitations->changeAccess($request, $request->user(), $invitation, $access, $input['revision']);
+
+        return redirect()->to($back)->with('invitation_notice', __('The invitation was changed. Its link still works, and nobody was emailed.'));
+    }
+
+    /**
+     * The access a form chooses, within what the application lets this person give, and the rest of its input.
+     *
+     * @param  array<string, mixed>  $capabilities
+     * @param  array<string, list<string>>  $rules  for the form's other fields
+     * @return array{0: array{application_admin: bool, workspaces: list<array{id: string, role: string}>}, 1: array<string, mixed>}
+     */
+    private function chosenAccess(Request $request, array $capabilities, string $back, array $rules): array
+    {
         $contract = new DelegatedContract;
         $accountOnly = $contract->accountOnly($capabilities);
         $offersAdmin = ($capabilities['controls']['application_admin'] ?? false) === true;
 
         $input = $request->validate([
-            'email' => ['required', 'string', 'email', 'max:255'],
+            ...$rules,
             // Always a choice, never a default: an empty select fails `required`.
             'application_admin' => [$accountOnly || $offersAdmin ? 'required' : 'prohibited', 'boolean'],
             'workspaces' => [$accountOnly ? 'prohibited' : 'sometimes', 'array', 'max:10'],
@@ -86,9 +121,7 @@ class AccessInvitationController extends Controller
             throw ValidationException::withMessages(['workspaces' => __('Choose roles the application offers.')])->redirectTo($back);
         }
 
-        $registration = RegisteredApplication::query()->where('key', $application)->where('enabled', true)->firstOrFail();
-
-        return $this->issued($back, $this->invitations->create($request, $request->user(), $registration, $input['email'], $access));
+        return [$access, $input];
     }
 
     public function resend(Request $request, string $application, AccessInvitation $invitation): RedirectResponse
@@ -132,11 +165,11 @@ class AccessInvitationController extends Controller
 
     /**
      * Everything inviting needs that does not depend on whom: the switch, a configured application, the
-     * permissions, and the transport's own write checks.
+     * permissions, the transport's own write checks and, for one that sends, a mailer that delivers.
      *
      * @throws DelegatedAccessException
      */
-    private function authorizeInvite(Request $request, string $application): void
+    private function authorizeInvite(Request $request, string $application, bool $sends = true): void
     {
         abort_unless($this->permissions->invitationsEnabled(), 404);
         abort_unless(app(DelegatedAccessApplications::class)->find($application) !== null, 404);
@@ -144,7 +177,7 @@ class AccessInvitationController extends Controller
             throw new DelegatedAccessException('not_authorized', 403);
         }
         $this->transport->authorizeWrite($request, $application);
-        if (! AccessInvitationService::mailDelivers()) {
+        if ($sends && ! AccessInvitationService::mailDelivers()) {
             throw ValidationException::withMessages(['invitation' => __(self::MAIL_UNCONFIGURED)])
                 ->redirectTo(route('auth-manager.applications.access', ['application' => $application]));
         }

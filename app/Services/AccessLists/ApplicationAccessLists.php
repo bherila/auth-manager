@@ -94,9 +94,23 @@ class ApplicationAccessLists
      */
     public function matching(User $person, RegisteredApplication $application, string $verb = ApplicationAccessEntry::VERB_ACCESS): Collection
     {
-        if ($person->trashed()) {
+        if ($person->trashed() || $person->isMerged()) {
             return new Collection;
         }
+
+        return ApplicationAccessEntry::query()
+            ->where('registered_application_id', $application->getKey())
+            ->where('verb', $verb)
+            ->whereIn('principal_key', $this->principalKeys($person))
+            ->sharedLock()
+            ->get()
+            ->sortBy(static fn (ApplicationAccessEntry $entry): string => ($entry->effect === ApplicationAccessEntry::EFFECT_DENY ? '0' : '1').$entry->principal_key)
+            ->values();
+    }
+
+    /** @return list<string> */
+    private function principalKeys(User $person): array
+    {
         $keys = [ApplicationAccessEntry::keyFor(ApplicationAccessEntry::PRINCIPAL_PERSON, subject: (int) $person->getKey())];
         if (! $person->isTestLogin()) {
             $keys[] = ApplicationAccessEntry::keyFor(ApplicationAccessEntry::PRINCIPAL_EVERYONE);
@@ -109,14 +123,34 @@ class ApplicationAccessLists
             }
         }
 
-        return ApplicationAccessEntry::query()
-            ->where('registered_application_id', $application->getKey())
-            ->where('verb', $verb)
-            ->whereIn('principal_key', $keys)
-            ->sharedLock()
-            ->get()
-            ->sortBy(static fn (ApplicationAccessEntry $entry): string => ($entry->effect === ApplicationAccessEntry::EFFECT_DENY ? '0' : '1').$entry->principal_key)
-            ->values();
+        return $keys;
+    }
+
+    /**
+     * Resolve access to the manager directory in bulk, walking nested groups once.
+     * Actual page reads and changes always recheck both permissions on the application.
+     *
+     * @return list<int>
+     */
+    public function signInManagementIds(User $person): array
+    {
+        if (! $person->canLogin() || $person->isTestLogin()) {
+            return [];
+        }
+        $candidates = ApplicationAccessEntry::query()->where('verb', ApplicationAccessEntry::VERB_MANAGE_SIGN_IN)
+            ->where('effect', ApplicationAccessEntry::EFFECT_ALLOW)->distinct()->pluck('registered_application_id');
+        if ($candidates->isEmpty()) {
+            return [];
+        }
+
+        $entries = ApplicationAccessEntry::query()->whereIn('registered_application_id', $candidates)
+            ->whereIn('verb', [ApplicationAccessEntry::VERB_MANAGE_SIGN_IN, ApplicationAccessEntry::VERB_ACCESS])
+            ->whereIn('principal_key', $this->principalKeys($person))->get(['registered_application_id', 'verb', 'effect']);
+
+        return $entries->groupBy('registered_application_id')
+            ->filter(fn (Collection $rows): bool => $this->decision($rows->where('verb', ApplicationAccessEntry::VERB_MANAGE_SIGN_IN))['allowed']
+                && $this->decision($rows->where('verb', ApplicationAccessEntry::VERB_ACCESS))['allowed'])
+            ->keys()->all();
     }
 
     /**
@@ -127,7 +161,15 @@ class ApplicationAccessLists
      */
     public function explain(User $person, RegisteredApplication $application, string $verb = ApplicationAccessEntry::VERB_ACCESS): array
     {
-        $matching = $this->matching($person, $application, $verb);
+        return $this->decision($this->matching($person, $application, $verb));
+    }
+
+    /**
+     * @param  Collection<int, ApplicationAccessEntry>  $matching
+     * @return array{allowed: bool, deciding: Collection<int, ApplicationAccessEntry>, matching: Collection<int, ApplicationAccessEntry>}
+     */
+    private function decision(Collection $matching): array
+    {
         $denies = $matching->where('effect', ApplicationAccessEntry::EFFECT_DENY)->values();
         if ($denies->isNotEmpty()) {
             return ['allowed' => false, 'deciding' => $denies, 'matching' => $matching];
@@ -182,7 +224,10 @@ class ApplicationAccessLists
         if (! in_array($verb, ApplicationAccessEntry::VERBS, true)) {
             throw ValidationException::withMessages(['verb' => __('Unknown verb.')]);
         }
-        if (! ApplicationAccessEntry::principalMayHold($principal, $verb)) {
+        if (! ApplicationAccessEntry::principalMayHold($principal, $verb, $effect)) {
+            if ($verb === ApplicationAccessEntry::VERB_OFFER_GROUP) {
+                throw ValidationException::withMessages(['principal' => __('Only groups can be made available to sign-in managers.')]);
+            }
             throw ValidationException::withMessages(['principal' => in_array($verb, ApplicationAccessEntry::ADMINISTRATION_VERBS, true)
                 ? __('Administration is given to people, groups or Administrators, never to Everyone or Authenticated Users.')
                 : __('Only people with an account can invite: use Authenticated Users instead of Everyone.')]);
@@ -563,7 +608,7 @@ class ApplicationAccessLists
         $testClients = null;
 
         $wanted = [];
-        $candidates = User::query()
+        $candidates = User::query()->whereNull('merged_into_id')
             ->when(! $allUsers && $administrators !== ApplicationAccessEntry::EFFECT_ALLOW,
                 static fn ($query) => $query->whereKey(array_keys($personAllow + $groupAllow)))
             ->orderBy('id')

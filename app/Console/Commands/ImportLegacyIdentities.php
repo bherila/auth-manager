@@ -214,6 +214,7 @@ class ImportLegacyIdentities extends Command
                 'name' => $row->name,
                 'email' => $row->email,
                 'email_key' => User::emailKey((string) $row->email),
+                'mailbox_key' => User::mailboxKey((string) $row->email),
                 'email_verified_at' => $row->email_verified_at,
                 'password' => $row->password,
                 'user_role' => $role,

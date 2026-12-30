@@ -274,7 +274,7 @@ class AccessListAdminController extends Controller
             ],
             // Delegated administration through the application's access pages, each entry with its verb.
             'administration' => [
-                'entries' => collect(ApplicationAccessEntry::ADMINISTRATION_VERBS)
+                'entries' => collect([...ApplicationAccessEntry::ADMINISTRATION_VERBS, ApplicationAccessEntry::VERB_OFFER_GROUP])
                     ->flatMap(fn (string $verb) => $this->lists->entries($fresh, $verb))
                     ->map(fn (ApplicationAccessEntry $entry): array => $this->entry($entry))->values(),
             ],

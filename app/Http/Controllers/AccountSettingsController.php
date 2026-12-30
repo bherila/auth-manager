@@ -9,12 +9,15 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\AccountSettingsService;
 use BWH\AuthManager\Services\ApiAuthorization\AgentAccess;
 use BWH\AuthManager\Services\ApiAuthorization\PersonalTokens;
+use BWH\AuthManager\Services\AuthenticationContext;
 use BWH\AuthManager\Services\Federation\EmergencyAccessGuard;
 use BWH\AuthManager\Services\Federation\FederationLimits;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Federation\LinkedIdentities;
 use BWH\AuthManager\Services\PasswordChangeProof;
+use BWH\AuthManager\Services\PasswordRecoverySignIn;
 use BWH\AuthManager\Services\TrustedDevices;
+use BWH\AuthManager\Support\SignInApplicationContext;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -112,7 +115,18 @@ final class AccountSettingsController extends Controller
                 }
             }, 'confirmed', 'different:current_password'],
         ]);
-        $settings->changePassword($request, $data['current_password'] ?? null, $data['password']);
+        /** @var User $person */
+        $person = $request->user();
+        // Read before the session ends: how the person signed in here, and what for.
+        $proof = AuthenticationContext::for($request, $person);
+        $clientId = app(SignInApplicationContext::class)->clientId($request);
+        $recovered = $settings->changePassword($request, $data['current_password'] ?? null, $data['password']);
+        if ($recovered !== null && $proof !== null) {
+            $next = app(PasswordRecoverySignIn::class)->begin($request, $recovered, $proof, $clientId);
+
+            return response()->json(['success' => true, 'message' => __('Password changed'), 'redirect' => $next ?? route('auth-manager.login')])
+                ->header('Cache-Control', 'no-store');
+        }
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();

@@ -1,6 +1,44 @@
 # Central application access controls
 
-The application-access pages build on the trusted registry and signed delegated
+## Manage sign-in access
+
+A provider administrator opens **Applications → Security**, selects a person or group,
+and checks **Sign in** and **Show advanced permissions → Manage sign-in access**.
+Apply the changes. To let managers add or remove a particular group, select it and
+allow **Make group available**. Withdrawing that permission leaves existing grants
+intact. No consumer integration or change to the launch settings is needed.
+
+A manager chooses **Application access → Manage sign-in access** and the application.
+After a recent sign-in they can review direct grants, enter an existing account's
+exact verified email, or choose an approved group. Exact lookup is rate limited and
+can confirm eligibility for the address supplied. No directory search or membership
+list is available. Invitations still follow the existing invitation rules.
+
+- The boundary is the entire registered application and its mapped clients. For one
+  event or workspace in a shared application, use its own membership controls.
+  The provider has no knowledge of roles stored only in that application.
+- Managers share the same list. This permission cannot change identities, memberships,
+  roles, invitations, blocks, built-ins, the manager's own access or another delegate's
+  access. Only active ordinary users are eligible. A group containing any protected
+  person, even indirectly, requires a provider administrator. Group grants also cover
+  future members. Provider administrators control group membership.
+- Review shows the effect, including nested members. Removing a grant deletes only
+  that allow. A person with another grant can still sign in. Only provider
+  administrators can block them. Review again if the five-minute confirmation expires,
+  another preview replaces it or the affected people change.
+- Confirmation rechecks permission and impact under the directory lock. The ordinary
+  access-list audit records the acting user. Losing the last grant revokes tokens
+  for that application's clients. Existing consumer sessions depend on when the
+  consumer checks access again. Verify session rechecks before relying on prompt removal.
+
+To test the setup, give an ordinary synthetic account both direct and group access.
+Remove its direct entry and check the group is named before and after confirmation.
+Remove the group's grant and verify only the affected application loses access.
+Remove the manager's permission and confirm an outstanding review can no longer be applied.
+
+## Application-owned accounts and roles
+
+The application account pages build on the trusted registry and signed delegated
 transport. They remain unavailable until their integration is configured.
 Enable registry launch navigation and delegated access only after reviewing
 each instance's registered applications and configured API endpoints. Keep
@@ -123,7 +161,8 @@ These permissions replaced the `access-view:<app>`, `access-manage:<app>`, `acce
 ## Invitations
 
 (Invitations an application requests for itself, with no roles, are a separate path that these
-pages neither list nor manage: see [application-requested admission invitations](application-invitations.md).)
+pages neither list nor manage, though a provider administrator can
+[give them access groups](access-groups.md#joining-by-invitation): see [application-requested admission invitations](application-invitations.md).)
 
 Invitations let a manager give someone access to an application by email, whether or not that
 person has an account here yet. They are off unless `AUTH_MANAGER_INVITATIONS_ENABLED=true`, and
@@ -141,7 +180,8 @@ a workspace-scoped administrator, only the invitations they sent or last resent.
 **What the inviter chooses.** The email address, and the access to apply: the application
 administrator flag (always chosen, never defaulted, offered only when the application lets this
 actor grant it) and, for a workspace application, up to three workspaces each with an explicitly
-chosen role. Roles must be ones the application advertises.
+chosen role. Roles must be ones the application advertises. A provider administrator can also choose
+access groups for the person to join ([joining by invitation](access-groups.md#joining-by-invitation)).
 
 **What the inviter learns.** Always **Invitation sent.** Creating an invitation never looks the
 address up, and the email is the same in every case, so neither the answer nor its timing says
@@ -155,6 +195,14 @@ working, and makes whoever resends it the inviter. Invitations are rate-limited 
 day, counted the same whether or not the address has an account. Opening a link is limited per IP.
 Every form on these pages, searches included, shares a limit of 120 requests a minute per person; past it,
 the page says nothing was changed.
+
+**Changing one.** **Change access** on a pending invitation replaces the access it gives. It needs
+what inviting needs, except a mailer, and the same scope as resending. The link and its expiry stay
+as they are, nobody is emailed, and no invitation is spent. Whoever saves it becomes the
+inviter, so the access is applied as theirs, and is not applied if they lose the authority first. An
+edit is refused once the invitation is over, or when its access changed since the page was opened.
+Accepting and editing take the same lock, so the person gets either the old access or the new. A provider
+administrator changes the groups separately, which leaves the inviter as they were.
 
 **Accepting.** The page names the application and the invited address.
 
@@ -170,7 +218,9 @@ the page says nothing was changed.
 - A disabled or deleted account with that address cannot accept.
 
 Acceptance, in order: the invitation is marked used under a lock, the person is granted the
-application's sign-in clients, and then the access is applied.
+application's sign-in clients and put in the invitation's groups, and then the access is applied. All
+but the last are one transaction; the access is applied by another system, so it follows once that
+has committed.
 
 **Applying the access.** As if the inviter made the change at that moment. The provider re-checks
 that the inviter is still active, has had no credential reset or revocation since creating (or last resending) the invitation, still holds Invite with roles and Administer for the
@@ -190,7 +240,7 @@ same invitation reuses it), and an unconfirmed write is first looked up once by 
 the application did apply or refuse is recorded as such.
 
 **Audit.** Provider audit rows record invitations created, sent (with whether delivery succeeded),
-resent, revoked and accepted, and access applied or not applied with the outcome and the delegated
+resent, changed, revoked and accepted, and access applied or not applied with the outcome and the delegated
 request id (`correlation`, the actor assertion's `jti`). The transport's own update audit rows carry
 `via: invitation`. Rows name the invitation by id rather than the address; purging a person's
 identity deletes the invitations sent to them.
@@ -207,7 +257,7 @@ provider administrators are alerted; see [mail delivery and bounces](mail-delive
 **Enabling, per instance:**
 
 1. Configure a mailer that delivers, and a `MAIL_FROM_ADDRESS` the mail service accepts.
-2. Migrate (`access_invitations`, with its `roles_operation_id` column).
+2. Migrate (`access_invitations`, with its `roles_operation_id` and `access_group_ids` columns).
 3. Set `AUTH_MANAGER_INVITATIONS_ENABLED=true` and rebuild the configuration cache. The
    application must already advertise provisioning and be listed in
    `AUTH_MANAGER_DELEGATED_ACCESS_WRITES_APPLICATIONS`.

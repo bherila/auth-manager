@@ -5,12 +5,15 @@ namespace BWH\AuthManager\Http\Controllers;
 use BWH\Auth\OAuth\DelegatedAccess\DelegatedAccessException;
 use BWH\Auth\OAuth\DelegatedAccess\DelegatedContract;
 use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
+use BWH\AuthManager\Models\AccessGroup;
 use BWH\AuthManager\Models\AccessInvitation;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
+use BWH\AuthManager\Services\AccessLists\ManagedSignIns;
 use BWH\AuthManager\Services\DelegatedAccess\DelegatedAccessTransport;
 use BWH\AuthManager\Services\Federation\FederationPolicy;
 use BWH\AuthManager\Services\Invitations\AccessInvitationService;
+use BWH\AuthManager\Services\Invitations\InvitationGroups;
 use BWH\AuthManager\Support\ApplicationGrantHolders;
 use BWH\AuthManager\Support\DelegatedAccessApplications;
 use BWH\AuthManager\Support\DelegatedAccessPermissions;
@@ -41,10 +44,12 @@ class ApplicationAccessController extends Controller
 
     public function directory(Request $request, RelyingApplications $applications, DelegatedAccessApplications $delegated): View
     {
-        abort_unless(config('delegated-access.enabled') && config('application-registry.launch_enabled'), 404);
+        $integrations = config('delegated-access.enabled') && config('application-registry.launch_enabled');
+        $signInApplications = app(ManagedSignIns::class)->applications($request->user());
+        abort_unless($integrations || $signInApplications->isNotEmpty(), 404);
 
         // A malformed application map lists nothing: the page's existing no-integrations state.
-        return view('applications.manage', ['applications' => $delegated->malformed() ? [] : array_values(array_filter(
+        return view('applications.manage', ['signInApplications' => $signInApplications, 'applications' => ! $integrations || $delegated->malformed() ? [] : array_values(array_filter(
             $applications->forSubject((string) $request->user()->getAuthIdentifier()),
             fn (array $application): bool => $delegated->find($application['key']) !== null
                 && $this->permissions->canView($request->user(), $application['key']),
@@ -496,7 +501,10 @@ class ApplicationAccessController extends Controller
      * The invitations panel, for people the list allows `view` or `manage` here; null otherwise or
      * while invitations are switched off. Only this application's invitations are listed.
      *
-     * @return array{list: Collection<int, AccessInvitation>, can_invite: bool, form: bool, link: string|null, unavailable: string|null}|null
+     * `groups` holds the names of the access groups an invitation can name, by id, for a provider
+     * administrator; null for anyone else, who may neither choose them nor see their names.
+     *
+     * @return array{list: Collection<int, AccessInvitation>, groups: array<int, string>|null, can_invite: bool, can_edit: bool, form: bool, link: string|null, unavailable: string|null}|null
      */
     private function invitations(Request $request, User $actor, string $application, bool $provisioning, array $capabilities): ?array
     {
@@ -523,7 +531,8 @@ class ApplicationAccessController extends Controller
 
         return [
             'list' => $list, 'link' => $this->flashedLink($request),
-            'can_invite' => $canInvite, 'form' => $canInvite && $unavailable === null, 'unavailable' => $canInvite ? $unavailable : null,
+            'groups' => app(InvitationGroups::class)->mayChoose($actor) ? AccessGroup::query()->orderBy('name')->pluck('name', 'id')->all() : null,
+            'can_invite' => $canInvite, 'can_edit' => $canInvite && $this->permissions->writesEnabled($application), 'form' => $canInvite && $unavailable === null, 'unavailable' => $canInvite ? $unavailable : null,
         ];
     }
 }

@@ -5,6 +5,7 @@ namespace BWH\AuthManager\Http\Controllers;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\Federation\FederatedSignIn;
 use BWH\AuthManager\Services\Impersonation\Impersonations;
+use BWH\AuthManager\Support\WebDestination;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -81,24 +82,24 @@ class EndSessionController extends Controller
      * origin with a redirect URI the named client already registered. Anything else falls
      * back to this service's own home page rather than failing — a person who has just been
      * signed out should land somewhere, not on an error.
+     *
+     * The address is read once, the way a browser reads it ({@see WebDestination}), and the
+     * redirect goes to that reading, never to the string that arrived. A client that registered
+     * itself names no destination: anyone can create one, so its redirect URIs say nothing about
+     * where this service's visitors should be sent.
      */
     private function validatedDestination(mixed $clientId, mixed $requested, ?string $fallback = null): string
     {
         $fallback ??= route('auth-manager.home');
+        $destination = WebDestination::parse($requested);
 
-        if (! is_string($clientId) || ! is_string($requested) || $requested === '') {
-            return $fallback;
-        }
-
-        $requestedOrigin = $this->origin($requested);
-
-        if ($requestedOrigin === null) {
+        if (! is_string($clientId) || $clientId === '' || $destination === null) {
             return $fallback;
         }
 
         $client = DB::table('oauth_clients')->where('id', $clientId)->where('revoked', false)->first();
 
-        if ($client === null) {
+        if ($client === null || $this->registeredItself($client)) {
             return $fallback;
         }
 
@@ -109,22 +110,19 @@ class EndSessionController extends Controller
         }
 
         foreach ($registered as $uri) {
-            if (is_string($uri) && $this->origin($uri) === $requestedOrigin) {
-                return $requested;
+            if ($destination->sameOriginAs(WebDestination::parse($uri))) {
+                return $destination->url();
             }
         }
 
         return $fallback;
     }
 
-    private function origin(string $uri): ?string
+    private function registeredItself(object $client): bool
     {
-        $parts = parse_url($uri);
+        $column = config('bherila-auth.oauth_server.dynamic_clients.registered_at_column', 'dynamically_registered_at');
 
-        if (! isset($parts['scheme'], $parts['host'])) {
-            return null;
-        }
-
-        return $parts['scheme'].'://'.$parts['host'].(isset($parts['port']) ? ':'.$parts['port'] : '');
+        // Without the marker column there is no telling the two kinds apart, so none is trusted.
+        return ! is_string($column) || $column === '' || ! property_exists($client, $column) || $client->{$column} !== null;
     }
 }

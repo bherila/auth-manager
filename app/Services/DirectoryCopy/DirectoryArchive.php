@@ -21,10 +21,12 @@ final class DirectoryArchive
      * 8: federation configuration, linked identities and emergency-access designations.
      * 9: `identity_providers.type_settings`, and no `optional` rule mode. 10: who paid for
      * invitations and codes, `application_invite_codes.personal`, and each application's
-     * `invitation_days` and `return_expired_invites`. 11: each application's minimum sign-in. 12:
-     * `application_invite_codes.generated`.
+     * `invitation_days` and `return_expired_invites`. 11: each application's minimum sign-in.
+     * 12: `sign_in_rules.automatic_linking`, and links made automatically. 13: the access groups an
+     * invitation gives, who chose them and what became of them. 14: merged accounts, `users.merged_into_id`,
+     * `identity_merges` and `identity_merge_clients`. 15: `application_invite_codes.generated`.
      */
-    public const VERSION = 12;
+    public const VERSION = 15;
 
     /**
      * Versions still read. A version 2 archive's subjects were its account ids; an archive
@@ -33,9 +35,10 @@ final class DirectoryArchive
      * Before version 8, archives carried no federation tables. One older than 9 had no provider
      * type settings, and its `optional` rules are `preferred`. One older than 10 did not record
      * who paid for an invitation, so its invitations are given back as that release did. One older
-     * than 11 had no minimum sign-in, and one older than 12 did not record which codes were generated.
+     * than 11 had no minimum sign-in. One older than 12 had no rule that links automatically. One
+     * older than 13 had no invitation that gives groups.
      */
-    public const READABLE = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    public const READABLE = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
     public const MAX_BYTES = 67108864;
 
@@ -113,6 +116,19 @@ final class DirectoryArchive
         }
         if ($envelope['version'] < 12) {
             $payload = self::fromVersion11($payload);
+        }
+        if ($envelope['version'] < 13) {
+            $payload = self::fromVersion12($payload);
+        }
+        if ($envelope['version'] < 14 && is_array($payload['tables'] ?? null) && is_array($payload['sequence_floors'] ?? null)) {
+            foreach (['identity_merges', 'identity_merge_clients'] as $name) {
+                $payload['tables'][$name] ??= [];
+                $payload['sequence_floors'][$name] ??= 1;
+            }
+        }
+
+        if ($envelope['version'] < 15) {
+            $payload = self::fromVersion14($payload);
         }
 
         return ['checksum' => $envelope['sha256'], 'payload' => $payload];
@@ -361,19 +377,42 @@ final class DirectoryArchive
     }
 
     /**
-     * Version 11 did not record which invite codes were generated. Personal links always were; any
-     * other keeps the tighter limits of a chosen one. Anything malformed is left for the import's
-     * validation to refuse.
+     * Version 11 predates automatic linking: no rule opted in. Anything malformed is left for the
+     * import's validation to refuse.
      *
      * @param  array<mixed>  $payload
      * @return array<mixed>
      */
     private static function fromVersion11(array $payload): array
     {
-        if (isset($payload['tables']['application_invite_codes']) && is_array($payload['tables']['application_invite_codes'])) {
-            $payload['tables']['application_invite_codes'] = array_map(static fn (mixed $row): mixed => is_array($row)
-                ? self::insertAfter($row, 'personal', 'generated', $row['personal'] ?? null)
-                : $row, $payload['tables']['application_invite_codes']);
+        if (isset($payload['tables']['sign_in_rules']) && is_array($payload['tables']['sign_in_rules'])) {
+            $payload['tables']['sign_in_rules'] = array_map(static fn (mixed $row): mixed => is_array($row)
+                ? self::insertAfter($row, 'refresh_window_days', 'automatic_linking', base64_encode('0'))
+                : $row, $payload['tables']['sign_in_rules']);
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Version 12 predates groups on invitations: none gave any. Anything malformed is left for the
+     * import's validation to refuse.
+     *
+     * @param  array<mixed>  $payload
+     * @return array<mixed>
+     */
+    private static function fromVersion12(array $payload): array
+    {
+        if (isset($payload['tables']['access_invitations']) && is_array($payload['tables']['access_invitations'])) {
+            $payload['tables']['access_invitations'] = array_map(static function (mixed $row): mixed {
+                $after = 'access';
+                foreach (is_array($row) ? ['access_group_ids', 'groups_chosen_by', 'groups_chooser_credential_version', 'groups_outcome'] : [] as $column) {
+                    $row = self::insertAfter($row, $after, $column, null);
+                    $after = $column;
+                }
+
+                return $row;
+            }, $payload['tables']['access_invitations']);
         }
 
         return $payload;
@@ -419,5 +458,24 @@ final class DirectoryArchive
 
             return $decoded;
         }, $row);
+    }
+
+    /**
+     * Version 14 did not record which invite codes were generated. Personal links always were; any
+     * other keeps the tighter limits of a chosen one. Anything malformed is left for the import's
+     * validation to refuse.
+     *
+     * @param  array<mixed>  $payload
+     * @return array<mixed>
+     */
+    private static function fromVersion14(array $payload): array
+    {
+        if (isset($payload['tables']['application_invite_codes']) && is_array($payload['tables']['application_invite_codes'])) {
+            $payload['tables']['application_invite_codes'] = array_map(static fn (mixed $row): mixed => is_array($row)
+                ? self::insertAfter($row, 'personal', 'generated', $row['personal'] ?? null)
+                : $row, $payload['tables']['application_invite_codes']);
+        }
+
+        return $payload;
     }
 }

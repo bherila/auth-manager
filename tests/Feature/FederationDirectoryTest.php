@@ -132,7 +132,7 @@ class FederationDirectoryTest extends TestCase
     {
         $person = User::factory()->create();
         $snapshot = app(DirectoryTransfer::class)->snapshot();
-        foreach (array_keys(FederationArchive::COLUMNS) as $table) {
+        foreach ([...array_keys(FederationArchive::COLUMNS), 'identity_merges', 'identity_merge_clients'] as $table) {
             unset($snapshot['tables'][$table], $snapshot['sequence_floors'][$table]);
         }
         $envelope = json_decode(DirectoryArchive::encode($snapshot), true);
@@ -142,6 +142,34 @@ class FederationDirectoryTest extends TestCase
         app(DirectoryTransfer::class)->import($archive['checksum'], $archive['payload'], true);
         $this->assertDatabaseHas('users', ['id' => $person->id]);
         $this->assertDatabaseCount('linked_identities', 0);
+    }
+
+    public function test_an_archive_carries_automatic_links_and_opt_ins_and_an_older_one_has_neither(): void
+    {
+        [, , , $rule, $link] = $this->directory();
+        $rule->forceFill(['automatic_linking' => true])->save();
+        $link->forceFill(['linked_by' => LinkedIdentity::LINKED_BY_AUTO])->save();
+        $snapshot = app(DirectoryTransfer::class)->snapshot();
+        $older = $snapshot;
+        unset($older['tables']['sign_in_rules'][0]['automatic_linking']);
+        $envelope = json_decode(DirectoryArchive::encode($older), true);
+        $envelope['version'] = 11;
+        $older = DirectoryArchive::decode(json_encode($envelope, JSON_THROW_ON_ERROR));
+
+        foreach (['linked_identities' => 'linked_by', 'sign_in_rules' => 'automatic_linking'] as $table => $column) {
+            $invalid = $snapshot;
+            $invalid['tables'][$table][0][$column] = base64_encode('else');
+            $this->refused($invalid, $table === 'sign_in_rules' ? 'invalid sign-in rule' : 'invalid or repeated upstream identity');
+        }
+        $this->freshTarget();
+        app(DirectoryTransfer::class)->import($older['checksum'], $older['payload'], true);
+        $this->assertFalse(SignInRule::query()->sole()->automatic_linking);
+        DB::purge('federation-target');
+        $this->freshTarget();
+        $archive = DirectoryArchive::decode(DirectoryArchive::encode($snapshot));
+        app(DirectoryTransfer::class)->import($archive['checksum'], $archive['payload'], true);
+        $this->assertTrue(SignInRule::query()->sole()->automatic_linking);
+        $this->assertSame('auto', LinkedIdentity::query()->sole()->linked_by);
     }
 
     public function test_c10_c11_g36_offbox_events_reconcile_a_restore_before_an_unlink_and_never_renew_a_window(): void

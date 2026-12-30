@@ -24,6 +24,15 @@ export function saveDraft<Meta>(key: string, form: HTMLFormElement, meta: Meta):
   }
 }
 
+/** Keep state that lives outside a form: the whole of it is `meta`, read back with {@link takeDraft}. */
+export function saveDraftState<Meta>(key: string, meta: Meta): void {
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify({ meta, values: {}, saved_at: Date.now() }));
+  } catch {
+    // Storage full or blocked: signing in again still works, the edits just aren't kept.
+  }
+}
+
 export function takeDraft<Meta>(key: string): Draft<Meta> | null {
   let raw: string | null = null;
   try {

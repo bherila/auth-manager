@@ -116,6 +116,13 @@ class DirectoryAdminController extends Controller
                 ->exists();
             if ($taken) {
                 $fail(__('The email has already been taken.'));
+
+                return;
+            }
+            // Another spelling of a mailbox someone already signs in with would be a second account
+            // for the same person (User::mailboxKey()).
+            if (array_diff(User::mailboxHolders(User::query(), $value), $except === null ? [] : [(int) $except->getKey()]) !== []) {
+                $fail(__('This address reaches the same mailbox as an existing account. Use that account instead.'));
             }
         };
     }
@@ -401,7 +408,8 @@ class DirectoryAdminController extends Controller
      *     email_verified:bool,
      *     email_bounced_at:?string,
      *     email_bounce_reason:?string,
-     *     status:'active'|'disabled',
+     *     status:'active'|'disabled'|'merged',
+     *     merged_into:array{id:int, name:string, email:string}|null,
      *     roles:list<string>,
      *     administration_revision:string,
      *     disabled_at:?string,
@@ -431,7 +439,8 @@ class DirectoryAdminController extends Controller
      *     email_verified:bool,
      *     email_bounced_at:?string,
      *     email_bounce_reason:?string,
-     *     status:'active'|'disabled',
+     *     status:'active'|'disabled'|'merged',
+     *     merged_into:array{id:int, name:string, email:string}|null,
      *     roles:list<string>,
      *     administration_revision:string,
      *     disabled_at:?string,
@@ -486,10 +495,13 @@ class DirectoryAdminController extends Controller
         $emergency = EmergencyAccessDesignation::query()->whereIn('user_id', $ids)->pluck('user_id')
             ->map(static fn (mixed $id): int => (int) $id)->all();
 
+        // Merged accounts name the one that was kept (docs/identity-merges.md).
+        $kept = User::query()->whereKey(array_values(array_filter(array_map(static fn (User $user): mixed => $user->getAttribute('merged_into_id'), $users))))->get()->keyBy('id');
+
         // Batched display hint only. FederationPolicy::required rechecks each protected action.
         $required = app(SignInRules::class)->requiredAmong(array_values(array_map(static fn (User $user): string => (string) $user->email, $users)));
 
-        return array_map(static function (User $user) use ($required, $grants, $groups, $containing, $optOuts, $passkeys, $administrators, $bounces, $links, $emergency): array {
+        return array_map(static function (User $user) use ($kept, $required, $grants, $groups, $containing, $optOuts, $passkeys, $administrators, $bounces, $links, $emergency): array {
             $id = (int) $user->getKey();
             $own = $grants->get($id, collect());
             $joined = $groups->get($id, collect())->map(static fn (object $member): int => (int) $member->access_group_id)->values()->all();
@@ -506,7 +518,9 @@ class DirectoryAdminController extends Controller
                 // the provider's sanitized reason: plain text, for the page to escape.
                 'email_bounced_at' => $user->email_bounced_at?->toISOString(),
                 'email_bounce_reason' => $bounces[$id] ?? null,
-                'status' => $user->canLogin() ? 'active' : 'disabled',
+                'status' => $user->isMerged() ? 'merged' : ($user->canLogin() ? 'active' : 'disabled'),
+                'merged_into' => ($into = $kept->get($user->getAttribute('merged_into_id'))) instanceof User
+                    ? ['id' => (int) $into->getKey(), 'name' => (string) $into->name, 'email' => (string) $into->email] : null,
                 'roles' => $user->roleNames(),
                 'administration_revision' => $administrators->revision($user),
                 'disabled_at' => $user->disabled_at?->toISOString(),

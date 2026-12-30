@@ -35,9 +35,9 @@ An access list puts the answer on the application:
 | --- | --- |
 | Application | A registered application (`registered_applications`), not an OAuth client. Every static sign-in client mapped to it follows the list. |
 | Principal | `everyone`, `all_users`, `administrators`, a group, or a person |
-| Verb | `access` (sign in and receive tokens), `invite` (invite people; see [Inviting](#inviting)), or a [delegated administration](#delegated-administration) verb: `manage`, `view`, `directory` or `invite_roles`. |
+| Verb | `access` (sign in and receive tokens), `invite` (invite people; see [Inviting](#inviting)), or a [delegated administration](#delegated-administration) verb: `manage`, `view`, `directory` or `invite_roles`. The [sign-in manager](application-access-ui.md#manage-sign-in-access) controls are `manage_sign_in` and `offer_group`. |
 | Effect | `allow` or `deny` |
-| Source | How the entry was made: `administrator`, `invitation`, `code`, `registration`, `import`, `migration` or `test_login` |
+| Source | How the entry was made: `administrator`, `sign_in_manager`, `invitation`, `code`, `registration`, `import`, `migration` or `test_login` |
 | Created by | The acting provider account, when there is one |
 
 One entry per application, principal and verb.
@@ -182,7 +182,7 @@ Provider administrators manage lists on the **Applications** page and through
 The Security tab works like a file-permissions dialog: a list of principals (built-ins, groups and
 people, each marked with its own icon), and for the one selected a grid of **Allow** and **Deny** for
 *Sign in* (`access`), *Invite others* (`invite`) and *Administer* (`manage`), with *View access*,
-*Browse people* and *Invite with roles* behind **Show advanced permissions** (shown anyway for a
+*Browse people*, *Invite with roles*, *Manage sign-in access* and (for groups) *Make group available* behind **Show advanced permissions** (shown anyway for a
 principal that already has one). Principals are added from one picker that finds
 people and groups together and can be narrowed to either. The list selects like a file manager:
 Shift-click selects a range, Cmd- or Ctrl-click adds or drops one, the arrow keys move (with Shift
@@ -372,6 +372,15 @@ The directory archive carries codes, redemptions and each invitation's `invite_c
 version 5), and who paid for each invitation and personal link (from version 10).
 
 ## Delegated administration
+
+The independent **Manage sign-in access** permission concerns provider sign-in only.
+It requires effective access to the enabled application and a matching `manage_sign_in` allow
+without a matching deny. Only people, groups and Administrators can hold it.
+An `offer_group` allow makes that group available for selection on this application.
+Only groups can have this entry. It gives their members no permission.
+See [manager setup and limits](application-access-ui.md#manage-sign-in-access).
+
+### Application-owned roles
 
 The provider's [Application access pages](application-access-ui.md) (`/applications/manage`) let
 someone who is not a provider administrator manage who uses one application, through the

@@ -12,6 +12,7 @@ use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\EmailProof;
 use BWH\AuthManager\Services\Mail\OutboundMail;
 use BWH\AuthManager\Services\OAuthTokenRevocationService;
+use BWH\AuthManager\Services\PasswordRecoverySignIn;
 use BWH\AuthManager\Support\ApplicationSignInReturn;
 use BWH\AuthManager\Support\Mount;
 use Closure;
@@ -21,7 +22,6 @@ use Illuminate\Contracts\Auth\PasswordBroker;
 use Illuminate\Contracts\Mail\Mailable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
@@ -35,9 +35,10 @@ use Throwable;
 /**
  * Self-service password reset, on an instance that enables it.
  *
- * Provider-owned rather than auth-laravel's PasswordResetController, which signs the person
- * in, leaves earlier sessions and OAuth credentials live, and ignores the instance's minimum
- * password length. It goes through the same broker and sends the same mail.
+ * Provider-owned rather than auth-laravel's PasswordResetController, which leaves earlier
+ * sessions and OAuth credentials live, and ignores the instance's minimum password length. It goes
+ * through the same broker and sends the same mail, then signs this browser in
+ * ({@see PasswordRecoverySignIn}).
  */
 final class PasswordResetController
 {
@@ -57,6 +58,7 @@ final class PasswordResetController
         private readonly EmailProof $emailProof,
         private readonly ApplicationSignInReturn $returns,
         private readonly OutboundMail $mail,
+        private readonly PasswordRecoverySignIn $signIn,
     ) {}
 
     public function request(Request $request): View
@@ -165,11 +167,11 @@ final class PasswordResetController
         $this->sendQuietly($resetUser, new PasswordResetNoticeMail($resetUser, (string) config('app.name')));
         event(new PasswordReset($resetUser));
 
-        // This browser may hold a session too, and saving it would write the row back.
         $clientId = $this->returns->clientId($request);
-        Auth::logout();
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
+        $next = $this->signIn->afterReset($request, $resetUser, $clientId);
+        if ($next !== null) {
+            return redirect()->to($next);
+        }
         if ($clientId !== null) {
             $request->session()->put('url.intended', route('auth-manager.sign-in-return', ['client_id' => $clientId]));
         }
