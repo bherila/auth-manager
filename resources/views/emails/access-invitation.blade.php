@@ -10,4 +10,10 @@
 </x-mail::button>
 
 {{ __("The link works once and expires in :duration. If you weren't expecting this, you can ignore this email.", ['duration' => \BWH\AuthManager\Support\Duration::days($expiresInDays)]) }}
+@if($returnUrl)
+
+{{ __('After you accept, bookmark this address to visit :application again. Sign in with the same email address.', ['application' => $applicationName]) }}
+
+<a href="{{ $returnUrl }}">{{ $returnUrl }}</a>
+@endif
 </x-mail::message>

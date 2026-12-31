@@ -144,6 +144,29 @@ class ApplicationInvitationTest extends TestCase
         $this->assertStringNotContainsString('example.test', json_encode($created->metadata));
     }
 
+    public function test_the_invitation_includes_a_reusable_address_for_this_application_in_both_formats(): void
+    {
+        $this->create('guest@example.test')->assertCreated();
+        $mail = Mail::sent(AccessInvitationMail::class)->sole();
+        $mail->assertSeeInHtml('href="https://example-app.example.test"', false);
+        $mail->assertSeeInText('https://example-app.example.test');
+        $mail->assertSeeInHtml($mail->link);
+        $mail->assertSeeInText($mail->link);
+        $mail->assertDontSeeInHtml('other-app.example.test');
+        $mail->assertDontSeeInText('manager@example.test');
+    }
+
+    public function test_an_invalid_or_private_launch_address_is_omitted_without_losing_the_invitation(): void
+    {
+        foreach (['http://example.test', 'https://example.test/login?code=private', 'https://user@example.test/'] as $address) {
+            $link = 'https://identity.example.test/invitations/example';
+            $mail = new AccessInvitationMail('Example', $link, 7, launchUrl: $address);
+            $mail->assertDontSeeInHtml($address);
+            $mail->assertDontSeeInText($address);
+            $mail->assertSeeInText($link);
+        }
+    }
+
     public function test_an_application_reads_and_is_held_to_the_actors_invite_authority(): void
     {
         $this->send('/api/application-invitations/authority', '{}')->assertOk()

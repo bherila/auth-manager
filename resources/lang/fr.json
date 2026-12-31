@@ -234,6 +234,7 @@
   "Administrators": "Administrateurs",
   "Admitted :date": "Admission : :date",
   "Advanced: every entry": "Avancé : toutes les entrées",
+  "After you accept, bookmark this address to visit :application again. Sign in with the same email address.": "Après avoir accepté, enregistrez cette adresse dans vos favoris pour revenir sur :application. Connectez-vous avec la même adresse e-mail.",
   "After you continue, your browser returns to:": "Après avoir continué, votre navigateur revient à :",
   "Agent connections and personal tokens are switched off here. These resume if they are switched on again, unless you revoke them.": "Les connexions d’agents et les jetons personnels sont désactivés ici. Ceux-ci reprendront si on les réactive, sauf si vous les révoquez.",
   "Agent connections are switched off here. Existing ones resume if they are switched on again, unless you revoke them.": "Les connexions d’agents sont désactivées ici. Celles qui existent reprendront si on les réactive, sauf si vous les révoquez.",
