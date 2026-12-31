@@ -105,6 +105,8 @@ return [
     'passkeys' => [
         'table' => 'webauthn_credentials',
         'require_password_confirmation' => true,
+        // The provider owns the post-reset prompt and its return destination.
+        'offer_after_password_reset' => false,
         'rp_name' => env('WEBAUTHN_RP_NAME', $appName),
         // Must be declared here, not only in the package default: mergeConfigFrom is a
         // shallow merge, so this file's `passkeys` array replaces the package's entirely.
