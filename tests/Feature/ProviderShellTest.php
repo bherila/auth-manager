@@ -81,8 +81,11 @@ class ProviderShellTest extends TestCase
     public function test_the_site_color_is_amber_unless_the_deployment_chooses_one(): void
     {
         foreach ([false, true] as $branded) {
-            config(['branding.enabled' => $branded, 'branding.accent' => 'forest']);
-            $this->get('/login')->assertOk()->assertSee('data-accent="forest"', false);
+            config(['branding.enabled' => $branded]);
+            foreach (['forest', 'cobalt', 'olive', 'orchid'] as $accent) {
+                config(['branding.accent' => $accent]);
+                $this->get('/login')->assertOk()->assertSee('data-accent="'.$accent.'"', false);
+            }
             foreach ([null, '', 'crimson', '"><script>', ['ocean']] as $accent) {
                 config(['branding.accent' => $accent]);
                 $this->get('/login')->assertSee('data-accent="amber"', false);
