@@ -156,6 +156,14 @@ class ApplicationInvitationTest extends TestCase
         $mail->assertDontSeeInText('manager@example.test');
     }
 
+    public function test_the_scheme_is_case_insensitive_and_the_launch_path_retains_its_case(): void
+    {
+        $address = 'HtTpS://app.example.test/SignIn';
+        $mail = new AccessInvitationMail('Example', 'https://identity.example.test/invitations/example', 7, launchUrl: $address);
+        $mail->assertSeeInHtml('href="'.$address.'"', false);
+        $mail->assertSeeInText($address);
+    }
+
     public function test_an_invalid_or_private_launch_address_is_omitted_without_losing_the_invitation(): void
     {
         foreach (['http://example.test', 'https://example.test/login?code=private', 'https://user@example.test/'] as $address) {

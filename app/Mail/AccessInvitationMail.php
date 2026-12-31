@@ -31,7 +31,7 @@ class AccessInvitationMail extends Mailable
     ) {
         // A stale registration must never prevent delivery of the one-time link.
         $address = null;
-        if (! $registration && $launchUrl !== null && str_starts_with($launchUrl, 'https://')) {
+        if (! $registration && $launchUrl !== null && strtolower((string) parse_url($launchUrl, PHP_URL_SCHEME)) === 'https') {
             try {
                 $address = AuthManagerProfile::validatedAbsoluteUrl($launchUrl, 'Launch URL');
             } catch (InvalidArgumentException) {
