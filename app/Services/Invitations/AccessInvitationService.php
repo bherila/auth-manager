@@ -808,7 +808,13 @@ final class AccessInvitationService
     {
         try {
             $this->mail->send(OutboundMailMessage::KIND_ACCESS_INVITATION, $invitation->email,
-                new AccessInvitationMail($application->name, $this->link($token), max(1, (int) round(now()->diffInDays($invitation->expires_at))), $invitation->forRegistration()), $invitation);
+                new AccessInvitationMail(
+                    $application->name,
+                    $this->link($token),
+                    max(1, (int) round(now()->diffInDays($invitation->expires_at))),
+                    $invitation->forRegistration(),
+                    $application->launch_url,
+                ), $invitation);
             $sent = true;
         } catch (Throwable $failure) {
             // Never the message or the transport's text: either could carry the link or a credential.

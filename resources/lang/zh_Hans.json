@@ -234,6 +234,7 @@
   "Administrators": "管理员",
   "Admitted :date": "加入时间：:date",
   "Advanced: every entry": "高级：所有条目",
+  "After you accept, bookmark this address to visit :application again. Sign in with the same email address.": "接受邀请后，请将此网址加入书签，方便再次访问 :application。请使用同一邮箱地址登录。",
   "After you continue, your browser returns to:": "继续后，你的浏览器会返回到：",
   "Agent connections and personal tokens are switched off here. These resume if they are switched on again, unless you revoke them.": "智能体连接和个人令牌在这里已关闭。重新开启后，以下内容会恢复使用，除非你将其撤销。",
   "Agent connections are switched off here. Existing ones resume if they are switched on again, unless you revoke them.": "智能体连接在这里已关闭。重新开启后，现有连接会恢复使用，除非你将其撤销。",

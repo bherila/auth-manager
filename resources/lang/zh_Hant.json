@@ -234,6 +234,7 @@
   "Administrators": "管理員",
   "Admitted :date": "加入時間：:date",
   "Advanced: every entry": "進階：所有條目",
+  "After you accept, bookmark this address to visit :application again. Sign in with the same email address.": "接受邀請後，請將此網址加入書籤，方便再次造訪 :application。請使用相同的電子郵件地址登入。",
   "After you continue, your browser returns to:": "繼續後，你的瀏覽器會返回到：",
   "Agent connections and personal tokens are switched off here. These resume if they are switched on again, unless you revoke them.": "代理程式連線和個人權杖在這裡已關閉。重新開啟後，以下內容會恢復使用，除非你將其撤銷。",
   "Agent connections are switched off here. Existing ones resume if they are switched on again, unless you revoke them.": "代理程式連線在這裡已關閉。重新開啟後，現有連線會恢復使用，除非你將其撤銷。",

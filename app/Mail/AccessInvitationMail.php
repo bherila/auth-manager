@@ -2,11 +2,13 @@
 
 namespace BWH\AuthManager\Mail;
 
+use BWH\AuthManager\Support\AuthManagerProfile;
 use BWH\AuthManager\Support\ServiceName;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
+use InvalidArgumentException;
 
 /**
  * The invitation email. One plain template whether or not the address has an account here, so the
@@ -18,12 +20,26 @@ class AccessInvitationMail extends Mailable
 {
     use Queueable;
 
+    public readonly ?string $returnUrl;
+
     public function __construct(
         public readonly string $applicationName,
         #[\SensitiveParameter] public readonly string $link,
         public readonly int $expiresInDays,
         public readonly bool $registration = false,
-    ) {}
+        ?string $launchUrl = null,
+    ) {
+        // A stale registration must never prevent delivery of the one-time link.
+        $address = null;
+        if (! $registration && $launchUrl !== null && strtolower((string) parse_url($launchUrl, PHP_URL_SCHEME)) === 'https') {
+            try {
+                $address = AuthManagerProfile::validatedAbsoluteUrl($launchUrl, 'Launch URL');
+            } catch (InvalidArgumentException) {
+                $address = null;
+            }
+        }
+        $this->returnUrl = $address;
+    }
 
     public function envelope(): Envelope
     {
